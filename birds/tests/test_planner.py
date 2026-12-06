@@ -1,0 +1,75 @@
+"""Planner (home page): pick a place, a radius and a day, then go to results."""
+import re
+from datetime import date
+
+from django.contrib.staticfiles import finders
+from django.test import SimpleTestCase
+from django.urls import reverse
+
+from birds.views import DEFAULT_RADIUS, RADIUS_OPTIONS, _parse_radius, _parse_target_date
+
+from .helpers import assert_inline_scripts_parse
+
+
+class PlannerPageTests(SimpleTestCase):
+    def setUp(self):
+        self.response = self.client.get(reverse("birds:home"))
+        self.html = self.response.content.decode()
+
+    def test_renders_the_planner_form(self):
+        self.assertEqual(self.response.status_code, 200)
+        self.assertTemplateUsed(self.response, "home.html")
+        for element_id in ("plan-form", "search-input", "suggestions", "find-btn",
+                           "target-date", "use-location", "location-status"):
+            self.assertIn(f'id="{element_id}"', self.html)
+
+    def test_radius_chips_match_the_radii_the_results_page_accepts(self):
+        chips = [int(r) for r in re.findall(r'class="chip radius-btn[^"]*" data-radius="(\d+)"', self.html)]
+        self.assertEqual(chips, RADIUS_OPTIONS)
+
+    def test_default_radius_chip_is_selected(self):
+        selected = re.findall(r'data-radius="(\d+)" aria-pressed="true"', self.html)
+        self.assertEqual(selected, [str(DEFAULT_RADIUS)])
+
+    def test_recent_places_start_hidden(self):
+        self.assertRegex(self.html, r'<section class="recent" id="recent-searches" hidden>')
+
+    def test_nav_marks_the_planner_as_current(self):
+        self.assertIn('aria-current="page">Plan a shoot<', self.html)
+        self.assertNotIn('aria-current="page">Hotspot map<', self.html)
+
+    def test_skip_link_targets_main_content(self):
+        self.assertIn('href="#main"', self.html)
+        self.assertIn('id="main"', self.html)
+
+    def test_stylesheet_is_linked_and_exists(self):
+        self.assertIn("/static/css/birdlens.css", self.html)
+        self.assertIsNotNone(finders.find("css/birdlens.css"))
+
+    def test_script_calls_the_place_search_endpoint(self):
+        self.assertIn(f'"{reverse("locations:geocode")}?q="', self.html)
+
+    def test_script_sends_every_parameter_the_results_page_reads(self):
+        self.assertIn(f'"{reverse("birds:results")}?lat="', self.html)
+        for param in ("&lon=", "&display_name=", "&radius=", "&target_date="):
+            self.assertIn(f'"{param}"', self.html)
+
+    def test_page_scripts_parse(self):
+        assert_inline_scripts_parse(self, self.html)
+
+
+class PlannerInputParsingTests(SimpleTestCase):
+    def test_known_radius_is_kept(self):
+        for r in RADIUS_OPTIONS:
+            self.assertEqual(_parse_radius(str(r)), r)
+
+    def test_unknown_or_bad_radius_falls_back_to_default(self):
+        for raw in ("7", "", "ten", None, "-5"):
+            self.assertEqual(_parse_radius(raw), DEFAULT_RADIUS)
+
+    def test_iso_date_is_parsed(self):
+        self.assertEqual(_parse_target_date("2026-05-12"), date(2026, 5, 12))
+
+    def test_bad_date_falls_back_to_today(self):
+        for raw in ("", "12/06/2026", "2026-13-01", None):
+            self.assertEqual(_parse_target_date(raw), date.today())

@@ -1,0 +1,7 @@
+target-version = "py313"
+extend-exclude = ["venv", "*/migrations/*", "staticfiles"]
+
+[lint]
+# Ruff's defaults (pyflakes plus the pycodestyle error rules) catch real bugs
+# such as undefined names and unused imports without restyling the codebase.
+select = ["E4", "E7", "E9", "F"]

@@ -1,0 +1,443 @@
+{% extends "base.html" %}
+{% block title %}Birds near {{ display_name }} — BirdLens{% endblock %}
+
+{% block content %}
+{% if error %}
+<h1 class="title">This search is missing a place</h1>
+<p class="lede" style="margin-top:12px;">The link doesn't include a valid location. Start a new search to pick one.</p>
+<p style="margin-top:24px;"><a class="btn btn-primary" href="{% url 'birds:home' %}">Plan a shoot</a></p>
+{% else %}
+
+{# ── Heading ─────────────────────────────────────────────────────────────── #}
+<header class="results-head">
+    <div>
+        <h1 class="title">Birds near {{ display_name }}</h1>
+        <div class="results-sub">
+            <span>{{ season }}, {{ target_date_display }}.</span>
+            <span>Within</span>
+            <span class="chip-group" role="group" aria-label="Search radius in miles">
+                {% for r in radius_options %}
+                    {% if r == radius %}
+                        <span class="chip is-selected" aria-current="true">{{ r }}</span>
+                    {% else %}
+                        <a class="chip" href="?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ r }}&target_date={{ target_date }}">{{ r }}</a>
+                    {% endif %}
+                {% endfor %}
+            </span>
+            <span>miles.</span>
+        </div>
+    </div>
+    <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
+</header>
+
+{# ── Conditions: light ribbon + weather ──────────────────────────────────── #}
+{% if sun_times or weather.photo_quality %}
+<section class="conditions">
+    <div>
+        {% if sun_times %}
+        <h2 class="heading">Light on {{ target_date_display }}</h2>
+        <div class="ribbon-wrap" id="ribbon-wrap">
+            <div class="ribbon" id="ribbon" role="img"></div>
+        </div>
+        <div class="ribbon-key" aria-hidden="true">
+            <span><i style="background:var(--twilight)"></i>Dark</span>
+            <span><i style="background:var(--dusk)"></i>Blue hour</span>
+            <span><i style="background:var(--golden)"></i>Golden hour</span>
+            <span><i style="background:var(--midday)"></i>Harsh midday light</span>
+        </div>
+        <p class="ribbon-note" id="now-status" hidden></p>
+        {% endif %}
+
+        {% if shoot_suggestions %}
+        <h3 class="subheading" style="margin-top:28px;">Best times to shoot</h3>
+        <ul class="windows">
+            {% for s in shoot_suggestions %}
+            <li class="window p{{ s.priority }}">
+                <span class="w-label">{{ s.label }}</span>
+                <span class="w-time">{{ s.time_range }}</span>
+                <span class="w-note">{{ s.note }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if sun_times %}
+        <p class="ribbon-note">Times are approximate ({{ sun_times.utc_offset }}) and don't adjust for daylight saving.</p>
+        {% endif %}
+    </div>
+
+    {% if weather.photo_quality %}
+    <aside class="weather" aria-labelledby="weather-h">
+        <h2 class="heading" id="weather-h">Weather</h2>
+        <p class="w-src">{% if weather.is_live %}Current conditions{% else %}Forecast for the day{% endif %}</p>
+        <p class="w-now">{{ weather.condition }}{% if weather.temperature_f is not None %}, <span class="num">{{ weather.temperature_f }}°F</span>{% endif %}</p>
+        <span class="status status-{{ weather.photo_quality|lower }}">{{ weather.photo_quality }} for photography</span>
+        <dl class="facts">
+            {% if weather.feels_like_f is not None %}<dt>Feels like</dt><dd>{{ weather.feels_like_f }}°F</dd>{% endif %}
+            <dt>Wind</dt><dd>{{ weather.wind_mph }} mph{% if weather.wind_direction %} {{ weather.wind_direction }}{% endif %}</dd>
+            <dt>Cloud cover</dt><dd>{{ weather.cloud_cover }}%</dd>
+            <dt>Chance of rain</dt><dd>{{ weather.rain_prob }}%</dd>
+            {% if weather.humidity is not None %}<dt>Humidity</dt><dd>{{ weather.humidity }}%</dd>{% endif %}
+            {% if weather.visibility_mi is not None %}<dt>Visibility</dt><dd>{{ weather.visibility_mi }} mi</dd>{% endif %}
+        </dl>
+        {% if weather.insights %}
+        <ul class="tips">
+            {% for insight in weather.insights %}<li>{{ insight }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+    </aside>
+    {% endif %}
+</section>
+{% endif %}
+
+{# ── Species ──────────────────────────────────────────────────────────────── #}
+<section aria-labelledby="total-count">
+    <div class="species-head">
+        <h2 class="heading" id="total-count">Finding species…</h2>
+        <div class="chip-group" id="category-filters" role="group" aria-label="Filter species">
+            {% for cat, label in filter_categories %}
+            <button type="button" class="chip cat-btn" data-cat="{{ cat }}" data-filter-type="cat"
+                    aria-pressed="false" onclick="applyFilter(this)">{{ label }}</button>
+            {% endfor %}
+            <button type="button" class="chip cat-btn" data-cat="sought-after" data-filter-type="photo"
+                    aria-pressed="false" onclick="applyFilter(this)">Photogenic</button>
+        </div>
+    </div>
+    <p class="water-note" id="water-notice" hidden>No water within this radius, so waterbirds rank lower.</p>
+
+    <div class="unusual" id="rare-visitors" hidden></div>
+
+    <div class="error-box" id="birds-error" role="alert" hidden></div>
+
+    <div class="species-grid" id="species-grid">
+        {% for _ in "12345678" %}
+        <div class="sk-tile" aria-hidden="true">
+            <div class="sk sk-photo"></div>
+            <div class="sk-body">
+                <div class="sk" style="height:16px;width:70%;"></div>
+                <div class="sk" style="height:12px;width:50%;"></div>
+                <div class="sk" style="height:4px;width:100%;margin-top:14px;"></div>
+            </div>
+        </div>
+        {% endfor %}
+        {# Sentinel — the IntersectionObserver loads the next batch when this nears the viewport #}
+        <div id="load-sentinel" style="grid-column:1/-1;height:1px;"></div>
+    </div>
+
+    <div class="list-status" id="load-indicator" hidden>
+        <span class="bl-spinner-sm"></span> Loading more species…
+    </div>
+    <p class="list-status" id="no-more" hidden></p>
+</section>
+
+<button type="button" class="to-top" id="to-top" aria-label="Back to top">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+</button>
+
+{{ gh_data|json_script:"gh-data" }}
+<script>
+// ── Back to top ──────────────────────────────────────────────────────────────
+(function() {
+    var btn = document.getElementById("to-top");
+    window.addEventListener("scroll", function() {
+        btn.classList.toggle("is-visible", window.scrollY > 900);
+    }, { passive: true });
+    btn.addEventListener("click", function() {
+        var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+    });
+}());
+
+// ── Filter state ─────────────────────────────────────────────────────────────
+var _fType = "cat", _fVal = "all";
+
+function _cardVisible(el) {
+    if (_fVal === "all") return true;
+    if (_fType === "photo") return el.dataset.photoAppeal === "high";
+    return el.dataset.cat === _fVal;
+}
+
+function applyFilter(btn) {
+    _fType = btn.dataset.filterType;
+    _fVal  = btn.dataset.cat;
+    document.querySelectorAll(".cat-btn").forEach(function(b) {
+        var on = (b === btn);
+        b.classList.toggle("is-selected", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    document.querySelectorAll(".species-card-link").forEach(function(el) {
+        el.style.display = _cardVisible(el) ? "" : "none";
+    });
+}
+
+document.addEventListener("DOMContentLoaded", function() {
+    var allBtn = document.querySelector(".cat-btn[data-cat='all']");
+    if (allBtn) applyFilter(allBtn);
+});
+
+// ── Light ribbon ─────────────────────────────────────────────────────────────
+(function() {
+    var wrap = document.getElementById("ribbon-wrap");
+    var bar  = document.getElementById("ribbon");
+    if (!wrap || !bar) return;
+    var d = JSON.parse(document.getElementById("gh-data").textContent);
+    if (d.sr == null || d.ss == null) { wrap.hidden = true; return; }
+
+    var C = { night: "#1b2340", blue: "#3d5a99", golden: "#e3a13b", midday: "#d9e3ec" };
+    var cd = d.cd != null ? d.cd : d.sr - 30;
+    var cu = d.cu != null ? d.cu : d.ss + 30;
+    var gm = d.gm != null ? d.gm : d.sr;
+    var ge = d.ge != null ? d.ge : d.ss;
+    var start = Math.max(0, cd - 45), end = Math.min(1440, cu + 45);
+    var span = end - start;
+    function pct(m) { return Math.max(0, Math.min(100, (m - start) / span * 100)); }
+    function fmt(m) {
+        m = Math.round(m);
+        var h = Math.floor(m / 60) % 24, mm = m % 60;
+        return (h % 12 || 12) + ":" + String(mm).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM");
+    }
+
+    // Sky gradient: hard phases with a short blend at each boundary
+    var phases = [[start, "night"], [cd, "blue"], [d.sr, "golden"], [gm, "midday"],
+                  [ge, "golden"], [d.ss, "blue"], [cu, "night"]];
+    var blend = 0.8, stops = [];
+    phases.forEach(function(p, i) {
+        var from = pct(p[0]), to = i + 1 < phases.length ? pct(phases[i + 1][0]) : 100;
+        stops.push(C[p[1]] + " " + (i === 0 ? 0 : Math.min(from + blend, to)).toFixed(2) + "%");
+        stops.push(C[p[1]] + " " + (i === phases.length - 1 ? 100 : Math.max(to - blend, from)).toFixed(2) + "%");
+    });
+    bar.style.background = "linear-gradient(to right," + stops.join(",") + ")";
+    bar.setAttribute("aria-label",
+        "Light through the day: first light " + fmt(cd) + ", sunrise " + fmt(d.sr) +
+        ", golden hour until " + fmt(gm) + ", harsh light until " + fmt(ge) +
+        ", golden hour until sunset at " + fmt(d.ss) + ", last light " + fmt(cu) + ".");
+
+    // Labels: sun events above the bar, light changes below. Listed in priority
+    // order; a label that would collide with a higher-priority one is hidden.
+    var LABELS = [
+        { m: d.sr, name: "Sunrise", row: "above" },
+        { m: d.ss, name: "Sunset", row: "above" },
+        { m: d.sn, name: "Solar noon", row: "above" },
+        { m: cd, name: "First light", row: "below" },
+        { m: cu, name: "Last light", row: "below" },
+        { m: gm, name: "Golden hour ends", row: "below" },
+        { m: ge, name: "Golden hour starts", row: "below" },
+    ];
+    var els = [];
+    LABELS.forEach(function(l) {
+        if (l.m == null) return;
+        var el = document.createElement("div");
+        var p = pct(l.m);
+        el.className = "ribbon-label " + l.row + (p < 8 ? " edge-start" : p > 92 ? " edge-end" : "");
+        el.style.left = p + "%";
+        el.setAttribute("aria-hidden", "true");
+        el.innerHTML = "<strong>" + fmt(l.m) + "</strong>" + l.name;
+        bar.parentNode.appendChild(el);
+        els.push({ el: el, row: l.row });
+    });
+    function resolveCollisions() {
+        var kept = { above: [], below: [] };
+        els.forEach(function(o) {
+            o.el.style.visibility = "";
+            var r = o.el.getBoundingClientRect();
+            var hit = kept[o.row].some(function(k) { return r.left < k.right + 10 && r.right > k.left - 10; });
+            if (hit) o.el.style.visibility = "hidden";
+            else kept[o.row].push(r);
+        });
+    }
+    resolveCollisions();
+    var rt;
+    window.addEventListener("resize", function() { clearTimeout(rt); rt = setTimeout(resolveCollisions, 120); });
+
+    // "Now" marker — only when the planned day is today (at the location)
+    var t = new Date();
+    var todayStr = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+    if (d.targetDate !== todayStr) return;
+
+    var statusEl = document.getElementById("now-status");
+    var marker = document.createElement("div");
+    marker.className = "ribbon-now";
+    marker.style.left = "0%";
+    marker.innerHTML = "<span></span>";
+    bar.parentNode.appendChild(marker);
+
+    function until(m, now) {
+        var mins = Math.max(0, Math.round(m - now));
+        return mins >= 60 ? Math.floor(mins / 60) + " h " + (mins % 60) + " min" : mins + " min";
+    }
+    function update() {
+        var n = new Date();
+        var now = (n.getUTCHours() * 60 + n.getUTCMinutes() + d.offsetH * 60 + 1440) % 1440;
+        marker.hidden = now < start || now > end;
+        marker.style.left = pct(now) + "%";
+        marker.firstChild.textContent = "Now " + fmt(now);
+        var msg;
+        if (now < d.sr) msg = "Sunrise in " + until(d.sr, now) + ".";
+        else if (now < gm) msg = "Morning golden hour now, " + until(gm, now) + " left.";
+        else if (now < ge) msg = "Evening golden hour starts in " + until(ge, now) + ".";
+        else if (now < d.ss) msg = "Evening golden hour now, " + until(d.ss, now) + " left.";
+        else msg = "The sun has set. Pick another day to plan ahead.";
+        statusEl.textContent = msg;
+        statusEl.hidden = false;
+    }
+    // One deliberate motion: the marker settles into place on load
+    requestAnimationFrame(function() { requestAnimationFrame(update); });
+    setInterval(update, 60000);
+}());
+
+// ── Species list: fetch once, render in batches as the page scrolls ─────────
+(function() {
+    var BATCH = 40;
+    var pool = [], idx = 0, loading = false, hasMore = false, io = null;
+
+    var grid      = document.getElementById("species-grid");
+    var sentinel  = document.getElementById("load-sentinel");
+    var indicator = document.getElementById("load-indicator");
+    var noMore    = document.getElementById("no-more");
+    var errBox    = document.getElementById("birds-error");
+    var heading   = document.getElementById("total-count");
+
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+                        .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+    var CONF = { high: 3, medium: 2, low: 1 };
+
+    function evidence(c) {
+        if (c.has_recent && c.has_historical) return "Seen recently and in past years";
+        if (c.has_recent) return "Seen recently";
+        if (c.has_historical) return "Seen here in past years";
+        return "";
+    }
+
+    function buildCard(c) {
+        var score = Math.max(0, Math.min(1, Number(c.expected_score) || 0));
+        var conf = String(c.confidence || "low").toLowerCase();
+        var pips = CONF[conf] || 1;
+
+        var photo = c.photo_url
+            ? '<img src="' + esc(c.photo_url) + '" alt="" loading="lazy">'
+            : '<div class="no-photo">No photo yet</div>';
+
+        var tags = "";
+        if (c.rarity_event && c.has_recent) tags += '<span class="tag tag-unusual">Unusual here</span>';
+        if (c.photo_appeal === "high")     tags += '<span class="tag tag-photogenic">Photogenic</span>';
+        if (c.habitat_filtered)            tags += '<span class="tag tag-nowater">No water nearby</span>';
+
+        var ev = evidence(c);
+        if (c.last_seen_date) ev += (ev ? ". " : "") + "Last seen " + c.last_seen_date;
+
+        var pipHtml = "";
+        for (var i = 1; i <= 3; i++) pipHtml += '<i class="' + (i <= pips ? "on" : "") + '"></i>';
+
+        var label = (c.common_name || c.scientific_name) + ", " + c.scientific_name +
+                    ". Score " + score.toFixed(2) + ", " + conf + " confidence.";
+
+        return '<a href="' + esc(c.detail_url) + '" class="tile species-card-link' + (c.habitat_filtered ? " is-dim" : "") + '"'
+            + ' data-cat="' + esc(c.category) + '" data-photo-appeal="' + esc(c.photo_appeal) + '"'
+            + ' aria-label="' + esc(label) + '">'
+            + '<div class="tile-photo">' + photo + '</div>'
+            + '<div class="tile-body">'
+            +   '<h3 class="tile-name">' + esc(c.common_name || c.scientific_name) + '</h3>'
+            +   '<p class="tile-sci sci">' + esc(c.scientific_name) + '</p>'
+            +   (tags ? '<div class="tile-tags">' + tags + '</div>' : '')
+            +   (ev ? '<p class="tile-evidence">' + esc(ev) + '</p>' : '')
+            +   '<div class="tile-score">'
+            +     '<div class="meter"><span style="width:' + (score * 100).toFixed(1) + '%"></span></div>'
+            +     '<span class="score">Score <b>' + score.toFixed(2) + '</b></span>'
+            +     '<span class="conf"><span class="pips">' + pipHtml + '</span>' + esc(conf.charAt(0).toUpperCase() + conf.slice(1)) + '</span>'
+            +   '</div>'
+            + '</div></a>';
+    }
+
+    function renderBatch() {
+        if (loading || !hasMore || idx >= pool.length) return;
+        loading = true;
+        indicator.hidden = false;
+        var frag = document.createDocumentFragment();
+        var end  = Math.min(idx + BATCH, pool.length);
+        for (; idx < end; idx++) {
+            try {
+                var wrap = document.createElement("div");
+                wrap.innerHTML = buildCard(pool[idx]);
+                var el = wrap.firstElementChild;
+                if (el) {
+                    if (!_cardVisible(el)) el.style.display = "none";
+                    frag.appendChild(el);
+                }
+            } catch (e) { console.error("BirdLens card error:", pool[idx], e); }
+        }
+        grid.insertBefore(frag, sentinel);
+        indicator.hidden = true;
+        loading = false;
+        hasMore = idx < pool.length;
+        if (!hasMore) finish();
+    }
+
+    function finish() {
+        if (io) { io.disconnect(); io = null; }
+        sentinel.style.display = "none";
+        noMore.textContent = "That's all " + pool.length + " species.";
+        noMore.hidden = false;
+    }
+
+    function setupIO() {
+        if (io) io.disconnect();
+        io = new IntersectionObserver(function(entries) {
+            if (entries[0].isIntersecting && hasMore && !loading) renderBatch();
+        }, { root: null, rootMargin: "0px 0px 400px 0px", threshold: 0 });
+        io.observe(sentinel);
+    }
+
+    function renderUnusual(visitors) {
+        var box = document.getElementById("rare-visitors");
+        if (!box || !visitors.length) return;
+        var html = '<h3 class="subheading">Unusual here lately</h3><ul class="unusual-list">';
+        visitors.forEach(function(v) {
+            html += '<li><a class="unusual-item" href="' + esc(v.detail_url) + '">';
+            if (v.photo_url) html += '<img src="' + esc(v.photo_url) + '" alt="" loading="lazy">';
+            html += '<span><span class="u-name">' + esc(v.common_name) + '</span>';
+            if (v.last_seen_date) html += '<span class="u-date">' + esc(v.last_seen_date) + '</span>';
+            html += '</span></a></li>';
+        });
+        box.innerHTML = html + '</ul>';
+        box.hidden = false;
+    }
+
+    var API = "{% url 'birds:birds_data' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}&target_date={{ target_date }}&display_name={{ display_name|urlencode }}";
+
+    fetch(API)
+        .then(function(r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+        })
+        .then(function(data) {
+            grid.querySelectorAll(".sk-tile").forEach(function(el) { el.remove(); });
+            pool = data.cards || [];
+            var total = data.total_species != null ? data.total_species : pool.length;
+            heading.textContent = total + " species to look for";
+
+            if (!data.has_water) document.getElementById("water-notice").hidden = false;
+            if (data.rare_visitors && data.rare_visitors.length) renderUnusual(data.rare_visitors);
+
+            if (!pool.length) {
+                noMore.textContent = "No species records here yet. Try a wider radius.";
+                noMore.hidden = false;
+                sentinel.style.display = "none";
+                return;
+            }
+            hasMore = true;
+            renderBatch();
+            if (hasMore) setupIO();
+        })
+        .catch(function(e) {
+            console.error("BirdLens fetch error:", e);
+            grid.querySelectorAll(".sk-tile").forEach(function(el) { el.remove(); });
+            heading.textContent = "Species";
+            errBox.textContent = "Couldn't load birds for this place. Check your connection, then reload the page.";
+            errBox.hidden = false;
+        });
+}());
+</script>
+{% endif %}
+{% endblock %}

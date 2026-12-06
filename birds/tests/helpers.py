@@ -1,0 +1,176 @@
+"""Shared fixtures and assertions for the BirdLens feature tests."""
+import os
+import shutil
+import subprocess
+import tempfile
+from datetime import date, timedelta
+from html.parser import HTMLParser
+from unittest import mock
+
+JS_TYPES = {"", "text/javascript", "application/javascript", "module"}
+
+
+# ── Sample API data ──────────────────────────────────────────────────────────
+
+def ebird_record(sci, common, days_ago=0, loc="Cape May Point State Park", how_many=3, code="code"):
+    """One record shaped like eBird's /data/obs/geo/recent response."""
+    seen = date.today() - timedelta(days=days_ago)
+    return {
+        "sciName": sci,
+        "comName": common,
+        "obsDt": f"{seen.isoformat()} 07:15",
+        "locName": loc,
+        "howMany": how_many,
+        "speciesCode": code,
+    }
+
+
+def inat_result(sci, common, count, taxon_id=1):
+    """One result shaped like iNaturalist's /observations/species_counts response."""
+    return {
+        "count": count,
+        "taxon": {
+            "id": taxon_id,
+            "name": sci,
+            "preferred_common_name": common,
+            "default_photo": {"medium_url": f"https://static.inaturalist.org/photos/{taxon_id}/medium.jpg"},
+            "wikipedia_url": f"https://en.wikipedia.org/wiki/{sci.replace(' ', '_')}",
+        },
+    }
+
+
+# Sun times as get_sun_times returns them (Cape May, early December).
+SUN_TIMES = {
+    "arrive_am": "6:35 AM",
+    "sunrise": "7:05 AM",
+    "golden_morning": "7:05 AM – 7:47 AM",
+    "solar_noon": "11:51 AM",
+    "golden_evening": "3:55 PM – 4:37 PM",
+    "sunset": "4:37 PM",
+    "arrive_pm": "5:07 PM",
+    "utc_offset": "UTC-5",
+    "_offset_h": -5,
+    "_mins": {
+        "civil_dawn": 395,
+        "sunrise": 425,
+        "golden_morning_end": 467,
+        "solar_noon": 711,
+        "golden_evening_start": 955,
+        "sunset": 997,
+        "civil_dusk": 1027,
+    },
+}
+
+# Weather as get_weather returns it.
+WEATHER = {
+    "condition": "Partly cloudy",
+    "icon": "⛅",
+    "cloud_cover": 50,
+    "wind_mph": 6,
+    "wind_direction": "NE",
+    "temperature_f": 48,
+    "feels_like_f": 45,
+    "humidity": 70,
+    "rain_prob": 10,
+    "visibility_mi": 9.9,
+    "weather_code": 2,
+    "photo_quality": "Excellent",
+    "quality_color": "#16a34a",
+    "quality_emoji": "🟢",
+    "photo_tip": "Excellent soft lighting for bird photography",
+    "shoot_window": "All day — soft light throughout",
+    "is_live": True,
+    "insights": ["Partly cloudy skies provide balanced, flattering light for bird portraits."],
+}
+
+
+class StubbedSourcesMixin:
+    """Replaces every network and data-file call made by the bird views.
+
+    Subclasses override the class attributes to shape the data; each mock is
+    available as self.mocks[name] for call assertions.
+    """
+
+    ebird_records: list = []
+    inat_all: list = []
+    inat_season: list = []
+    local_rates: dict = {}
+    taxonomy: dict = {}
+    has_water = True
+
+    def setUp(self):
+        super().setUp()
+        stubs = {
+            "fetch_recent_sightings": {"return_value": list(self.ebird_records)},
+            "fetch_species_counts": {"return_value": (list(self.inat_all), list(self.inat_season))},
+            "get_local_rates": {"return_value": dict(self.local_rates)},
+            "get_taxonomy": {"return_value": dict(self.taxonomy)},
+            "check_water_habitat": {"return_value": self.has_water},
+            "get_sun_times": {"return_value": SUN_TIMES},
+            "get_weather": {"return_value": WEATHER},
+        }
+        self.mocks = {}
+        for name, kwargs in stubs.items():
+            patcher = mock.patch(f"birds.views.{name}", **kwargs)
+            self.mocks[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+
+
+# ── Page script checks ───────────────────────────────────────────────────────
+
+class _ScriptCollector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts: list[str] = []
+        self._current: list[str] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "script":
+            return
+        attrs = dict(attrs)
+        if "src" not in attrs and (attrs.get("type") or "").lower() in JS_TYPES:
+            self._current = []
+
+    def handle_data(self, data):
+        if self._current is not None:
+            self._current.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._current is not None:
+            source = "".join(self._current)
+            if source.strip():
+                self.scripts.append(source)
+            self._current = None
+
+
+def inline_scripts(html: str) -> list[str]:
+    collector = _ScriptCollector()
+    collector.feed(html)
+    return collector.scripts
+
+
+def assert_inline_scripts_parse(testcase, html: str) -> None:
+    """Fail if any inline <script> on a rendered page has a JavaScript syntax error.
+
+    Most of BirdLens's behavior lives in these scripts, and a single typo
+    silently breaks the whole page. Uses `node --check`, which parses
+    without running anything.
+    """
+    node = shutil.which("node")
+    if not node:
+        if os.environ.get("CI"):
+            testcase.fail("Node.js is required in CI to check page scripts.")
+        testcase.skipTest("Node.js isn't installed, so page scripts can't be checked.")
+
+    scripts = inline_scripts(html)
+    testcase.assertTrue(scripts, "Expected the page to have inline scripts.")
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, source in enumerate(scripts, start=1):
+            path = os.path.join(tmp, f"inline-{i}.js")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(source)
+            result = subprocess.run([node, "--check", path], capture_output=True, text=True)
+            testcase.assertEqual(
+                result.returncode, 0,
+                f"Inline script {i} of {len(scripts)} has a syntax error:\n{result.stderr}",
+            )

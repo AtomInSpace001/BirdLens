@@ -1,0 +1,138 @@
+"""Hotspot map: the page, the eBird hotspot proxy and the month-by-month species counts."""
+import re
+from datetime import date
+from unittest import mock
+
+import requests
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+
+from birds.views import EBIRD_HOTSPOT_URL
+from sightings.services.inaturalist import INAT_SPECIES_COUNTS_URL
+
+from .helpers import assert_inline_scripts_parse
+
+
+def fake_response(payload=None, error=None):
+    response = mock.Mock()
+    response.json.return_value = payload
+    response.raise_for_status.side_effect = error
+    return response
+
+
+class MapPageTests(SimpleTestCase):
+    def setUp(self):
+        self.response = self.client.get(reverse("birds:map"))
+        self.html = self.response.content.decode()
+
+    def test_renders_the_map_and_its_controls(self):
+        self.assertEqual(self.response.status_code, 200)
+        self.assertTemplateUsed(self.response, "map.html")
+        for element_id in ("map", "map-address", "sugg-list", "type-filter", "search-btn",
+                           "locate-btn", "map-status", "month-slider", "season-panel"):
+            self.assertIn(f'id="{element_id}"', self.html)
+
+    def test_one_radius_chip_is_selected(self):
+        self.assertEqual(len(re.findall(r'class="chip rad-btn is-selected"', self.html)), 1)
+
+    def test_nav_marks_the_map_as_current(self):
+        self.assertIn('aria-current="page">Hotspot map<', self.html)
+
+    def test_map_libraries_are_loaded(self):
+        for lib in ("leaflet@1.9.4", "maplibre-gl@", "leaflet.markercluster@"):
+            self.assertIn(lib, self.html)
+
+    def test_script_calls_the_map_endpoints(self):
+        self.assertIn(reverse("birds:hotspots_api"), self.html)
+        self.assertIn(reverse("birds:seasonal_api"), self.html)
+        self.assertIn(reverse("locations:geocode"), self.html)
+
+    def test_page_scripts_parse(self):
+        assert_inline_scripts_parse(self, self.html)
+
+
+@override_settings(EBIRD_API_KEY="test-key")
+class HotspotApiTests(SimpleTestCase):
+    url = reverse("birds:hotspots_api")
+    hotspots = [
+        {"locId": "L123", "locName": "Cape May Point State Park", "lat": 38.93, "lng": -74.96,
+         "numSpeciesAllTime": 412},
+    ]
+
+    def test_requires_coordinates(self):
+        response = self.client.get(self.url, {"lat": "38.9"})
+        self.assertEqual(response.status_code, 400)
+
+    @mock.patch("birds.views.requests.get")
+    def test_proxies_ebird_with_the_server_side_key(self, get):
+        get.return_value = fake_response(self.hotspots)
+        response = self.client.get(self.url, {"lat": "38.93", "lon": "-74.9", "dist": "10"})
+        self.assertEqual(response.json(), {"hotspots": self.hotspots})
+        args, kwargs = get.call_args
+        self.assertEqual(args, (EBIRD_HOTSPOT_URL,))
+        self.assertEqual(kwargs["headers"], {"X-eBirdApiToken": "test-key"})
+        self.assertEqual(kwargs["params"], {"lat": "38.93", "lng": "-74.9", "dist": "10", "fmt": "json"})
+
+    @mock.patch("birds.views.requests.get")
+    def test_default_distance_is_25(self, get):
+        get.return_value = fake_response([])
+        self.client.get(self.url, {"lat": "38.93", "lon": "-74.9"})
+        self.assertEqual(get.call_args.kwargs["params"]["dist"], "25")
+
+    @mock.patch("birds.views.requests.get")
+    def test_upstream_error_returns_no_hotspots(self, get):
+        get.return_value = fake_response(error=requests.HTTPError("403 Forbidden"))
+        response = self.client.get(self.url, {"lat": "38.93", "lon": "-74.9"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["hotspots"], [])
+        self.assertIn("403", response.json()["error"])
+
+    def test_key_is_never_sent_to_the_browser(self):
+        self.assertNotIn("test-key", self.client.get(reverse("birds:map")).content.decode())
+
+
+class SeasonalCountsApiTests(SimpleTestCase):
+    url = reverse("birds:seasonal_api")
+    results = [
+        {"count": 310, "taxon": {"name": "Haliaeetus leucocephalus", "preferred_common_name": "Bald Eagle"}},
+        {"count": 95, "taxon": {"name": "Calidris alba", "preferred_common_name": "Sanderling"}},
+        {"count": 4, "taxon": {"name": "Empidonax sp."}},
+    ]
+
+    def test_rejects_missing_or_bad_parameters(self):
+        for params in ({}, {"lat": "38.9"}, {"lat": "38.9", "lon": "-74.9", "month": "May"}):
+            self.assertEqual(self.client.get(self.url, params).status_code, 400)
+
+    @mock.patch("birds.views.requests.get")
+    def test_returns_species_for_the_month_with_categories(self, get):
+        get.return_value = fake_response({"results": self.results})
+        data = self.client.get(self.url, {"lat": "38.9", "lon": "-74.9", "dist": "10", "month": "5"}).json()
+        self.assertEqual(data["month"], 5)
+        self.assertEqual(data["species"], [
+            {"name": "Bald Eagle", "scientific_name": "Haliaeetus leucocephalus", "count": 310, "category": "raptor"},
+            {"name": "Sanderling", "scientific_name": "Calidris alba", "count": 95, "category": "shorebird"},
+            {"name": "Empidonax sp.", "scientific_name": "Empidonax sp.", "count": 4, "category": "other"},
+        ])
+
+    @mock.patch("birds.views.requests.get")
+    def test_asks_inaturalist_for_birds_in_that_month(self, get):
+        get.return_value = fake_response({"results": []})
+        self.client.get(self.url, {"lat": "38.9", "lon": "-74.9", "dist": "10", "month": "5"})
+        args, kwargs = get.call_args
+        self.assertEqual(args, (INAT_SPECIES_COUNTS_URL,))
+        params = kwargs["params"]
+        self.assertEqual((params["month"], params["radius"], params["iconic_taxa"]), ("5", 10, "Aves"))
+        self.assertEqual(params["d2"], date.today().isoformat())
+
+    @mock.patch("birds.views.requests.get")
+    def test_defaults_to_this_month(self, get):
+        get.return_value = fake_response({"results": []})
+        data = self.client.get(self.url, {"lat": "38.9", "lon": "-74.9"}).json()
+        self.assertEqual(data["month"], date.today().month)
+
+    @mock.patch("birds.views.requests.get")
+    def test_upstream_error_returns_an_empty_list(self, get):
+        get.side_effect = requests.ConnectionError("iNaturalist unreachable")
+        data = self.client.get(self.url, {"lat": "38.9", "lon": "-74.9"}).json()
+        self.assertEqual(data["species"], [])
+        self.assertIn("unreachable", data["error"])

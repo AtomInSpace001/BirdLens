@@ -1,0 +1,795 @@
+{% extends "base.html" %}
+{% block title %}Hotspot map — BirdLens{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" />
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+<style>
+  /* ── Page chrome ─────────────────────────────────────────────────────── */
+  .map-head .lede { margin-top: 12px; }
+  .map-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+    margin: 28px 0 16px;
+  }
+  .map-controls .combo { position: relative; flex: 1 1 300px; min-width: 0; }
+  .map-controls fieldset { border: none; display: flex; align-items: center; gap: 10px; }
+  .map-actions { display: flex; gap: 10px; }
+
+  #map {
+    height: 64vh; min-height: 420px; width: 100%;
+    border-radius: var(--r-control); border: 1px solid var(--hairline); background: var(--midday);
+  }
+  .leaflet-container { font-family: var(--sans); }
+  .leaflet-control-zoom a { color: var(--twilight); }
+
+  .map-below {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px;
+    margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--hairline);
+  }
+  .map-below[hidden] { display: none; }
+  .season-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .season-head .muted { font-size: 14px; }
+
+  #month-slider { width: 100%; margin-top: 16px; accent-color: var(--dusk); cursor: pointer; }
+  .month-names {
+    display: flex; justify-content: space-between; margin-top: 2px;
+    font-size: 12px; color: var(--slate);
+  }
+  .month-dots { display: flex; gap: 4px; margin-top: 6px; }
+  .month-dot { flex: 1; height: 3px; border-radius: 2px; background: var(--hairline); transition: background .3s; }
+  .month-dot.loaded { background: var(--dusk); }
+  .month-dot.loading { background: var(--golden); }
+  .loading-msg { font-size: 13px; color: var(--slate); }
+
+  .cat-list { list-style: none; margin-top: 14px; display: grid; gap: 12px; }
+  .cat-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; font-size: 15px; }
+  .cat-name { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+  .cat-name i { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; transform: translateY(-1px); }
+  .cat-birds { color: var(--twilight); }
+  .cat-birds .more { color: var(--slate); }
+
+  /* ── Hotspot count badges ───────────────────────────────────────────── */
+  .hs-icon { background: none; border: none; }
+  .hs-badge {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; height: 100%; box-sizing: border-box;
+    border-radius: 50%; border: 2.5px solid #fff;
+    color: #fff; font-weight: 700; letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums; line-height: 1;
+    text-shadow: 0 1px 1px rgba(0,0,0,.35);
+    box-shadow: 0 2px 6px rgba(27,35,64,.35), 0 0 0 1px rgba(27,35,64,.15);
+    transition: transform .12s ease, box-shadow .12s ease;
+    cursor: pointer;
+  }
+  .hs-icon:hover .hs-badge {
+    transform: scale(1.15);
+    box-shadow: 0 4px 12px rgba(27,35,64,.45), 0 0 0 1px rgba(27,35,64,.2);
+  }
+
+  /* Cluster: badge of the richest hotspot inside, stacked look, "+N" chip for the rest */
+  .hs-cluster { position: relative; width: 100%; height: 100%; }
+  .hs-cluster .hs-badge {
+    box-shadow: 3px 3px 0 -1px #fff, 3px 3px 0 0 rgba(27,35,64,.25), 0 3px 8px rgba(27,35,64,.35);
+  }
+  .hs-more {
+    position: absolute; top: -6px; right: -12px;
+    background: var(--twilight); color: #fff; border: 2px solid #fff; border-radius: 999px;
+    padding: 1px 5px; font-size: 10px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3);
+  }
+  .hs-icon:hover .hs-cluster .hs-badge { transform: scale(1.1); }
+
+  /* Searched-location pin — twilight, since warm colors belong to the count scale */
+  .loc-pin {
+    width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+    background: var(--twilight); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.45);
+  }
+  .famous-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: var(--slate);
+    border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4);
+  }
+
+  /* On-map legend */
+  .hs-legend {
+    background: rgba(255,255,255,.95); padding: 10px 12px; border-radius: var(--r-control);
+    box-shadow: 0 1px 6px rgba(27,35,64,.18); font-size: 12px; color: var(--slate); line-height: 1.5;
+  }
+  .hs-legend strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--twilight); }
+  .hs-legend-row { display: flex; align-items: center; gap: 6px; }
+  .hs-legend-bar { width: 170px; height: 10px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(27,35,64,.12); }
+  .hs-legend-ticks {
+    display: flex; justify-content: space-between; width: 170px;
+    font-size: 11px; color: var(--slate); font-variant-numeric: tabular-nums; margin-top: 1px;
+  }
+
+  /* Popups */
+  .leaflet-popup-content-wrapper { border-radius: var(--r-control); }
+  .leaflet-popup-content { font-size: 14px; color: var(--twilight); }
+  .hs-popup .leaflet-popup-content { margin: 12px 16px; }
+  .hs-pop-name { font-family: var(--serif); font-weight: 600; font-size: 17px; line-height: 1.25; margin-bottom: 6px; }
+  .hs-pop-stat { display: flex; align-items: center; gap: 8px; }
+  .hs-pop-swatch { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(27,35,64,.2); }
+  .hs-pop-num { font-size: 22px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .hs-pop-label { font-size: 13px; color: var(--slate); }
+  .hs-pop-meta { font-size: 13px; color: var(--slate); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .hs-pop-link { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--dusk); }
+
+  @media (max-width: 900px) {
+    .map-below { grid-template-columns: 1fr; gap: 32px; }
+  }
+  @media (max-width: 640px) {
+    #map { height: 58vh; }
+    .cat-row { grid-template-columns: 1fr; gap: 2px; }
+    .month-names span:nth-child(even) { visibility: hidden; }
+    /* Compact legend so it doesn't cover the map */
+    .hs-legend { padding: 6px 8px; }
+    .hs-legend-bar, .hs-legend-ticks { width: 120px; }
+    .hs-legend-row { display: none; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<header class="map-head">
+    <h1 class="title">Hotspot map</h1>
+    <p class="lede">
+        Search a place to see nearby eBird hotspots, sized and colored by how many species
+        birders have recorded there. Then slide through the months to see what passes through.
+    </p>
+</header>
+
+<div class="map-controls">
+    <div class="combo" id="suggestions">
+        <label class="sr-only" for="map-address">Place</label>
+        <input type="text" id="map-address" class="text-input" placeholder="City, park, or address" autocomplete="off" />
+        <div id="sugg-list" class="suggestions" role="listbox" aria-label="Matching places"></div>
+    </div>
+    <fieldset>
+        <legend class="sr-only">Search radius</legend>
+        <span aria-hidden="true">Within</span>
+        <div class="chip-group">
+            <button type="button" class="chip rad-btn" data-r="5" aria-pressed="false">5</button>
+            <button type="button" class="chip rad-btn" data-r="10" aria-pressed="false">10</button>
+            <button type="button" class="chip rad-btn is-selected" data-r="25" aria-pressed="true">25</button>
+            <button type="button" class="chip rad-btn" data-r="40" aria-pressed="false">40</button>
+        </div>
+        <span>miles</span>
+    </fieldset>
+    <label class="sr-only" for="type-filter">Species group</label>
+    <select id="type-filter" class="select">
+        <option value="all">All species</option>
+        <option value="raptor">Raptors</option>
+        <option value="waterbird">Waterbirds</option>
+        <option value="warbler">Warblers</option>
+        <option value="songbird">Songbirds</option>
+        <option value="shorebird">Shorebirds</option>
+        <option value="hummingbird">Hummingbirds</option>
+    </select>
+    <div class="map-actions">
+        <button type="button" id="search-btn" class="btn btn-primary">Search</button>
+        <button type="button" id="locate-btn" class="btn btn-quiet">Use my location</button>
+    </div>
+</div>
+
+<p id="map-status" class="form-status" role="status" style="margin:0 0 12px;"></p>
+
+<div id="map"></div>
+
+<div class="map-below" id="map-below" hidden>
+    <section class="slider-section" id="slider-section" style="display:none;" aria-labelledby="month-h">
+        <div class="season-head">
+            <h2 class="subheading" id="month-h">Seasonal view: <span id="month-label">—</span></h2>
+            <span id="loading-msg" class="loading-msg" style="display:none;">Loading months…</span>
+        </div>
+        <input type="range" id="month-slider" min="1" max="12" value="6" aria-label="Month" />
+        <div class="month-names" aria-hidden="true">
+            <span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span>
+            <span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span>
+        </div>
+        <div class="month-dots" id="month-dots" aria-hidden="true">
+            {% for i in "123456789012" %}
+            <div class="month-dot" id="dot-{{ forloop.counter }}"></div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="season-panel" id="season-panel" style="display:none;" aria-labelledby="panel-h">
+        <div class="season-head">
+            <h2 class="subheading" id="panel-h">Expected in <span id="panel-month">—</span></h2>
+            <span id="panel-count" class="muted num"></span>
+        </div>
+        <div id="panel-body">Search a place, then move the slider.</div>
+    </section>
+</div>
+
+<script>
+(function() {
+
+// Seasonal panel categories: dataviz reference categorical slots in fixed order,
+// with neutral gray for "Other". Each row is labeled, so color is never the only cue.
+var CAT_COLORS = {
+    raptor:      "#257de0",
+    waterbird:   "#f47230",
+    warbler:     "#00b894",
+    songbird:    "#f2a600",
+    shorebird:   "#ee7fac",
+    hummingbird: "#008a17",
+    other:       "#8a94a6",
+};
+var CAT_LABELS = {
+    raptor: "Raptors", waterbird: "Waterbirds", warbler: "Warblers", songbird: "Songbirds",
+    shorebird: "Shorebirds", hummingbird: "Hummingbirds", other: "Other",
+};
+var MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+var FAMOUS_SPOTS = [
+    {n:"Bosque del Apache NWR",  lat:33.78,  lon:-106.90, note:"Sandhill Cranes &amp; Snow Geese (winter)"},
+    {n:"Anhinga Trail, Everglades", lat:25.39, lon:-80.61, note:"Anhingas, herons, wading birds"},
+    {n:"Magee Marsh, Ohio",      lat:41.61,  lon:-83.21,  note:"Warbler migration (May)"},
+    {n:"Point Reyes NS, CA",     lat:38.07,  lon:-122.86, note:"Shorebirds &amp; seabirds"},
+    {n:"Cape May, NJ",           lat:38.93,  lon:-74.92,  note:"Fall hawk &amp; warbler migration"},
+    {n:"Ding Darling NWR, FL",   lat:26.45,  lon:-82.11,  note:"Roseate Spoonbills &amp; waders"},
+    {n:"Hawk Mountain, PA",      lat:40.64,  lon:-75.99,  note:"Hawk migration watchpoint"},
+    {n:"Malheur NWR, OR",        lat:43.27,  lon:-118.85, note:"Shorebirds &amp; waterfowl"},
+    {n:"Monterey Bay, CA",       lat:36.60,  lon:-121.90, note:"Seabirds &amp; shorebirds"},
+    {n:"Chincoteague NWR, VA",   lat:37.92,  lon:-75.38,  note:"Shorebirds &amp; waterfowl"},
+];
+
+// Map setup
+// maxZoom must be set on the map itself: the MapLibre basemap doesn't supply one,
+// and the marker clustering needs it.
+var map = L.map("map", { minZoom: 2, maxZoom: 19 }).setView([39, -98], 4);
+// ── Basemap ──────────────────────────────────────────────────────────────────
+// Stadia Maps "Outdoors" vector style, drawn with MapLibre GL inside Leaflet and
+// restyled below: quieter place/road labels, softer roads, stronger nature areas.
+// Works without a key on localhost; once deployed, register the site's domain in
+// a free Stadia account (no key needed in the URL).
+var STADIA_ATTRIBUTION =
+    '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
+    '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+// Tune the look here.
+var MAP_TWEAKS = {
+    placeLabelOpacity: 0.65,   // cities, towns, villages
+    regionLabelOpacity: 0.45,  // states, islands, neighbourhoods, etc.
+    placeLabelColor: "#4b5567",  // --slate
+    roadOpacity: 0.55,         // road/rail lines
+    roadCasingOpacity: 0.35,   // the darker outline drawn under each road
+    roadLabelOpacity: 0.5,     // road names and route shields
+    poiOpacity: 0.6,
+    parkColor: "#c4e0a8",      // parks, nature reserves, national parks
+    grassColor: "#cfe6b5",
+    woodOpacity: 0.35,         // forest tint (style default 0.15)
+    wetlandOpacity: 0.18,      // wetland tint (style default 0.075)
+    parkOutline: "hsla(105, 45%, 36%, 0.7)",
+    parkLabelColor: "#3e5c33",   // deep marsh
+};
+
+function applyStyleTweaks(gl) {
+    var T = MAP_TWEAKS;
+    function set(id, prop, val) { if (gl.getLayer(id)) gl.setPaintProperty(id, prop, val); }
+
+    gl.getStyle().layers.forEach(function(l) {
+        var src = l["source-layer"], id = l.id;
+        if (src === "transportation" && l.type === "line") {
+            set(id, "line-opacity", /casing/.test(id) ? T.roadCasingOpacity : T.roadOpacity);
+        } else if (src === "transportation_name" && l.type === "symbol") {
+            set(id, "text-opacity", T.roadLabelOpacity);
+            set(id, "icon-opacity", T.roadLabelOpacity);
+        } else if (src === "place" && l.type === "symbol") {
+            set(id, "text-opacity", id === "place-other" ? T.regionLabelOpacity : T.placeLabelOpacity);
+            set(id, "text-color", T.placeLabelColor);
+            set(id, "text-halo-width", 0.8);
+        } else if (src === "poi" && l.type === "symbol") {
+            set(id, "text-opacity", T.poiOpacity);
+            set(id, "icon-opacity", T.poiOpacity);
+        }
+    });
+
+    // Nature: parks/reserves, grass, woods, wetlands
+    set("park", "fill-color", T.parkColor);
+    set("park", "fill-opacity", ["interpolate", ["linear"], ["zoom"], 6, 0.75, 12, 0.6]);
+    set("landcover-grass-park", "fill-color", T.parkColor);
+    set("landcover-grass", "fill-color", T.grassColor);
+    set("landcover-wood", "fill-opacity", T.woodOpacity);
+    set("landcover-wetland", "fill-opacity", T.wetlandOpacity);
+    set("landcover-global", "fill-opacity",
+        ["interpolate", ["linear"], ["zoom"], 0, 0.6, 5, 0.45, 7, 0.3, 9, 0.12]);
+    set("park-outline", "line-color", T.parkOutline);
+    ["park-reserve", "park-national"].forEach(function(id) {
+        set(id, "text-color", T.parkLabelColor);
+        set(id, "text-halo-width", 1.4);
+    });
+}
+
+function addRasterFallback() {
+    L.tileLayer("https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png", {
+        attribution: STADIA_ATTRIBUTION,
+        maxZoom: 20,
+        referrerPolicy: "strict-origin-when-cross-origin",
+    }).addTo(map);
+}
+
+function webglAvailable() {
+    try {
+        var c = document.createElement("canvas");
+        return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    } catch (e) { return false; }
+}
+
+if (window.maplibregl && L.maplibreGL && webglAvailable()) {
+    var glLayer = L.maplibreGL({
+        style: "https://tiles.stadiamaps.com/styles/outdoors.json",
+        attribution: STADIA_ATTRIBUTION,
+    }).addTo(map);
+    var glMap = glLayer.getMaplibreMap();
+    glMap.on("style.load", function() { applyStyleTweaks(glMap); });
+} else {
+    // No WebGL (or the library failed to load): plain image tiles, default look.
+    addRasterFallback();
+}
+
+// ── Hotspot color scale ──────────────────────────────────────────────────────
+// Continuous scale for all-time species count: slate → blue → indigo → orange-red.
+// Each color sits at a species count; counts in between are blended in OKLab, so
+// e.g. 210 (blue-indigo) and 280 (indigo-violet) get clearly different shades.
+// Counts below the first stop / above the last take the end colors.
+var HS_SCALE = {
+    stops: [
+        [50,  "#64748b"],  // slate
+        [150, "#0284c7"],  // blue
+        [250, "#4f46e5"],  // indigo
+        [350, "#c2410c"],  // orange-red
+    ],
+    legendMax: 400,     // legend and badge size run 0 → this
+    unknown: "#64748b", // hotspots with no count
+};
+
+var OKLab = (function() {
+    function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+    function gam(c) { return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055); }
+    function fromHex(hex) {
+        var n = parseInt(hex.slice(1), 16);
+        var r = lin(n >> 16), g = lin((n >> 8) & 255), b = lin(n & 255);
+        var l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        var m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        var s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+    }
+    function toHex(lab) {
+        var L = lab[0], a = lab[1], b = lab[2];
+        var l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+        var m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+        var s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
+        return "#" + [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                      -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+            .map(function(c) { return Math.round(Math.max(0, Math.min(255, gam(c)))).toString(16).padStart(2, "0"); })
+            .join("");
+    }
+    return { fromHex: fromHex, toHex: toHex };
+}());
+// Blend two OKLab colors through OKLCH (lightness, chroma, hue), taking the short
+// way round the hue wheel. Unlike a straight OKLab blend this keeps in-between
+// colors vivid: indigo → orange-red passes through magenta/crimson, not gray-mauve.
+function mixOklch(a, b, f) {
+    var ca = Math.hypot(a[1], a[2]), cb = Math.hypot(b[1], b[2]);
+    var ha = Math.atan2(a[2], a[1]), hb = Math.atan2(b[2], b[1]);
+    var dh = hb - ha;
+    if (dh > Math.PI) dh -= 2 * Math.PI;
+    if (dh < -Math.PI) dh += 2 * Math.PI;
+    var L = a[0] + (b[0] - a[0]) * f, C = ca + (cb - ca) * f, h = ha + dh * f;
+    return [L, C * Math.cos(h), C * Math.sin(h)];
+}
+
+var HS_STOP_AT  = HS_SCALE.stops.map(function(s) { return s[0]; });
+var HS_STOP_LAB = HS_SCALE.stops.map(function(s) { return OKLab.fromHex(s[1]); });
+
+// Color, text ink and badge size for a species count (null/NaN = unknown).
+function hsStyle(n) {
+    if (n == null || isNaN(n)) return { fill: HS_SCALE.unknown, ink: "#fff", size: 30, font: 12 };
+    var last = HS_STOP_AT.length - 1, lab;
+    if (n <= HS_STOP_AT[0]) lab = HS_STOP_LAB[0];
+    else if (n >= HS_STOP_AT[last]) lab = HS_STOP_LAB[last];
+    else {
+        var i = 0;
+        while (n > HS_STOP_AT[i + 1]) i++;
+        var f = (n - HS_STOP_AT[i]) / (HS_STOP_AT[i + 1] - HS_STOP_AT[i]);
+        lab = mixOklch(HS_STOP_LAB[i], HS_STOP_LAB[i + 1], f);
+    }
+    var t = Math.max(0, Math.min(1, n / HS_SCALE.legendMax));
+    return {
+        fill: OKLab.toHex(lab),
+        // White text on every color in this scale (APCA 73+); dark text only kicks
+        // in if a stop is ever changed to a light color (OKLab L >= 0.73).
+        ink: lab[0] >= 0.73 ? "#1c1917" : "#fff",
+        size: Math.round(30 + 12 * t),
+        font: Math.round(12 + 2 * t),
+    };
+}
+
+function hsBadgeHtml(st, label) {
+    var shadow = st.ink === "#fff" ? "0 1px 1px rgba(0,0,0,.35)" : "0 0 2px rgba(255,255,255,.6)";
+    return '<div class="hs-badge" style="background:' + st.fill + ';color:' + st.ink +
+           ';text-shadow:' + shadow + ';font-size:' + st.font + 'px">' + label + '</div>';
+}
+function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+        return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+}
+
+var hsLegend = L.control({ position: "bottomleft" });
+hsLegend.onAdd = function() {
+    var div = L.DomUtil.create("div", "hs-legend");
+    var gradient = [];
+    for (var k = 0; k <= 32; k++) {
+        var n = HS_SCALE.legendMax * k / 32;
+        gradient.push(hsStyle(n).fill + " " + (k / 32 * 100).toFixed(1) + "%");
+    }
+    var ticks = [];
+    for (var v = 0; v <= HS_SCALE.legendMax; v += 100) {
+        ticks.push("<span>" + v + (v === HS_SCALE.legendMax ? "+" : "") + "</span>");
+    }
+    div.innerHTML = "<strong>Species seen (all time)</strong>" +
+        '<div class="hs-legend-bar" style="background:linear-gradient(to right,' + gradient.join(",") + ')"></div>' +
+        '<div class="hs-legend-ticks">' + ticks.join("") + "</div>" +
+    '<div class="hs-legend-row" style="margin-top:6px;">' +
+        '<span class="hs-more" style="position:static;font-size:9px;">+N</span> grouped hotspots, zoom in to split</div>';
+    return div;
+};
+
+// Group overlapping hotspots. A cluster shows its richest hotspot's count, plus a
+// "+N" chip for the other hotspots grouped with it.
+var hotspotLayer = L.markerClusterGroup({
+    maxClusterRadius: 40,
+    disableClusteringAtZoom: 14,
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom: true,
+    iconCreateFunction: function(cluster) {
+        var children = cluster.getAllChildMarkers();
+        var best = 0;
+        children.forEach(function(m) { if (m.options.speciesCount > best) best = m.options.speciesCount; });
+        var st = hsStyle(best || NaN);
+        return L.divIcon({
+            className: "hs-icon",
+            html: '<div class="hs-cluster">' + hsBadgeHtml(st, best || "–") +
+                  '<span class="hs-more">+' + (children.length - 1) + '</span></div>',
+            iconSize: [st.size, st.size],
+            iconAnchor: [st.size / 2, st.size / 2],
+        });
+    },
+});
+map.addLayer(hotspotLayer);
+
+// Famous hotspot markers
+var famousIcon = L.divIcon({
+    className: "",
+    html: '<div class="famous-dot"></div>',
+    iconAnchor: [5, 5],
+});
+FAMOUS_SPOTS.forEach(function(s) {
+    L.marker([s.lat, s.lon], {icon: famousIcon, title: s.n})
+        .addTo(map)
+        .bindPopup('<div class="hs-pop-name">' + s.n + '</div><div class="hs-pop-label">' + s.note + '</div>',
+                   { className: "hs-popup" });
+});
+
+var KM_PER_MILE = 1.60934;
+
+// State — selectedRadius is always in miles; convert to km for API calls
+var searchedLat = null, searchedLon = null, selectedRadius = 25;
+var locationMarker = null, radiusCircle = null;
+var seasonalCache = {};
+var currentMonth = new Date().getMonth() + 1;
+var prefetchTimer = null;
+
+// Radius buttons
+document.querySelectorAll(".rad-btn").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+        selectedRadius = parseInt(btn.dataset.r);
+        document.querySelectorAll(".rad-btn").forEach(function(b) {
+            var on = b === btn;
+            b.classList.toggle("is-selected", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+    });
+});
+
+// Address autocomplete
+var addrInput = document.getElementById("map-address");
+var suggList  = document.getElementById("sugg-list");
+var debTimer;
+var suggSeq = 0;  // bumped on every search so late autocomplete replies are ignored
+function hideSuggestions() {
+    clearTimeout(debTimer);
+    suggSeq++;
+    suggList.style.display = "none";
+}
+addrInput.addEventListener("input", function() {
+    clearTimeout(debTimer);
+    var q = addrInput.value.trim();
+    if (q.length < 3) { suggList.style.display = "none"; return; }
+    var seq = ++suggSeq;
+    debTimer = setTimeout(function() {
+        fetch("/locations/geocode/?q=" + encodeURIComponent(q))
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (seq !== suggSeq) return;
+                if (!data.results || !data.results.length) { suggList.style.display = "none"; return; }
+                suggList.innerHTML = "";
+                data.results.slice(0, 5).forEach(function(r) {
+                    var b = document.createElement("button");
+                    b.type = "button";
+                    b.className = "suggestion";
+                    b.setAttribute("role", "option");
+                    b.textContent = r.display_name;
+                    b.addEventListener("click", function() {
+                        addrInput.value = r.display_name;
+                        suggList.style.display = "none";
+                        doSearch(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
+                    });
+                    suggList.appendChild(b);
+                });
+                suggList.style.display = "block";
+            }).catch(function() { suggList.style.display = "none"; });
+    }, 300);
+});
+document.addEventListener("click", function(e) {
+    if (!suggList.contains(e.target) && e.target !== addrInput) suggList.style.display = "none";
+});
+
+var searchBtn = document.getElementById("search-btn");
+var mapStatus = document.getElementById("map-status");
+function setStatus(msg) { mapStatus.textContent = msg || ""; }
+var locateBtn = document.getElementById("locate-btn");
+
+function setBtnLoading(btn, label) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="bl-spinner-sm"></span>' + label;
+}
+function resetBtn(btn, label) {
+    btn.disabled = false;
+    btn.textContent = label;
+}
+
+searchBtn.addEventListener("click", function() {
+    var q = addrInput.value.trim();
+    if (!q) { setStatus("Type a place first, or use your location."); addrInput.focus(); return; }
+    hideSuggestions();
+    setStatus("");
+    setBtnLoading(searchBtn, "Searching…");
+    fetch("/locations/geocode/?q=" + encodeURIComponent(q))
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data.results || !data.results.length) {
+                resetBtn(searchBtn, "Search");
+                setStatus("No place matches “" + q + "”. Try a city, park or street address.");
+                return;
+            }
+            var r = data.results[0];
+            addrInput.value = r.display_name;
+            doSearch(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
+        })
+        .catch(function() {
+            resetBtn(searchBtn, "Search");
+            setStatus("Couldn't reach the place search. Check your connection and try again.");
+        });
+});
+addrInput.addEventListener("keydown", function(e) {
+    if (e.key === "Enter") { e.preventDefault(); searchBtn.click(); }
+    if (e.key === "Escape") hideSuggestions();
+});
+
+locateBtn.addEventListener("click", function() {
+    if (!navigator.geolocation) { setStatus("This browser can't share your location. Type a place instead."); return; }
+    setBtnLoading(locateBtn, "Locating…");
+    navigator.geolocation.getCurrentPosition(function(pos) {
+        doSearch(pos.coords.latitude, pos.coords.longitude, "My location");
+    }, function() {
+        resetBtn(locateBtn, "Use my location");
+        setStatus("Location access was blocked. Type a place instead.");
+    });
+});
+
+function doSearch(lat, lon, name) {
+    hideSuggestions();
+    setStatus("");
+    searchedLat = lat; searchedLon = lon;
+    map.setView([lat, lon], getZoomForRadius(selectedRadius));
+
+    // Location pin — a real marker so it sits above the hotspot badges
+    if (locationMarker) map.removeLayer(locationMarker);
+    locationMarker = L.marker([lat, lon], {
+        icon: L.divIcon({
+            className: "",
+            html: '<div class="loc-pin"></div>',
+            iconSize: [22, 22],
+            iconAnchor: [11, 28],
+            popupAnchor: [0, -28],
+        }),
+        zIndexOffset: 100000,
+        title: name,
+    }).addTo(map).bindPopup("<strong>" + escapeHtml(name) + "</strong>").openPopup();
+
+    // Radius ring
+    if (radiusCircle) map.removeLayer(radiusCircle);
+    radiusCircle = L.circle([lat, lon], {
+        radius: selectedRadius * KM_PER_MILE * 1000,
+        // Dark slate stands out on the light basemap without competing with the badges
+        color: "#1e293b", fillColor: "#1e293b", opacity: .7,
+        fillOpacity: .04, weight: 2, dashArray: "8 6",
+    }).addTo(map);
+
+    loadHotspots();
+
+    // Enable slider
+    seasonalCache = {};
+    currentMonth = new Date().getMonth() + 1;
+    document.getElementById("month-slider").value = currentMonth;
+    document.getElementById("map-below").hidden = false;
+    document.getElementById("slider-section").style.display = "block";
+    document.getElementById("season-panel").style.display = "block";
+    updateMonthLabel(currentMonth);
+    loadSeasonalData(currentMonth);
+    schedulePrefetch();
+}
+
+function getZoomForRadius(r) {
+    if (r <= 5) return 13;
+    if (r <= 10) return 12;
+    if (r <= 25) return 11;
+    return 9;
+}
+
+// ── Hotspots ──────────────────────────────────────────────────────────────────
+function loadHotspots() {
+    hotspotLayer.clearLayers();
+    fetch("/map/hotspots/?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE))
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            resetBtn(searchBtn, "Search");
+            resetBtn(locateBtn, "Use my location");
+            var hotspots = data.hotspots || [];
+            if (hotspots.length) hsLegend.addTo(map); else hsLegend.remove();
+            var markers = [];
+            hotspots.forEach(function(h) {
+                var n = parseInt(h.numSpeciesAllTime, 10);
+                var known = !isNaN(n);
+                var st = hsStyle(known ? n : NaN);
+                var label = known ? String(n) : "–";
+                var icon = L.divIcon({
+                    className: "hs-icon",
+                    html: hsBadgeHtml(st, label),
+                    iconSize: [st.size, st.size],
+                    iconAnchor: [st.size / 2, st.size / 2],
+                    popupAnchor: [0, -st.size / 2],
+                });
+                var popup =
+                    '<div class="hs-pop-name">' + escapeHtml(h.locName) + '</div>' +
+                    '<div class="hs-pop-stat">' +
+                        '<span class="hs-pop-swatch" style="background:' + st.fill + '"></span>' +
+                        '<span class="hs-pop-num">' + label + '</span>' +
+                        '<span class="hs-pop-label">species seen all time</span>' +
+                    '</div>' +
+                    (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + escapeHtml(h.latestObsDt.split(" ")[0]) + '</div>' : '') +
+                    (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '');
+                var m = L.marker([h.lat, h.lng], {
+                        icon: icon,
+                        title: h.locName + (known ? " — " + n + " species" : ""),
+                        riseOnHover: true,
+                        // Richer hotspots draw on top where badges overlap
+                        zIndexOffset: known ? n : 0,
+                        speciesCount: known ? n : 0,  // read by the cluster icon
+                    })
+                    .bindPopup(popup, { className: "hs-popup", maxWidth: 260 });
+                markers.push(m);
+            });
+            hotspotLayer.addLayers(markers);
+        })
+        .catch(function() {
+            resetBtn(searchBtn, "Search");
+            resetBtn(locateBtn, "Use my location");
+        });
+}
+
+// ── Seasonal / migration ─────────────────────────────────────────────────────
+document.getElementById("month-slider").addEventListener("input", function() {
+    currentMonth = parseInt(this.value);
+    updateMonthLabel(currentMonth);
+    if (searchedLat) loadSeasonalData(currentMonth);
+});
+
+function updateMonthLabel(m) {
+    document.getElementById("month-label").textContent = MONTH_NAMES[m - 1];
+    document.getElementById("panel-month").textContent = MONTH_NAMES[m - 1];
+}
+
+function setDot(month, state) {
+    var dot = document.getElementById("dot-" + month);
+    if (dot) {
+        dot.classList.toggle("loaded",  state === "loaded");
+        dot.classList.toggle("loading", state === "loading");
+    }
+}
+
+function loadSeasonalData(month) {
+    if (seasonalCache[month]) {
+        renderSeasonalPanel(seasonalCache[month], month);
+        return;
+    }
+    setDot(month, "loading");
+    document.getElementById("loading-msg").style.display = "inline";
+    fetch("/map/seasonal/?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE) + "&month=" + month)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            seasonalCache[month] = data;
+            setDot(month, "loaded");
+            var allLoaded = Object.keys(seasonalCache).length >= 12;
+            if (allLoaded) document.getElementById("loading-msg").style.display = "none";
+            if (currentMonth === month) renderSeasonalPanel(data, month);
+        })
+        .catch(function() { setDot(month, ""); });
+}
+
+function schedulePrefetch() {
+    clearTimeout(prefetchTimer);
+    var months = [1,2,3,4,5,6,7,8,9,10,11,12].filter(function(m) { return m !== currentMonth; });
+    var i = 0;
+    function next() {
+        if (i >= months.length) { return; }
+        var m = months[i++];
+        if (!seasonalCache[m]) loadSeasonalData(m);
+        prefetchTimer = setTimeout(next, 3500);
+    }
+    setTimeout(next, 1500);
+}
+
+function renderSeasonalPanel(data, month) {
+    var species = (data.species || []).filter(function(s) {
+        var f = document.getElementById("type-filter").value;
+        return f === "all" || s.category === f;
+    });
+
+    var byCat = {};
+    species.forEach(function(s) {
+        if (!byCat[s.category]) byCat[s.category] = [];
+        byCat[s.category].push(s);
+    });
+
+    document.getElementById("panel-count").textContent = species.length + " species";
+
+    var catOrder = ["raptor","waterbird","warbler","songbird","shorebird","hummingbird","other"];
+    var html = "";
+    catOrder.forEach(function(cat) {
+        var birds = byCat[cat];
+        if (!birds || !birds.length) return;
+        html += '<li class="cat-row">';
+        html += '<span class="cat-name"><i style="background:' + CAT_COLORS[cat] + '"></i>' + CAT_LABELS[cat] + '</span>';
+        html += '<span class="cat-birds">' + birds.slice(0, 6).map(function(b) { return escapeHtml(b.name || b.scientific_name); }).join(", ");
+        if (birds.length > 6) html += ' <span class="more">and ' + (birds.length - 6) + ' more</span>';
+        html += "</span></li>";
+    });
+    document.getElementById("panel-body").innerHTML = html
+        ? '<ul class="cat-list">' + html + '</ul>'
+        : '<p class="muted">No species records for this month and group. Try another month or "All species".</p>';
+
+}
+
+// Re-render when type filter changes
+document.getElementById("type-filter").addEventListener("change", function() {
+    if (seasonalCache[currentMonth]) renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+});
+
+
+}());
+</script>
+{% endblock %}

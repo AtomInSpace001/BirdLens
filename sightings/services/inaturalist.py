@@ -1,0 +1,124 @@
+import math
+from datetime import date
+
+import requests
+
+INAT_SPECIES_COUNTS_URL = "https://api.inaturalist.org/v1/observations/species_counts"
+
+SEASONS = {
+    "Winter": {12, 1, 2},
+    "Spring": {3, 4, 5},
+    "Summer": {6, 7, 8},
+    "Fall": {9, 10, 11},
+}
+
+
+def _season_for_month(month: int) -> str:
+    for season, months in SEASONS.items():
+        if month in months:
+            return season
+    return "Spring"
+
+
+def season_for_date(target: date) -> str:
+    return _season_for_month(target.month)
+
+
+def fetch_species_counts(
+    lat: float,
+    lon: float,
+    radius_km: int = 25,
+    target_date: date | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """
+    Fetch per-species observation counts from iNaturalist using the species_counts endpoint.
+    Returns (all_time_results, season_results), each a list of {"count": int, "taxon": {...}}.
+
+    Uses two API calls: one for the full 5-year window and one filtered to the season
+    containing target_date (defaults to today). This lets callers ask "what would I
+    expect to see if I visit in January?" rather than always using the current season.
+    """
+    if target_date is None:
+        target_date = date.today()
+
+    today = date.today()
+    five_years_ago = today.replace(year=today.year - 5)
+
+    base_params = {
+        "lat": lat,
+        "lng": lon,
+        "radius": radius_km,
+        "d1": five_years_ago.isoformat(),
+        "d2": today.isoformat(),
+        "quality_grade": "research",
+        "per_page": 500,
+        "iconic_taxa": "Aves",
+    }
+
+    resp_all = requests.get(INAT_SPECIES_COUNTS_URL, params=base_params, timeout=20)
+    resp_all.raise_for_status()
+    all_results = resp_all.json().get("results", [])
+
+    season_months = sorted(SEASONS[season_for_date(target_date)])
+    season_params = {**base_params, "month": ",".join(str(m) for m in season_months)}
+    resp_season = requests.get(INAT_SPECIES_COUNTS_URL, params=season_params, timeout=20)
+    resp_season.raise_for_status()
+    season_results = resp_season.json().get("results", [])
+
+    return all_results, season_results
+
+
+def compute_baseline_score(
+    all_results: list[dict],
+    season_results: list[dict],
+) -> dict[str, float]:
+    """
+    Compute per-species baseline score from species_counts data.
+    Formula: 0.6 * log(1 + count_all) + 0.4 * log(1 + count_season)
+    Returns {scientific_name: score}.
+    """
+    count_all = {
+        r["taxon"]["name"]: r["count"]
+        for r in all_results
+        if r.get("taxon") and r["taxon"].get("name")
+    }
+    count_season = {
+        r["taxon"]["name"]: r["count"]
+        for r in season_results
+        if r.get("taxon") and r["taxon"].get("name")
+    }
+
+    scores: dict[str, float] = {}
+    for sci_name, ca in count_all.items():
+        cs = count_season.get(sci_name, 0)
+        scores[sci_name] = 0.6 * math.log(1 + ca) + 0.4 * math.log(1 + cs)
+
+    return scores
+
+
+def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
+    """
+    Extract per-species metadata from species_counts results.
+    Uses taxon.default_photo.medium_url for photos.
+    Returns {scientific_name: {"common_name", "photo_url", "taxon_id", "local_count", "wikipedia_url"}}
+    """
+    metadata: dict[str, dict] = {}
+
+    for result in all_results:
+        taxon = result.get("taxon") or {}
+        sci_name = taxon.get("name", "")
+        if not sci_name:
+            continue
+
+        default_photo = taxon.get("default_photo") or {}
+        photo_url = default_photo.get("medium_url") or default_photo.get("url")
+
+        metadata[sci_name] = {
+            "common_name": taxon.get("preferred_common_name", ""),
+            "photo_url": photo_url,
+            "taxon_id": taxon.get("id"),
+            "local_count": result.get("count", 0),
+            "wikipedia_url": taxon.get("wikipedia_url", ""),
+        }
+
+    return metadata

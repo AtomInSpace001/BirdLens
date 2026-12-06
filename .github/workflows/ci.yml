@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run it replaces
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Tests mock every external API (see config/test_runner.py), so no keys
+  # are needed. The local encounter-rate file isn't in the repo; scoring
+  # falls back to iNaturalist and eBird without it.
+  EBIRD_API_KEY: ""
+  BIRDLENS_DATA_DIR: ${{ github.workspace }}/no-local-data
+
+jobs:
+  # One job per feature, so a red check names the feature that broke.
+  # Adding a test module? List it under a feature below; the Django checks
+  # job fails if any test module isn't run by one of these jobs.
+  features:
+    name: ${{ matrix.feature }} tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - feature: Planner
+            tests: birds.tests.test_planner
+          - feature: Results and species API
+            tests: birds.tests.test_results
+          - feature: Species detail
+            tests: birds.tests.test_species_detail
+          - feature: Hotspot map
+            tests: birds.tests.test_map
+          - feature: Place search
+            tests: locations
+          - feature: Sun and weather
+            tests: birds.tests.test_conditions
+          - feature: Scoring and ranking
+            tests: sightings birds.tests.test_ranking
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      # Page tests also check each page's inline JavaScript with Node.js,
+      # which the runner image already has.
+      - name: Run ${{ matrix.feature }} tests
+        run: python manage.py test ${{ matrix.tests }} --verbosity 2
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install Ruff
+        run: pip install "$(grep '^ruff==' requirements-dev.txt)"
+      - name: Ruff
+        run: ruff check --output-format=github .
+
+  django:
+    name: Django checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: System checks
+        run: python manage.py check --fail-level WARNING
+      - name: Migrations match the models
+        run: python manage.py makemigrations --check --dry-run
+      - name: Migrations apply to a fresh database
+        run: python manage.py migrate --noinput
+      - name: Every test module runs in a feature job
+        run: |
+          python - <<'EOF'
+          import pathlib, re, sys
+          workflow = pathlib.Path(".github/workflows/ci.yml").read_text()
+          labels = " ".join(re.findall(r"^\s+tests: (.+)$", workflow, re.M)).split()
+          missing = []
+          for path in sorted(pathlib.Path(".").glob("*/tests/test_*.py")):
+              module = ".".join(path.with_suffix("").parts)
+              if not any(module == label or module.startswith(label + ".") for label in labels):
+                  missing.append(module)
+          if missing:
+              print("These test modules aren't run by any feature job in ci.yml:")
+              print("\n".join(f"  {m}" for m in missing))
+              sys.exit(1)
+          print(f"All test modules are covered by: {' '.join(labels)}")
+          EOF
+
+  production:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: 127.0.0.1,localhost
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Generate a throwaway secret key
+        run: echo "DJANGO_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" >> "$GITHUB_ENV"
+      - name: Deployment checklist
+        run: python manage.py check --deploy --fail-level WARNING
+      - name: Collect static files
+        run: python manage.py collectstatic --noinput
+      - name: Serve with Gunicorn and load the pages
+        env:
+          DJANGO_SECURE_SSL_REDIRECT: "0"  # this check talks plain HTTP
+        run: |
+          gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 2 > gunicorn.log 2>&1 &
+          echo $! > gunicorn.pid
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/ && break; sleep 0.5; done
+          for path in / /map/ /results/; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$path")
+            echo "$path -> $code"
+            test "$code" = 200
+          done
+          css=$(curl -fsS http://127.0.0.1:8000/ | grep -oE '/static/css/birdlens\.[0-9a-f]+\.css' | head -n 1)
+          test -n "$css"
+          curl -fsS -o /dev/null "http://127.0.0.1:8000$css"
+          echo "$css -> 200"
+      - name: Gunicorn log
+        if: always()
+        run: |
+          cat gunicorn.log 2>/dev/null || true
+          kill "$(cat gunicorn.pid 2>/dev/null)" 2>/dev/null || true

@@ -1,0 +1,49 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}BirdLens{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Public+Sans:wght@400;600;700&display=swap">
+    <link rel="stylesheet" href="{% static 'css/birdlens.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+{% with url_name=request.resolver_match.url_name %}
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div id="page-loader" role="status" aria-live="polite">
+    <div class="bl-spinner"></div>
+    <div id="loader-msg">Loading…</div>
+    <div class="loader-note">Gathering sightings and light for this place. This usually takes 3 to 8 seconds.</div>
+</div>
+
+<script>
+function showLoader(msg) {
+    document.getElementById("loader-msg").textContent = msg || "Loading…";
+    document.getElementById("page-loader").classList.add("visible");
+}
+// Hide the loader if the browser restores this page from its back/forward cache
+window.addEventListener("pageshow", function(e) {
+    if (e.persisted) document.getElementById("page-loader").classList.remove("visible");
+});
+</script>
+
+<header class="site-nav">
+    <nav class="site-nav-inner" aria-label="Main">
+        <a class="wordmark" href="{% url 'birds:home' %}">BirdLens</a>
+        <ul class="site-links">
+            <li><a href="{% url 'birds:home' %}"{% if url_name == 'home' %} aria-current="page"{% endif %}>Plan a shoot</a></li>
+            <li><a href="{% url 'birds:map' %}"{% if url_name == 'map' %} aria-current="page"{% endif %}>Hotspot map</a></li>
+        </ul>
+    </nav>
+</header>
+
+<main id="main" class="page">
+    {% block content %}{% endblock %}
+</main>
+{% endwith %}
+</body>
+</html>

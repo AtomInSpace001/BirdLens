@@ -1,0 +1,33 @@
+# Django
+db.sqlite3
+*.pyc
+__pycache__/
+*.pyo
+
+# Environment
+.env
+.env.local
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Django collected static
+staticfiles/
+
+# Tooling caches
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local-only settings and data
+.claude/settings.local.json
+.Rproj.user/
+*.parquet

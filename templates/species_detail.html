@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}{{ common_name|default:scientific_name }} — BirdLens{% endblock %}
+
+{% block content %}
+<a class="back-link"
+   href="{% url 'birds:results' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">Back to birds near {{ display_name }}</a>
+
+<article class="species-hero">
+    <div class="species-photo">
+        {% if photo_url %}
+            <img src="{{ photo_url }}" alt="{{ common_name|default:scientific_name }}">
+        {% else %}
+            <div class="no-photo">No photo of this species yet</div>
+        {% endif %}
+    </div>
+
+    <div class="species-info">
+        <h1 class="display">{{ common_name|default:scientific_name }}</h1>
+        <p class="sci">{{ scientific_name }}</p>
+
+        <p class="presence">
+            {% if has_recent and has_historical %}Seen near here recently and in past years.
+            {% elif has_recent %}Seen near here recently.
+            {% elif has_historical %}Recorded here in past years, but not seen recently.
+            {% else %}Few records near here.{% endif %}
+            <span class="muted">{{ season }}, {{ target_date_display }}.</span>
+        </p>
+
+        {% if rarity_event and has_recent %}
+        <p class="note-unusual">
+            Unusual here. This species has little or no history at this location but was
+            reported recently, so it may be a vagrant passing through.
+        </p>
+        {% endif %}
+
+        <dl class="species-facts">
+            <dt>Score</dt><dd>{{ expected_score|floatformat:2 }}</dd>
+            {% if confidence %}<dt>Confidence</dt><dd>{{ confidence }}</dd>{% endif %}
+            <dt>Past years (iNaturalist)</dt><dd>{{ baseline_score|floatformat:2 }}</dd>
+            <dt>Recent (eBird)</dt><dd>{{ recent_score|floatformat:2 }}</dd>
+            {% if last_seen_date %}<dt>Last seen</dt><dd>{{ last_seen_date }}</dd>{% endif %}
+        </dl>
+
+        {% if taxon_id or wikipedia_url %}
+        <div class="species-links">
+            {% if taxon_id %}<a class="btn btn-quiet" href="https://www.inaturalist.org/taxa/{{ taxon_id }}" target="_blank" rel="noopener">Open in iNaturalist</a>{% endif %}
+            {% if wikipedia_url %}<a class="btn btn-quiet" href="{{ wikipedia_url }}" target="_blank" rel="noopener">Read on Wikipedia</a>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+</article>
+
+<section class="prose-section" aria-labelledby="about-h">
+    <h2 class="heading" id="about-h">About this species</h2>
+    <div id="wiki-bio" class="prose">
+        <span class="muted">Loading a summary from Wikipedia…</span>
+    </div>
+</section>
+
+{% if ebird_sightings %}
+<section class="data-section" aria-labelledby="sightings-h">
+    <h2 class="heading" id="sightings-h">Recent eBird sightings</h2>
+    <p class="muted small" style="margin-top:4px;">Reports from the last 14 days within your search area.</p>
+    <div style="overflow-x:auto;">
+        <table class="data-table">
+            <thead>
+                <tr><th scope="col">Date</th><th scope="col">Location</th><th scope="col" class="n">Birds counted</th></tr>
+            </thead>
+            <tbody>
+            {% for s in ebird_sightings %}
+                <tr>
+                    <td class="num">{{ s.obsDt|slice:":10" }}</td>
+                    <td>{{ s.locName }}</td>
+                    <td class="n">{{ s.howMany|default:"–" }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+<script>
+(function() {
+    var commonName = "{{ common_name|escapejs }}";
+    var sciName = "{{ scientific_name|escapejs }}";
+    var bioEl = document.getElementById("wiki-bio");
+    function tryFetch(title) {
+        return fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title))
+            .then(function(r) { return r.json(); });
+    }
+    tryFetch(commonName || sciName)
+        .then(function(data) {
+            if (data.extract) { bioEl.textContent = data.extract; return; }
+            return tryFetch(sciName).then(function(d) {
+                bioEl.textContent = d.extract || "Wikipedia has no summary for this species yet.";
+            });
+        })
+        .catch(function() { bioEl.textContent = "Couldn't load the Wikipedia summary. Reload the page to try again."; });
+}());
+</script>
+{% endblock %}

@@ -1,0 +1,46 @@
+"""Test runner that keeps the suite off the network.
+
+Every external service BirdLens uses (eBird, iNaturalist, Open-Meteo,
+Nominatim, Overpass) must be mocked in tests. If a test forgets, the request
+is blocked instead of reaching a real server, and the run fails with the URL
+that slipped through. CI therefore never needs API keys and never depends on
+a third party being up.
+"""
+from unittest import mock
+
+import requests
+from django.test.runner import DiscoverRunner
+
+_blocked_calls: list[str] = []
+
+
+class NetworkBlockedError(RuntimeError):
+    pass
+
+
+def _block_send(session, request, **kwargs):
+    _blocked_calls.append(f"{request.method} {request.url}")
+    raise NetworkBlockedError(f"Tests must mock external calls; blocked {request.method} {request.url}")
+
+
+class HermeticTestRunner(DiscoverRunner):
+    def setup_test_environment(self, **kwargs):
+        super().setup_test_environment(**kwargs)
+        _blocked_calls.clear()
+        self._network_patch = mock.patch.object(requests.Session, "send", _block_send)
+        self._network_patch.start()
+
+    def teardown_test_environment(self, **kwargs):
+        self._network_patch.stop()
+        super().teardown_test_environment(**kwargs)
+
+    def suite_result(self, suite, result, **kwargs):
+        failures = super().suite_result(suite, result, **kwargs)
+        # Much of the app catches network errors and degrades quietly, so a
+        # blocked call may not fail its own test. Fail the run instead.
+        if _blocked_calls:
+            print("\nBlocked real network calls (mock these in the tests that made them):")
+            for call in sorted(set(_blocked_calls)):
+                print(f"  {call}")
+            failures += len(_blocked_calls)
+        return failures

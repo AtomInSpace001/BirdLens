@@ -1,0 +1,80 @@
+"""Scoring: how baseline, recent sightings and local encounter rates combine."""
+from django.test import SimpleTestCase
+
+from sightings.services.scorer import _percentile_ranks, compute_expected_scores
+
+
+def local(rate, checklists):
+    return {"rate": rate, "checklists": checklists}
+
+
+class PercentileRankTests(SimpleTestCase):
+    def test_edge_cases(self):
+        self.assertEqual(_percentile_ranks({}), {})
+        self.assertEqual(_percentile_ranks({"a": 3.0}), {"a": 1.0})
+
+    def test_ranks_spread_from_zero_to_one(self):
+        self.assertEqual(_percentile_ranks({"a": 1.0, "b": 9.0, "c": 4.0}), {"a": 0.0, "c": 0.5, "b": 1.0})
+
+
+class ExpectedScoreTests(SimpleTestCase):
+    baseline = {"common": 5.0, "middling": 3.0, "scarce": 1.0}
+
+    def test_includes_species_from_every_source(self):
+        scores = compute_expected_scores({"a": 1.0}, {"b": 0.5}, {"c": local(0.3, 60)})
+        self.assertEqual(set(scores), {"a", "b", "c"})
+
+    def test_without_local_data_uses_inaturalist_rank(self):
+        s = compute_expected_scores(self.baseline, {"common": 0.8})["common"]
+        self.assertEqual(s["data_source"], "inat")
+        self.assertAlmostEqual(s["expected"], 0.65 * 1.0 + 0.35 * 0.8)
+
+    def test_strong_local_data_is_used_directly(self):
+        s = compute_expected_scores(self.baseline, {}, {"scarce": local(0.4, 50)})["scarce"]
+        self.assertEqual(s["data_source"], "local")
+        self.assertAlmostEqual(s["expected"], 0.65 * 0.4)
+        self.assertEqual(s["confidence"], "High")
+
+    def test_thin_local_data_is_blended_with_inaturalist(self):
+        # 30 checklists: halfway between 10 (all iNat) and 50 (all local)
+        s = compute_expected_scores(self.baseline, {}, {"middling": local(0.9, 30)})["middling"]
+        self.assertEqual(s["data_source"], "blended")
+        self.assertAlmostEqual(s["expected"], 0.65 * (0.5 * 0.9 + 0.5 * 0.5))
+
+    def test_very_thin_local_data_is_ignored(self):
+        s = compute_expected_scores(self.baseline, {}, {"common": local(0.05, 9)})["common"]
+        self.assertEqual(s["data_source"], "inat")
+
+    def test_recent_bird_with_no_history_is_a_rarity_and_dampened(self):
+        s = compute_expected_scores(self.baseline, {"vagrant": 1.0})["vagrant"]
+        self.assertTrue(s["rarity_event"])
+        self.assertAlmostEqual(s["expected"], 0.35 * 0.5)
+        self.assertEqual(s["recent"], 1.0)  # the raw signal is still reported
+
+    def test_scarce_bird_suddenly_reported_is_a_rarity(self):
+        s = compute_expected_scores(self.baseline, {"scarce": 0.9})["scarce"]
+        self.assertTrue(s["rarity_event"])
+        self.assertAlmostEqual(s["expected"], 0.35 * 0.9 * 0.65)
+
+    def test_regular_local_bird_is_never_a_rarity(self):
+        s = compute_expected_scores({}, {"resident": 1.0}, {"resident": local(0.3, 80)})["resident"]
+        self.assertFalse(s["rarity_event"])
+
+    def test_confidence_levels(self):
+        scores = compute_expected_scores(
+            self.baseline,
+            {"common": 0.5, "recent-only": 0.5},
+            {"no-detections": local(0.0, 20)},
+        )
+        self.assertEqual(scores["common"]["confidence"], "High")       # history + recent
+        self.assertEqual(scores["middling"]["confidence"], "Medium")   # history only
+        self.assertEqual(scores["recent-only"]["confidence"], "Medium")
+        self.assertEqual(scores["no-detections"]["confidence"], "Low")
+
+    def test_scores_stay_between_zero_and_one(self):
+        scores = compute_expected_scores(
+            {"a": 100.0, "b": 0.1}, {"a": 1.0, "c": 1.0}, {"a": local(1.0, 500), "d": local(0.0, 500)},
+        )
+        for s in scores.values():
+            self.assertGreaterEqual(s["expected"], 0.0)
+            self.assertLessEqual(s["expected"], 1.0 + 1e-9)
