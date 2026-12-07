@@ -17,6 +17,7 @@ SEARCH = {
 HAWK = ("Accipiter cooperii", "Cooper's Hawk")
 SWAN = ("Cygnus olor", "Mute Swan")
 BUNTING = ("Passerina ciris", "Painted Bunting")
+CROW = "Corvus brachyrhynchos"
 
 
 def species_url(sci):
@@ -130,8 +131,9 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
     local_rates = {
         "Cooper's Hawk": {"rate": 0.12, "checklists": 340},
         "Snowy Owl": {"rate": 0.004, "checklists": 340},
+        "American Crow": {"rate": 0.0, "checklists": 340},
     }
-    taxonomy = {"Cooper's Hawk": HAWK[0], "Snowy Owl": "Bubo scandiacus"}
+    taxonomy = {"Cooper's Hawk": HAWK[0], "Snowy Owl": "Bubo scandiacus", "American Crow": CROW}
 
     def page(self, sci):
         response = self.client.get(species_url(sci), SEARCH)
@@ -153,6 +155,11 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
 
     def test_tiny_shares_read_as_under_one_percent(self):
         self.assertContains(self.page("Bubo scandiacus"), "under 1% of 340 reported it")
+
+    def test_no_local_reports_reads_as_none(self):
+        response = self.page(CROW)
+        self.assertEqual(response.context["expected_score"], 0.0)
+        self.assertContains(response, "<dt>eBird checklists this week</dt><dd>None of 340 reported it</dd>", html=True)
 
     def test_bird_known_only_from_local_data_uses_its_common_name(self):
         context = self.page("Bubo scandiacus").context

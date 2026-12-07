@@ -5,11 +5,17 @@ Nominatim, Overpass) must be mocked in tests. If a test forgets, the request
 is blocked instead of reaching a real server, and the run fails with the URL
 that slipped through. CI therefore never needs API keys and never depends on
 a third party being up.
+
+Tests also never read the developer's local eBird data files: the data
+folder points at an empty directory, so results don't depend on whether
+the files happen to be on the machine running the tests.
 """
+import tempfile
 from unittest import mock
 
 import requests
 from django.test.runner import DiscoverRunner
+from django.test.utils import override_settings
 
 _blocked_calls: list[str] = []
 
@@ -29,8 +35,13 @@ class HermeticTestRunner(DiscoverRunner):
         _blocked_calls.clear()
         self._network_patch = mock.patch.object(requests.Session, "send", _block_send)
         self._network_patch.start()
+        self._empty_data_dir = tempfile.TemporaryDirectory()
+        self._data_patch = override_settings(BIRDLENS_DATA_DIR=self._empty_data_dir.name)
+        self._data_patch.enable()
 
     def teardown_test_environment(self, **kwargs):
+        self._data_patch.disable()
+        self._empty_data_dir.cleanup()
         self._network_patch.stop()
         super().teardown_test_environment(**kwargs)
 

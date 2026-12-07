@@ -176,6 +176,7 @@ if not DEBUG:
 # BirdLens data sources
 EBIRD_API_KEY = os.environ.get("EBIRD_API_KEY", "")
 
-# Folder holding rates20.parquet (local eBird encounter rates). When the file
-# is missing, scoring falls back to iNaturalist and recent eBird data.
-BIRDLENS_DATA_DIR = os.environ.get("BIRDLENS_DATA_DIR", r"D:\Bird data")
+# Folder holding rates20.parquet and denom20.parquet (local eBird encounter
+# rates). When either file is missing, scoring falls back to iNaturalist and
+# recent eBird data.
+BIRDLENS_DATA_DIR = os.environ.get("BIRDLENS_DATA_DIR", str(Path.home() / "BirdLensData"))

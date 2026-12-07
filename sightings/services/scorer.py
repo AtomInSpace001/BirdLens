@@ -35,6 +35,12 @@ def compute_expected_scores(
       < 10 / no data   → iNat percentile rank only (observer-bias-corrected,
                           same as original behavior).
 
+      Where the place has strong local data, birds without it (hybrids,
+      birds the dataset can't match or measure) have their iNat rank put on
+      the local scale: the bird at iNat's 90th percentile gets the local
+      rate at the 90th percentile. Ranks span 0-1 but encounter rates rarely
+      pass 0.5, so a raw rank would outrank every bird the dataset covers.
+
     RECENCY SIGNAL
       eBird API recent sightings, exponential decay (τ = 14 days). Unaffected
       by baseline source choice.
@@ -66,6 +72,9 @@ def compute_expected_scores(
         all_species |= set(local_rates)
 
     b_ranks = _percentile_ranks(baseline_scores)
+    local_scale = sorted(
+        v["rate"] for v in (local_rates or {}).values() if v["checklists"] >= 50
+    )
 
     results: dict[str, dict] = {}
 
@@ -89,6 +98,9 @@ def compute_expected_scores(
             w = (local_ck - 10) / 40.0
             baseline_signal = w * local_rate + (1 - w) * b_rank
             data_source = "blended"
+        elif local_scale:
+            baseline_signal = local_scale[round(b_rank * (len(local_scale) - 1))]
+            data_source = "inat"
         else:
             baseline_signal = b_rank
             data_source = "inat"

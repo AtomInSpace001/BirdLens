@@ -45,6 +45,22 @@ class ExpectedScoreTests(SimpleTestCase):
         s = compute_expected_scores(self.baseline, {}, {"common": local(0.05, 9)})["common"]
         self.assertEqual(s["data_source"], "inat")
 
+    def test_birds_without_local_data_are_ranked_on_the_local_scale(self):
+        # The hybrid sits halfway up iNaturalist's ranks, so it gets the
+        # middle of the local rates (0.1, 0.3, 0.5) rather than a raw 0.5
+        s = compute_expected_scores(
+            {"x": 1.0, "hybrid": 2.0, "y": 3.0}, {},
+            {"x": local(0.1, 200), "y": local(0.5, 200), "z": local(0.3, 200)},
+        )["hybrid"]
+        self.assertEqual(s["data_source"], "inat")
+        self.assertAlmostEqual(s["expected"], 0.65 * 0.3)
+
+    def test_top_inaturalist_bird_cannot_outrank_the_top_local_rate(self):
+        scores = compute_expected_scores(
+            {"pigeon": 50.0, "gull": 1.0}, {}, {"gull": local(0.4, 500), "tern": local(0.2, 500)},
+        )
+        self.assertAlmostEqual(scores["pigeon"]["expected"], scores["gull"]["expected"])
+
     def test_recent_bird_with_no_history_is_a_rarity_and_dampened(self):
         s = compute_expected_scores(self.baseline, {"vagrant": 1.0})["vagrant"]
         self.assertTrue(s["rarity_event"])

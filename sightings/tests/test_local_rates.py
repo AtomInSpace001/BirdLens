@@ -1,6 +1,6 @@
-"""Local encounter rates read from rates20.parquet (eBird Basic Dataset grid)."""
+"""Local encounter rates read from rates20.parquet and denom20.parquet (eBird Basic Dataset grid)."""
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -35,54 +35,98 @@ class LocalRatesTests(SimpleTestCase):
         settings_patch.enable()
         self.addCleanup(settings_patch.disable)
         # The module remembers the file path and past answers; start clean
-        for name, value in (("_rates_path", None), ("_cache", {})):
+        for name, value in (("_rates_path", None), ("_cache", {}), ("_species", None)):
             patcher = mock.patch.object(local_rates, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.cx, self.cy = _latlon_to_cell(*WEST_LAFAYETTE)
         self.wk = _date_to_week(DAY)
 
-    def write_rates(self, rows):
-        path = self.data_dir / "rates20.parquet"
+    def write_parquet(self, name, columns, rows):
+        path = self.data_dir / name
         con = duckdb.connect()
-        con.execute("CREATE TABLE r (species VARCHAR, cx INTEGER, cy INTEGER, wk INTEGER, "
-                    "detections INTEGER, checklists INTEGER)")
-        con.executemany("INSERT INTO r VALUES (?, ?, ?, ?, ?, ?)", rows)
-        con.execute(f"COPY r TO '{path.as_posix()}' (FORMAT PARQUET)")
+        con.execute(f"CREATE TABLE t ({columns})")
+        con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
+        con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET)")
         con.close()
         return path
 
-    def sample_rows(self):
+    def write_sample_data(self, denom=True):
         cx, cy, wk = self.cx, self.cy, self.wk
-        return [
-            ("American Robin", cx, cy, wk, 10, 40),
-            ("American Robin", cx + 1, cy - 1, wk, 20, 60),  # neighbouring cell
-            ("American Robin", cx + 2, cy, wk, 50, 50),      # two cells away
-            ("American Robin", cx, cy, wk + 1, 50, 50),      # following week
-            ("Snowy Owl", cx, cy, wk, 0, 40),
-        ]
+        rates = self.write_parquet(
+            "rates20.parquet",
+            "species VARCHAR, cx INTEGER, cy INTEGER, wk INTEGER, detections INTEGER, checklists INTEGER",
+            [
+                ("American Robin", cx, cy, wk, 10, 40),
+                ("American Robin", cx + 1, cy - 1, wk, 20, 60),  # neighbouring cell
+                ("American Robin", cx + 2, cy, wk, 50, 50),      # two cells away
+                ("American Robin", cx, cy, wk + 1, 50, 50),      # following week
+                ("Snowy Owl", cx, cy, wk + 1, 5, 50),            # reported here, but not this week
+                ("Rock Pigeon", cx, cy, wk, 1, 40),              # undercounted: see NOT_COVERED
+            ],
+        )
+        if denom:
+            self.write_parquet(
+                "denom20.parquet",
+                "cx INTEGER, cy INTEGER, wk BIGINT, checklists BIGINT",
+                [
+                    (cx, cy, wk, 40),
+                    (cx + 1, cy - 1, wk, 60),
+                    (cx - 1, cy, wk, 100),   # neighbouring cell where nobody saw a robin
+                    (cx + 2, cy, wk, 50),
+                    (cx, cy, wk + 1, 50),
+                ],
+            )
+        return rates
 
-    def test_missing_data_file_returns_nothing(self):
+    def test_missing_data_files_return_nothing(self):
         self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY), {})
 
-    def test_pools_neighbouring_cells_for_the_week(self):
-        self.write_rates(self.sample_rows())
+    def test_rates_without_checklist_totals_return_nothing(self):
+        # Without denom20 there's no telling 0% from no data
+        self.write_sample_data(denom=False)
+        self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY), {})
+
+    def test_rates_count_every_checklist_in_the_area(self):
+        self.write_sample_data()
+        # 30 of the 200 checklists in the 3x3 block that week, including the
+        # 100 from the cell where nobody reported one
+        self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY)["American Robin"],
+                         {"rate": 0.15, "checklists": 200})
+
+    def test_tracked_birds_nobody_reported_score_zero(self):
+        self.write_sample_data()
         self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY), {
-            "American Robin": {"rate": 0.3, "checklists": 100},
-            "Snowy Owl": {"rate": 0.0, "checklists": 40},
+            "American Robin": {"rate": 0.15, "checklists": 200},
+            "Snowy Owl": {"rate": 0.0, "checklists": 200},
         })
 
+    def test_birds_the_dataset_cannot_measure_are_left_out(self):
+        self.write_sample_data()
+        self.assertIn("Rock Pigeon", local_rates.NOT_COVERED)
+        self.assertNotIn("Rock Pigeon", get_local_rates(*WEST_LAFAYETTE, 8, DAY))
+
     def test_larger_radius_reaches_more_cells(self):
-        self.write_rates(self.sample_rows())
+        self.write_sample_data()
         robin = get_local_rates(*WEST_LAFAYETTE, 25, DAY)["American Robin"]
-        self.assertEqual(robin["checklists"], 150)
-        self.assertAlmostEqual(robin["rate"], 80 / 150)
+        self.assertEqual(robin["checklists"], 250)
+        self.assertAlmostEqual(robin["rate"], 80 / 250)
+
+    def test_week_with_no_checklists_returns_nothing(self):
+        self.write_sample_data()
+        self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY + timedelta(weeks=8)), {})
 
     def test_answers_are_cached(self):
-        path = self.write_rates(self.sample_rows())
+        path = self.write_sample_data()
         first = get_local_rates(*WEST_LAFAYETTE, 8, DAY)
         path.unlink()
+        (self.data_dir / "denom20.parquet").unlink()
         self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY), first)
+
+    def test_failures_are_not_cached(self):
+        self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 8, DAY), {})
+        self.write_sample_data()
+        self.assertIn("American Robin", get_local_rates(*WEST_LAFAYETTE, 8, DAY))
 
     def test_projection_failure_returns_nothing(self):
         with mock.patch.object(local_rates, "_latlon_to_cell", side_effect=ValueError("bad point")):

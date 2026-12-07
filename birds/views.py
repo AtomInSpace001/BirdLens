@@ -28,7 +28,7 @@ from sightings.services.inaturalist import (
     season_for_date,
 )
 from sightings.services.scorer import compute_expected_scores
-from sightings.services.local_rates import get_local_rates
+from sightings.services.local_rates import RENAMED, get_local_rates
 from sightings.services.taxonomy import get_taxonomy
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
@@ -79,6 +79,14 @@ def _percent(rate: float) -> str:
     return f"{rate * 100:.0f}%"
 
 
+def _local_share(rate: float, checklists: int) -> str:
+    """How many local checklists reported a bird, e.g. "12% of 340 reported it"."""
+    if not checklists:
+        return ""
+    share = _percent(rate) if rate > 0 else "None"
+    return f"{share} of {checklists:,} reported it"
+
+
 def _long_date(d: date) -> str:
     return f"{d.strftime('%B')} {d.day}, {d.year}"
 
@@ -107,14 +115,26 @@ class _ScoredSpecies:
     uses_recent: bool
 
 
-def _local_rates_by_scientific_name(lat, lon, radius_km, target_date) -> dict:
-    """Local encounter rates keyed by scientific name; {} without the data file."""
+def _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_here) -> dict:
+    """Local encounter rates keyed by scientific name; {} without the data files.
+
+    Birds that someone reported near the place that week are kept. Birds
+    nobody reported (rate 0) are kept only if iNaturalist or eBird already
+    places them here (expected_here, scientific names), so they score 0%
+    rather than falling back to iNaturalist; the rest of the country's birds
+    stay off the list.
+    """
     try:
         raw = get_local_rates(lat, lon, radius_km, target_date)
         if not raw:
             return {}
         taxonomy = get_taxonomy()
-        return {taxonomy[cn]: {**v, "common_name": cn} for cn, v in raw.items() if cn in taxonomy}
+        rates = {}
+        for common_name, local in raw.items():
+            sci_name = taxonomy.get(common_name) or RENAMED.get(common_name)
+            if sci_name and (local["rate"] > 0 or sci_name in expected_here):
+                rates[sci_name] = {**local, "common_name": common_name}
+        return rates
     except Exception:
         return {}
 
@@ -145,10 +165,14 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
     except Exception:
         inat_all, inat_season, complete = [], [], False
 
-    local_rates = _local_rates_by_scientific_name(lat, lon, radius_km, target_date)
+    baseline = compute_baseline_score(inat_all, inat_season)
+    recent = compute_recent_score(ebird_records)
+    local_rates = _local_rates_by_scientific_name(
+        lat, lon, radius_km, target_date, expected_here=set(baseline) | set(recent),
+    )
     expected = compute_expected_scores(
-        compute_baseline_score(inat_all, inat_season),
-        compute_recent_score(ebird_records),
+        baseline,
+        recent,
         local_rates or None,
         recency_weight=recency_weight,
     )
@@ -386,8 +410,7 @@ def species_detail_view(request, scientific_name):
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
             "baseline_score": round(scores.get("baseline", 0), 3),
             "recent_score": round(scores.get("recent", 0), 3),
-            "local_checklists": f"{local_checklists:,}" if local_checklists else "",
-            "local_rate": _percent(scores.get("local_rate", 0)) if local_checklists else "",
+            "local_share": _local_share(scores.get("local_rate", 0), local_checklists),
             "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
 

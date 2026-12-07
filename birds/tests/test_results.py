@@ -266,6 +266,31 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertEqual((owl["common_name"], owl["category"]), ("Snowy Owl", "raptor"))
         self.assertTrue(owl["has_historical"])
 
+    def test_expected_birds_nobody_reported_locally_score_zero(self):
+        # The hawk is in iNaturalist's history here, but no local checklist
+        # reported it this week. Pacific Wren isn't expected here at all.
+        self.mocks["get_local_rates"].return_value = {
+            "American Robin": {"rate": 0.9, "checklists": 120},
+            "Cooper's Hawk": {"rate": 0.0, "checklists": 120},
+            "Pacific Wren": {"rate": 0.0, "checklists": 120},
+        }
+        self.mocks["get_taxonomy"].return_value = {
+            "American Robin": ROBIN[0], "Cooper's Hawk": HAWK[0], "Pacific Wren": "Troglodytes pacificus",
+        }
+        data = self.get()
+        hawk = self.card(data, HAWK[0])
+        self.assertEqual((hawk["expected_score"], hawk["confidence"]), (0.0, "High"))
+        self.assertNotIn("Troglodytes pacificus", [c["scientific_name"] for c in data["cards"]])
+        self.assertEqual(data["total_species"], 5)
+
+    def test_birds_renamed_since_the_dataset_still_match(self):
+        # The dataset says "Willet"; eBird's current list says "Saltmarsh Willet"
+        self.mocks["get_local_rates"].return_value = {"Willet": {"rate": 0.5, "checklists": 120}}
+        self.mocks["get_taxonomy"].return_value = {"Saltmarsh Willet": "Tringa semipalmata"}
+        willet = self.card(self.get(), "Tringa semipalmata")
+        self.assertEqual(willet["common_name"], "Willet")
+        self.assertAlmostEqual(willet["expected_score"], 0.65 * 0.5, places=3)
+
     def test_upstream_failures_return_an_empty_list(self):
         self.mocks["fetch_recent_sightings"].side_effect = OSError("eBird down")
         self.mocks["fetch_species_counts"].side_effect = OSError("iNaturalist down")
