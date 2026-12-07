@@ -157,6 +157,6 @@ def apply_habitat_filter(species_cards: list[dict], has_water: bool) -> list[dic
         return species_cards
     for card in species_cards:
         if is_waterbird(card["common_name"]):
-            card["expected_score"] = round(card["expected_score"] * WATERBIRD_PENALTY, 3)
+            card["expected_score"] = round(card["expected_score"] * WATERBIRD_PENALTY, 6)
             card["habitat_filtered"] = True
     return species_cards

@@ -17,7 +17,7 @@ Data source: eBird Basic Dataset (June 2026), 2013-2023, CONUS only.
 Grid: 20 km cells; wk 1-52 with 4-week centered rolling window.
 """
 import math
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -72,6 +72,32 @@ def _denom_file() -> str:
     return str(Path(_rates_file()).with_name("denom20.parquet"))
 
 
+CELL_KM = 20  # grid cells are 20 km squares
+
+
+def _cell_radius(radius_km: float) -> int:
+    """Cells searched in each direction from the place's own cell.
+
+    At least 1, so a place near a cell edge still gets the cells beside it.
+    """
+    return max(1, math.ceil(radius_km / 10))
+
+
+def searched_square_km(radius_km: float) -> int:
+    """Side of the square of cells searched around a place for this radius."""
+    return (2 * _cell_radius(radius_km) + 1) * CELL_KM
+
+
+def week_window(target_date: date) -> tuple[date, date]:
+    """First and last day, in the target year, of the weeks the data pools.
+
+    Each week in the data is a centered 4-week window: week n holds
+    checklists from weeks n-2 through n+1 of every year.
+    """
+    monday = target_date - timedelta(days=target_date.weekday())
+    return monday - timedelta(weeks=2), monday + timedelta(weeks=2, days=-1)
+
+
 def _date_to_week(d: date) -> int:
     """ISO week 1-52; week 53 folded into 52 to match pipeline convention."""
     return min(d.isocalendar()[1], 52)
@@ -107,8 +133,7 @@ def _local_survey(
     except Exception:
         return None
 
-    # Expand 1 cell minimum; more for larger radii so we don't miss edge species
-    cell_r = max(1, math.ceil(radius_km / 10))
+    cell_r = _cell_radius(radius_km)
     cache_key = (cx, cy, cell_r, wk)
     if cache_key in _cache:
         return _cache[cache_key]

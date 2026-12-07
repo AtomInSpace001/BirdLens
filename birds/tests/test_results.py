@@ -255,7 +255,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         }
         self.mocks["get_taxonomy"].return_value = {"American Robin": ROBIN[0]}
         robin = self.card(self.get(), ROBIN[0])
-        expected = 0.65 * 0.9 + 0.35 * math.exp(-3 / 14)
+        expected = 0.75 * 0.9 + 0.25 * math.exp(-3 / 14)
         self.assertAlmostEqual(robin["expected_score"], round(expected, 3), places=3)
         self.mocks["get_local_rates"].assert_called_once_with(38.935, -74.906, 8, TODAY)
 
@@ -289,7 +289,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.mocks["get_taxonomy"].return_value = {"Saltmarsh Willet": "Tringa semipalmata"}
         willet = self.card(self.get(), "Tringa semipalmata")
         self.assertEqual(willet["common_name"], "Willet")
-        self.assertAlmostEqual(willet["expected_score"], 0.65 * 0.5, places=3)
+        self.assertAlmostEqual(willet["expected_score"], 0.75 * 0.5, places=3)
 
     def test_upstream_failures_return_an_empty_list(self):
         self.mocks["fetch_recent_sightings"].side_effect = OSError("eBird down")

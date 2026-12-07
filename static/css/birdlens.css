@@ -480,6 +480,17 @@ button, input, select { font: inherit; color: inherit; }
 .data-table .n { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table th, .data-table td.num, .data-table .n { white-space: nowrap; }
 
+.score-parts { max-width: 720px; }
+.score-parts td { vertical-align: top; }
+.score-parts .part-detail { display: block; margin-top: 2px; font-size: 14px; color: var(--slate); white-space: normal; }
+.score-parts .not-counted td { color: var(--slate); }
+.score-parts tfoot td { font-weight: 600; border-top: 1px solid var(--hairline); border-bottom: none; }
+.parts-note { margin-top: 10px; max-width: 720px; }
+@media (max-width: 640px) {
+    .score-parts th, .score-parts td { padding: 10px 8px; }
+    .score-parts th:first-child, .score-parts td:first-child { padding-left: 12px; }
+}
+
 /* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */

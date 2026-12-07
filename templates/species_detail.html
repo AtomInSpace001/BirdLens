@@ -41,9 +41,6 @@
         <dl class="species-facts">
             <dt>Score</dt><dd>{{ expected_score|floatformat:2 }}</dd>
             {% if confidence %}<dt>Confidence</dt><dd>{{ confidence }}</dd>{% endif %}
-            {% if local_share %}<dt>eBird checklists this week</dt><dd>{{ local_share }}</dd>{% endif %}
-            <dt>Past years (iNaturalist)</dt><dd>{{ baseline_score|floatformat:2 }}</dd>
-            <dt>Recent (eBird)</dt><dd>{{ recent_score|floatformat:2 }}</dd>
             {% if last_seen_date %}<dt>Last seen</dt><dd>{{ last_seen_date }}</dd>{% endif %}
         </dl>
 
@@ -55,6 +52,43 @@
         {% endif %}
     </div>
 </article>
+
+{% if score_parts %}
+<section class="data-section" aria-labelledby="parts-h">
+    <h2 class="heading" id="parts-h">How the score adds up</h2>
+    <table class="data-table score-parts">
+        <thead>
+            <tr><th scope="col">Source</th><th scope="col" class="n">Value</th><th scope="col" class="n">Weight</th><th scope="col" class="n">Adds</th></tr>
+        </thead>
+        <tbody>
+            {% for part in score_parts.rows %}
+            <tr{% if not part.counted %} class="not-counted"{% endif %}>
+                <td>{{ part.label }}<span class="part-detail">{{ part.detail }}</span></td>
+                {% if part.counted %}
+                <td class="n">{{ part.value }}</td>
+                <td class="n">{{ part.weight }}</td>
+                <td class="n">{{ part.adds }}</td>
+                {% else %}
+                <td class="n" colspan="3">not counted</td>
+                {% endif %}
+            </tr>
+            {% endfor %}
+            {% if habitat_filtered %}
+            <tr>
+                <td>No water within {{ radius }} miles<span class="part-detail">Waterbirds score lower without water nearby</span></td>
+                <td class="n">{{ score_parts.subtotal }}</td>
+                <td class="n">× {{ score_parts.penalty }}</td>
+                <td class="n"></td>
+            </tr>
+            {% endif %}
+        </tbody>
+        <tfoot>
+            <tr><td colspan="3">Score</td><td class="n">{{ expected_score|floatformat:2 }}</td></tr>
+        </tfoot>
+    </table>
+    {% if score_parts.local_note %}<p class="muted small parts-note">{{ score_parts.local_note }}</p>{% endif %}
+</section>
+{% endif %}
 
 <section class="prose-section" aria-labelledby="about-h">
     <h2 class="heading" id="about-h">About this species</h2>

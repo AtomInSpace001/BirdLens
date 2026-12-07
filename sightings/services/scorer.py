@@ -1,7 +1,7 @@
 from typing import Any
 
-BASELINE_WEIGHT = 0.65
-RECENT_WEIGHT = 0.35
+BASELINE_WEIGHT = 0.75   # past years: local eBird checklists and/or iNaturalist
+RECENT_WEIGHT = 0.25     # sightings in the last two weeks
 
 
 def _percentile_ranks(scores: dict[str, float]) -> dict[str, float]:
@@ -38,8 +38,9 @@ def compute_expected_scores(
       Where the place has strong local data, birds without it (hybrids,
       birds the dataset can't match or measure) have their iNat rank put on
       the local scale: the bird at iNat's 90th percentile gets the local
-      rate at the 90th percentile. Ranks span 0-1 but encounter rates rarely
-      pass 0.5, so a raw rank would outrank every bird the dataset covers.
+      rate of the bird at that percentile among those iNat ranks. Ranks span
+      0-1 but encounter rates rarely pass 0.5, so a raw rank would outrank
+      every bird the dataset covers.
 
     RECENCY SIGNAL
       eBird API recent sightings, exponential decay (τ = 14 days). Unaffected
@@ -52,7 +53,7 @@ def compute_expected_scores(
       but is surfaced in the "Rare Sighting Alert" banner.
 
     EXPECTED SCORE
-      expected = (0.65 × baseline_signal + 0.35·w × recency) / (0.65 + 0.35·w)
+      expected = (0.75 × baseline_signal + 0.25·w × recency) / (0.75 + 0.25·w)
       All terms in [0, 1]. Local encounter rate is directly interpretable as
       the fraction of birding checklists that recorded the species here.
 
@@ -72,8 +73,13 @@ def compute_expected_scores(
         all_species |= set(local_rates)
 
     b_ranks = _percentile_ranks(baseline_scores)
+    # Local rates of the birds iNaturalist ranks here, to put the rank of a
+    # bird without local data on the same scale. Only birds both sources know:
+    # the local list also holds every rarity reported in the wider area,
+    # which would drag the scale down.
     local_scale = sorted(
-        v["rate"] for v in (local_rates or {}).values() if v["checklists"] >= 50
+        local_rates[s]["rate"] for s in baseline_scores
+        if s in (local_rates or {}) and local_rates[s]["checklists"] >= 50
     )
 
     results: dict[str, dict] = {}
@@ -91,18 +97,23 @@ def compute_expected_scores(
         rarity_event = False
 
         # ── Baseline signal ──────────────────────────────────────────────────
+        # local_part: how much of the baseline comes from local checklists;
+        # the rest comes from iNaturalist (inat_signal).
+        inat_signal = b_rank
+        on_local_scale = False
         if local and local_ck >= 50:
-            baseline_signal = local_rate
+            local_part = 1.0
             data_source = "local"
         elif local and local_ck >= 10:
-            w = (local_ck - 10) / 40.0
-            baseline_signal = w * local_rate + (1 - w) * b_rank
+            local_part = (local_ck - 10) / 40.0
             data_source = "blended"
         elif local_scale:
-            baseline_signal = local_scale[round(b_rank * (len(local_scale) - 1))]
+            local_part = 0.0
+            inat_signal = local_scale[int(b_rank * (len(local_scale) - 1) + 0.5)]
+            on_local_scale = True
             data_source = "inat"
         else:
-            baseline_signal = b_rank
+            local_part = 0.0
             data_source = "inat"
 
         # ── Rarity detection ─────────────────────────────────────────────────
@@ -115,8 +126,15 @@ def compute_expected_scores(
             r = orig_r * 0.65
 
         # ── Expected score ───────────────────────────────────────────────────
+        # Each part's share of the score; they add up to 1
         w_recent = RECENT_WEIGHT * recency_weight
-        expected = (BASELINE_WEIGHT * baseline_signal + w_recent * r) / (BASELINE_WEIGHT + w_recent)
+        baseline_share = BASELINE_WEIGHT / (BASELINE_WEIGHT + w_recent)
+        weights = {
+            "local": baseline_share * local_part,
+            "inat": baseline_share * (1 - local_part),
+            "recent": 1 - baseline_share,
+        }
+        expected = weights["local"] * local_rate + weights["inat"] * inat_signal + weights["recent"] * r
 
         # ── Confidence ───────────────────────────────────────────────────────
         has_strong_local = local and local_ck >= 50
@@ -134,6 +152,11 @@ def compute_expected_scores(
             "local_rate": local_rate,
             "local_checklists": local_ck,
             "data_source": data_source,
+            "inat_rank": b_rank,
+            "inat_signal": inat_signal,   # b_rank, or b_rank put on the local scale
+            "inat_on_local_scale": on_local_scale,
+            "recent_signal": r,           # recent, lowered for rarity events
+            "weights": weights,
             "expected": expected,
             "confidence": confidence,
             "rarity_event": rarity_event,

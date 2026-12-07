@@ -1,9 +1,12 @@
 """Species detail: one bird's scores, links and recent sightings near the search."""
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
 from django.urls import reverse
+
+from sightings.services.local_rates import week_window
 
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result
 
@@ -121,6 +124,22 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
         self.assertFalse(response.context["has_recent"])
 
 
+class ScoreRoundingTests(StubbedSourcesMixin, TestCase):
+    ebird_records = [ebird_record(*SWAN, days_ago=0)]
+    inat_all = [inat_result(*SWAN, count=200, taxon_id=6921)]
+    local_rates = {"Mute Swan": {"rate": 0.513160805, "checklists": 4521}}
+    taxonomy = {"Mute Swan": SWAN[0]}
+
+    def test_scores_round_once(self):
+        # 0.75 x 0.51316 + 0.25 x 1.0 = 0.63487. Rounding to 0.635 first showed 0.64.
+        response = self.client.get(species_url(SWAN[0]), SEARCH)
+        self.assertContains(response, "<dt>Score</dt><dd>0.63</dd>", html=True)
+        rows = response.context["score_parts"]["rows"]
+        self.assertEqual([r["adds"] for r in rows if r["counted"]], [Decimal("0.38"), Decimal("0.25")])
+        card = self.client.get(reverse("birds:birds_data"), SEARCH).json()["cards"][0]
+        self.assertEqual(f"{card['expected_score']:.2f}", "0.63")
+
+
 class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
     """A bird's page must show the same score as its tile in the species list."""
 
@@ -151,7 +170,7 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
 
     def test_local_checklist_share_is_shown(self):
         response = self.page(HAWK[0])
-        self.assertContains(response, "<dt>eBird checklists this week</dt><dd>12% of 340 reported it</dd>", html=True)
+        self.assertContains(response, "12% of 340 reported it")
 
     def test_tiny_shares_read_as_under_one_percent(self):
         self.assertContains(self.page("Bubo scandiacus"), "under 1% of 340 reported it")
@@ -159,7 +178,49 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
     def test_no_local_reports_reads_as_none(self):
         response = self.page(CROW)
         self.assertEqual(response.context["expected_score"], 0.0)
-        self.assertContains(response, "<dt>eBird checklists this week</dt><dd>None of 340 reported it</dd>", html=True)
+        self.assertContains(response, "None of 340 reported it")
+
+    def rows(self, response):
+        return {row["label"]: row for row in response.context["score_parts"]["rows"]}
+
+    def test_score_parts_add_up_to_the_score_on_every_page(self):
+        cards = self.client.get(reverse("birds:birds_data"), SEARCH).json()["cards"]
+        for card in cards:
+            parts = self.page(card["scientific_name"]).context["score_parts"]
+            adds = sum(row["adds"] for row in parts["rows"] if row["counted"])
+            self.assertEqual(adds, parts["subtotal"], card["scientific_name"])
+            if not card["habitat_filtered"]:
+                shown = Decimal(str(card["expected_score"])).quantize(Decimal("0.01"), ROUND_HALF_UP)
+                self.assertEqual(parts["subtotal"], shown, card["scientific_name"])
+
+    def test_local_checklists_replace_inaturalist_where_there_are_enough(self):
+        rows = self.rows(self.page(HAWK[0]))
+        checklists = rows["eBird checklists, past years"]
+        self.assertEqual((checklists["value"], checklists["weight"]), ("0.12", "75%"))
+        self.assertEqual(rows["iNaturalist records"]["weight"], "not counted")
+        self.assertIn("eBird checklists replace these where there are 50 or more", rows["iNaturalist records"]["detail"])
+        recent = rows["Recent eBird sightings"]
+        self.assertEqual(recent["weight"], "25%")
+        self.assertTrue(recent["detail"].startswith("Last seen "))
+
+    def test_breakdown_explains_where_the_checklists_come_from(self):
+        start, end = week_window(date.today())
+        note = self.page(HAWK[0]).context["score_parts"]["local_note"]
+        # 10 miles searches 5x5 cells of 20 km: a 62-mile square
+        self.assertIn("a 62-mile square around this place", note)
+        self.assertIn(f"{start.strftime('%B')} {start.day} to {end.strftime('%B')} {end.day}", note)
+        self.assertIn("2013 to 2023", note)
+
+    def test_waterbird_breakdown_shows_the_penalty(self):
+        response = self.page(SWAN[0])
+        self.assertContains(response, "× 0.05")
+        self.assertContains(response, "Waterbirds score lower without water nearby")
+
+    def test_far_off_dates_leave_recent_sightings_out(self):
+        far = {**SEARCH, "target_date": (date.today() + timedelta(days=60)).isoformat()}
+        recent = self.rows(self.client.get(species_url(HAWK[0]), far))["Recent eBird sightings"]
+        self.assertEqual(recent["weight"], "not counted")
+        self.assertIn("four weeks away", recent["detail"])
 
     def test_bird_known_only_from_local_data_uses_its_common_name(self):
         context = self.page("Bubo scandiacus").context

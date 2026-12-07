@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -17,7 +18,7 @@ from birds.services.weather import (
     get_shoot_suggestions,
     get_weather,
 )
-from birds.utils import apply_habitat_filter, get_species_category, get_photo_appeal
+from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_species_category, get_photo_appeal
 from locations.services.habitat import check_water_habitat
 from sightings.services.ebird import fetch_recent_sightings, compute_recent_score, get_ebird_metadata
 from sightings.services.inaturalist import (
@@ -27,8 +28,8 @@ from sightings.services.inaturalist import (
     get_inat_metadata,
     season_for_date,
 )
-from sightings.services.scorer import compute_expected_scores
-from sightings.services.local_rates import RENAMED, get_local_rates
+from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
+from sightings.services.local_rates import RENAMED, get_local_rates, searched_square_km, week_window
 from sightings.services.taxonomy import get_taxonomy
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
@@ -85,6 +86,105 @@ def _local_share(rate: float, checklists: int) -> str:
         return ""
     share = _percent(rate) if rate > 0 else "None"
     return f"{share} of {checklists:,} reported it"
+
+
+CENT = Decimal("0.01")
+
+
+def _shown(score: float) -> Decimal:
+    """A card's score as pages show it (floatformat:2, or toFixed(2) on tiles)."""
+    return Decimal(str(round(score, 6))).quantize(CENT, ROUND_HALF_UP)
+
+
+def _parts_adding_up_to(values: list[float], total: Decimal) -> list[Decimal]:
+    """Round values to cents so they add up to total; the largest remainders take the spare cents."""
+    cents = [Decimal(str(v)).quantize(CENT, ROUND_FLOOR) for v in values]
+    spare = int((total - sum(cents, Decimal(0))) / CENT)
+    by_remainder = sorted(range(len(values)), key=lambda i: values[i] - float(cents[i]), reverse=True)
+    for i in by_remainder[:max(spare, 0)]:
+        cents[i] += CENT
+    return cents
+
+
+def _month_day(d: date) -> str:
+    return f"{d.strftime('%B')} {d.day}"
+
+
+def _score_parts(scores: dict, card: dict, inat_info: dict, radius_km: int, target_date: date) -> dict:
+    """How a bird's score adds up, one row per source, for its page.
+
+    Each counted row is value × weight; the rows add up to the score before
+    any waterbird penalty. Rows for sources that don't count say why.
+    """
+    weights = scores["weights"]
+    rows = []
+
+    def add(label, detail, value=None, weight=0.0):
+        rows.append({"label": label, "detail": detail, "value": value, "weight": weight,
+                     "counted": weight > 0})
+
+    local_ck = scores["local_checklists"]
+    if local_ck:
+        if weights["local"] > 0:
+            add("eBird checklists, past years", _local_share(scores["local_rate"], local_ck),
+                scores["local_rate"], weights["local"])
+        else:
+            add("eBird checklists, past years",
+                f"Only {local_ck} checklists near here, too few to count")
+
+    rank_pct = round(scores["inat_rank"] * 100)
+    count = inat_info.get("local_count", 0)
+    if scores["baseline"] > 0:
+        records = f"{count:,} records nearby, " if count else ""
+        inat_detail = (f"{records}more than any other bird here" if rank_pct == 100
+                       else f"{records}more than {rank_pct}% of birds here")
+    else:
+        inat_detail = "No records nearby"
+    if weights["inat"] > 0:
+        if scores["inat_on_local_scale"] and scores["baseline"] > 0:
+            inat_detail += ", so it scores like the bird at that rank in eBird checklists"
+        add("iNaturalist records", inat_detail, scores["inat_signal"], weights["inat"])
+    else:
+        add("iNaturalist records", f"{inat_detail}. eBird checklists replace these where there are 50 or more")
+
+    if weights["recent"] > 0:
+        if scores["recent"] > 0:
+            seen = card.get("last_seen_date")
+            detail = f"Last seen {_long_date(seen)}" if seen else "Seen recently"
+            if scores["recent_signal"] < scores["recent"]:
+                detail += f", lowered from {scores['recent']:.2f} because it's unusual here"
+        else:
+            detail = "Not reported in the last two weeks"
+        if weights["recent"] < RECENT_WEIGHT * 0.999:
+            detail += ". Counts less for dates more than two weeks away"
+        add("Recent eBird sightings", detail, scores["recent_signal"], weights["recent"])
+    else:
+        add("Recent eBird sightings", "Not counted for dates more than four weeks away")
+
+    subtotal = _shown(scores["expected"])
+    counted = [row for row in rows if row["counted"]]
+    for row, cents in zip(counted, _parts_adding_up_to([r["value"] * r["weight"] for r in counted], subtotal)):
+        row["adds"] = cents
+    for row in rows:
+        row["value"] = f"{row['value']:.2f}" if row["counted"] else ""
+        row["weight"] = f"{row['weight'] * 100:.0f}%" if row["counted"] else "not counted"
+
+    local_note = ""
+    if local_ck:
+        start, end = week_window(target_date)
+        side_miles = round(searched_square_km(radius_km) / KM_PER_MILE)
+        local_note = (
+            f"eBird checklists come from a {side_miles}-mile square around this place, "
+            f"{_month_day(start)} to {_month_day(end)} in each year from 2013 to 2023. "
+            "The data comes in 12-mile grid squares, so the square can be wider than your search."
+        )
+
+    return {
+        "rows": rows,
+        "subtotal": subtotal,
+        "penalty": WATERBIRD_PENALTY,
+        "local_note": local_note,
+    }
 
 
 def _long_date(d: date) -> str:
@@ -205,7 +305,8 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         "scientific_name": sci_name,
         "common_name": common_name,
         "photo_url": inat_info.get("photo_url"),
-        "expected_score": round(scores.get("expected", 0.0), 3),
+        # Kept precise, so pages round once to 2 places (0.6349 shows 0.63, not 0.64)
+        "expected_score": round(scores.get("expected", 0.0), 6),
         "confidence": scores.get("confidence", ""),
         "last_seen_date": ebird_info.get("last_seen_date"),
         # Past years: iNaturalist records or local eBird checklists (2013-2023)
@@ -402,15 +503,12 @@ def species_detail_view(request, scientific_name):
         card = _species_card(scientific_name, data)
         scores = data.expected.get(scientific_name, {})
         inat_info = data.inat_meta.get(scientific_name, {})
-        local_checklists = scores.get("local_checklists", 0)
 
         context.update({
             **card,
             "taxon_id": inat_info.get("taxon_id"),
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
-            "baseline_score": round(scores.get("baseline", 0), 3),
-            "recent_score": round(scores.get("recent", 0), 3),
-            "local_share": _local_share(scores.get("local_rate", 0), local_checklists),
+            "score_parts": _score_parts(scores, card, inat_info, radius_km, target_date) if scores else None,
             "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
 

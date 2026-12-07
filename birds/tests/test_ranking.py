@@ -57,7 +57,7 @@ class HabitatFilterTests(SimpleTestCase):
 
     def test_waterbirds_are_penalized_away_from_water(self):
         mallard, robin = apply_habitat_filter(self.cards(), has_water=False)
-        self.assertEqual(mallard["expected_score"], round(0.8 * WATERBIRD_PENALTY, 3))
+        self.assertEqual(mallard["expected_score"], round(0.8 * WATERBIRD_PENALTY, 6))
         self.assertTrue(mallard["habitat_filtered"])
         self.assertEqual(robin["expected_score"], 0.6)
         self.assertFalse(robin["habitat_filtered"])

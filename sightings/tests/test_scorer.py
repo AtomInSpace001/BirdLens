@@ -1,6 +1,8 @@
 """Scoring: how baseline, recent sightings and local encounter rates combine."""
 from django.test import SimpleTestCase
 
+from sightings.services.scorer import BASELINE_WEIGHT as B
+from sightings.services.scorer import RECENT_WEIGHT as R
 from sightings.services.scorer import _percentile_ranks, compute_expected_scores
 
 
@@ -27,33 +29,42 @@ class ExpectedScoreTests(SimpleTestCase):
     def test_without_local_data_uses_inaturalist_rank(self):
         s = compute_expected_scores(self.baseline, {"common": 0.8})["common"]
         self.assertEqual(s["data_source"], "inat")
-        self.assertAlmostEqual(s["expected"], 0.65 * 1.0 + 0.35 * 0.8)
+        self.assertAlmostEqual(s["expected"], B * 1.0 + R * 0.8)
 
     def test_strong_local_data_is_used_directly(self):
         s = compute_expected_scores(self.baseline, {}, {"scarce": local(0.4, 50)})["scarce"]
         self.assertEqual(s["data_source"], "local")
-        self.assertAlmostEqual(s["expected"], 0.65 * 0.4)
+        self.assertAlmostEqual(s["expected"], B * 0.4)
         self.assertEqual(s["confidence"], "High")
 
     def test_thin_local_data_is_blended_with_inaturalist(self):
         # 30 checklists: halfway between 10 (all iNat) and 50 (all local)
         s = compute_expected_scores(self.baseline, {}, {"middling": local(0.9, 30)})["middling"]
         self.assertEqual(s["data_source"], "blended")
-        self.assertAlmostEqual(s["expected"], 0.65 * (0.5 * 0.9 + 0.5 * 0.5))
+        self.assertAlmostEqual(s["expected"], B * (0.5 * 0.9 + 0.5 * 0.5))
 
     def test_very_thin_local_data_is_ignored(self):
         s = compute_expected_scores(self.baseline, {}, {"common": local(0.05, 9)})["common"]
         self.assertEqual(s["data_source"], "inat")
 
     def test_birds_without_local_data_are_ranked_on_the_local_scale(self):
-        # The hybrid sits halfway up iNaturalist's ranks, so it gets the
-        # middle of the local rates (0.1, 0.3, 0.5) rather than a raw 0.5
+        # The hybrid ranks a third of the way up iNaturalist's list, so it gets
+        # the local rate of the bird ranked there: the middle of 0.1, 0.3, 0.5
         s = compute_expected_scores(
-            {"x": 1.0, "hybrid": 2.0, "y": 3.0}, {},
+            {"x": 1.0, "hybrid": 2.0, "z": 2.5, "y": 3.0}, {},
             {"x": local(0.1, 200), "y": local(0.5, 200), "z": local(0.3, 200)},
         )["hybrid"]
         self.assertEqual(s["data_source"], "inat")
-        self.assertAlmostEqual(s["expected"], 0.65 * 0.3)
+        self.assertTrue(s["inat_on_local_scale"])
+        self.assertAlmostEqual(s["expected"], B * 0.3)
+
+    def test_local_scale_ignores_birds_inaturalist_does_not_rank(self):
+        # Rarities reported only in the wider area mustn't drag the scale down
+        baseline = {"x": 1.0, "hybrid": 2.0, "z": 2.5, "y": 3.0}
+        rates = {"x": local(0.1, 200), "y": local(0.5, 200), "z": local(0.3, 200)}
+        rarities = {f"rare{i}": local(0.001, 200) for i in range(20)}
+        plain = compute_expected_scores(baseline, {}, rates)["hybrid"]["expected"]
+        self.assertEqual(compute_expected_scores(baseline, {}, {**rates, **rarities})["hybrid"]["expected"], plain)
 
     def test_top_inaturalist_bird_cannot_outrank_the_top_local_rate(self):
         scores = compute_expected_scores(
@@ -61,16 +72,33 @@ class ExpectedScoreTests(SimpleTestCase):
         )
         self.assertAlmostEqual(scores["pigeon"]["expected"], scores["gull"]["expected"])
 
+    def test_past_years_weigh_three_quarters_and_recent_sightings_one(self):
+        s = compute_expected_scores({}, {"a": 1.0}, {"a": local(0.4, 100)})["a"]
+        self.assertEqual((B, R), (0.75, 0.25))
+        self.assertEqual(s["weights"], {"local": 0.75, "inat": 0.0, "recent": 0.25})
+        self.assertAlmostEqual(s["expected"], 0.75 * 0.4 + 0.25 * 1.0)
+
+    def test_parts_add_up_to_the_score(self):
+        scores = compute_expected_scores(
+            {"x": 1.0, "y": 3.0, "hybrid": 2.0}, {"x": 0.7, "vagrant": 0.9},
+            {"x": local(0.1, 30), "y": local(0.5, 30)}, recency_weight=0.4,
+        )
+        for name, s in scores.items():
+            w = s["weights"]
+            self.assertAlmostEqual(sum(w.values()), 1.0, msg=name)
+            parts = w["local"] * s["local_rate"] + w["inat"] * s["inat_signal"] + w["recent"] * s["recent_signal"]
+            self.assertAlmostEqual(parts, s["expected"], msg=name)
+
     def test_recent_bird_with_no_history_is_a_rarity_and_dampened(self):
         s = compute_expected_scores(self.baseline, {"vagrant": 1.0})["vagrant"]
         self.assertTrue(s["rarity_event"])
-        self.assertAlmostEqual(s["expected"], 0.35 * 0.5)
+        self.assertAlmostEqual(s["expected"], R * 0.5)
         self.assertEqual(s["recent"], 1.0)  # the raw signal is still reported
 
     def test_scarce_bird_suddenly_reported_is_a_rarity(self):
         s = compute_expected_scores(self.baseline, {"scarce": 0.9})["scarce"]
         self.assertTrue(s["rarity_event"])
-        self.assertAlmostEqual(s["expected"], 0.35 * 0.9 * 0.65)
+        self.assertAlmostEqual(s["expected"], R * 0.9 * 0.65)  # rarity dampening
 
     def test_regular_local_bird_is_never_a_rarity(self):
         s = compute_expected_scores({}, {"resident": 1.0}, {"resident": local(0.3, 80)})["resident"]
@@ -96,7 +124,7 @@ class ExpectedScoreTests(SimpleTestCase):
 
     def test_partial_recency_weight_blends_and_stays_in_range(self):
         s = compute_expected_scores(self.baseline, {"middling": 1.0}, recency_weight=0.5)["middling"]
-        self.assertAlmostEqual(s["expected"], (0.65 * 0.5 + 0.35 * 0.5 * 1.0) / (0.65 + 0.35 * 0.5))
+        self.assertAlmostEqual(s["expected"], (B * 0.5 + R * 0.5 * 1.0) / (B + R * 0.5))
 
     def test_full_recency_weight_is_the_original_formula(self):
         a = compute_expected_scores(self.baseline, {"common": 0.4})
