@@ -71,6 +71,22 @@ class ExpectedScoreTests(SimpleTestCase):
         self.assertEqual(scores["recent-only"]["confidence"], "Medium")
         self.assertEqual(scores["no-detections"]["confidence"], "Low")
 
+    def test_zero_recency_weight_ignores_recent_sightings(self):
+        scores = compute_expected_scores(self.baseline, {"common": 0.2, "vagrant": 1.0}, recency_weight=0)
+        self.assertNotIn("vagrant", scores)                      # known only from recent sightings
+        self.assertAlmostEqual(scores["common"]["expected"], 1.0)  # baseline signal alone
+        self.assertEqual(scores["common"]["confidence"], "Medium")
+        self.assertFalse(any(s["rarity_event"] for s in scores.values()))
+
+    def test_partial_recency_weight_blends_and_stays_in_range(self):
+        s = compute_expected_scores(self.baseline, {"middling": 1.0}, recency_weight=0.5)["middling"]
+        self.assertAlmostEqual(s["expected"], (0.65 * 0.5 + 0.35 * 0.5 * 1.0) / (0.65 + 0.35 * 0.5))
+
+    def test_full_recency_weight_is_the_original_formula(self):
+        a = compute_expected_scores(self.baseline, {"common": 0.4})
+        b = compute_expected_scores(self.baseline, {"common": 0.4}, recency_weight=1.0)
+        self.assertEqual(a, b)
+
     def test_scores_stay_between_zero_and_one(self):
         scores = compute_expected_scores(
             {"a": 100.0, "b": 0.1}, {"a": 1.0, "c": 1.0}, {"a": local(1.0, 500), "d": local(0.0, 500)},

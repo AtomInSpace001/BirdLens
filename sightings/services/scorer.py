@@ -1,5 +1,8 @@
 from typing import Any
 
+BASELINE_WEIGHT = 0.65
+RECENT_WEIGHT = 0.35
+
 
 def _percentile_ranks(scores: dict[str, float]) -> dict[str, float]:
     """Convert raw scores to percentile ranks in [0, 1]. Lowest → 0.0, highest → 1.0."""
@@ -16,6 +19,7 @@ def compute_expected_scores(
     baseline_scores: dict[str, float],
     recent_scores: dict[str, float],
     local_rates: dict[str, dict] | None = None,
+    recency_weight: float = 1.0,
 ) -> dict[str, dict[str, Any]]:
     """
     Compute expected scores blending local detectability data, iNaturalist
@@ -42,10 +46,21 @@ def compute_expected_scores(
       but is surfaced in the "Rare Sighting Alert" banner.
 
     EXPECTED SCORE
-      expected = 0.65 × baseline_signal + 0.35 × recency
+      expected = (0.65 × baseline_signal + 0.35·w × recency) / (0.65 + 0.35·w)
       All terms in [0, 1]. Local encounter rate is directly interpretable as
       the fraction of birding checklists that recorded the species here.
+
+    RECENCY WEIGHT (w)
+      Recent sightings describe the birds around now, so they only help when
+      the trip is soon. Callers pass w = 1 for dates within two weeks, fading
+      to 0 for dates further away. At w = 0 recent sightings are ignored
+      entirely (no recency term, no rarity flags), and the score is the
+      baseline signal alone.
     """
+    recency_weight = min(max(recency_weight, 0.0), 1.0)
+    if recency_weight == 0.0:
+        recent_scores = {}
+
     all_species = set(baseline_scores) | set(recent_scores)
     if local_rates:
         all_species |= set(local_rates)
@@ -88,7 +103,8 @@ def compute_expected_scores(
             r = orig_r * 0.65
 
         # ── Expected score ───────────────────────────────────────────────────
-        expected = 0.65 * baseline_signal + 0.35 * r
+        w_recent = RECENT_WEIGHT * recency_weight
+        expected = (BASELINE_WEIGHT * baseline_signal + w_recent * r) / (BASELINE_WEIGHT + w_recent)
 
         # ── Confidence ───────────────────────────────────────────────────────
         has_strong_local = local and local_ck >= 50

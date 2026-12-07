@@ -1,4 +1,5 @@
 """Species detail: one bird's scores, links and recent sightings near the search."""
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
@@ -11,7 +12,7 @@ SEARCH = {
     "lon": "-74.906",
     "display_name": "Cape May, New Jersey",
     "radius": "10",
-    "target_date": "2026-12-06",
+    "target_date": date.today().isoformat(),
 }
 HAWK = ("Accipiter cooperii", "Cooper's Hawk")
 SWAN = ("Cygnus olor", "Mute Swan")
@@ -109,3 +110,11 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
     def test_page_scripts_parse_with_quotes_in_the_name(self):
         # "Cooper's Hawk" puts an apostrophe into the inline script
         assert_inline_scripts_parse(self, self.get().content.decode())
+
+    def test_far_off_trip_does_not_claim_recent_or_missing_sightings(self):
+        far = (date.today() + timedelta(days=90)).isoformat()
+        response = self.get(target_date=far)
+        self.assertContains(response, "Recorded near here in past years.")
+        self.assertNotContains(response, "not seen recently")
+        self.assertNotContains(response, "Unusual here.")
+        self.assertFalse(response.context["has_recent"])

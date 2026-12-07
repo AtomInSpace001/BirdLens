@@ -13,6 +13,7 @@ Sources:
   dancadphotography.com — "Why I Love Cloudy Days For Bird Photography"
   wildlife-photography.uk — "Best Time of Day for Bird Photography"
 """
+import math
 import time as _time
 import requests
 from datetime import date
@@ -20,6 +21,10 @@ from datetime import date
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 _CACHE_TTL = 900  # 15 minutes
+FORECAST_DAYS = 7  # Open-Meteo forecasts today plus the next 6 days
+
+WINDY_MPH = 18        # at or above this, birds stay in cover (rated Poor)
+RAIN_LIKELY_PCT = 50  # chance of rain at which a shower is more likely than not
 _weather_cache: dict = {}
 
 _COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -79,7 +84,7 @@ def _photo_quality(cloud_cover: int, wind_mph: float, weather_code: int,
         return "Poor", "#dc2626", "Rain — birds sheltering, camera at risk", "🔴"
     if visibility_m is not None and visibility_m < 1500:
         return "Poor", "#dc2626", "Very poor visibility — photography not viable", "🔴"
-    if wind_mph >= 18:
+    if wind_mph >= WINDY_MPH:
         return "Poor", "#dc2626", "Strong winds — birds grounded and sheltering", "🔴"
 
     vis_ok = visibility_m is None or visibility_m >= 8000
@@ -152,13 +157,15 @@ def _shooting_window(cloud_cover: int, weather_code: int) -> str:
 def _fmt_m(mins: float | None) -> str:
     if mins is None:
         return "—"
-    h, m = divmod(int(mins) % 1440, 60)
+    # Round to the nearest minute, as the page's light ribbon does
+    h, m = divmod(math.floor(mins + 0.5) % 1440, 60)
     period = "AM" if h < 12 else "PM"
     h12 = h % 12 or 12
     return f"{h12}:{m:02d} {period}"
 
 
-def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int) -> list:
+def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
+                          wind_mph: float = 0, rain_prob: int = 0) -> list:
     """
     Return weather-aware suggested shoot windows for bird photography.
 
@@ -168,6 +175,9 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int) 
     - Ideal overcast (40-80%): all day — soft even light is the sweet spot for birds
     - Heavy overcast (>80%): all day but flat; boost ISO for flight shots
     - Rain/storm/fog: not recommended
+    - Strong wind (>=18 mph, the same cut-off that rates the day Poor) or a
+      likely shower: lead with a warning and demote the windows, so the list
+      never shows "best" times on a day rated poor for photography
 
     Each item: {"label", "time_range", "priority" (1=best/2=good/0=avoid), "note"}
     """
@@ -266,7 +276,55 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int) 
             "note": "Flat even light — raise ISO (3200+) to keep 1/1000s+ shutter for flight shots",
         })
 
+    warnings = []
+    if wind_mph >= WINDY_MPH:
+        warnings.append({
+            "label": "Windy",
+            "time_range": f"{round(wind_mph)} mph winds",
+            "priority": 0,
+            "note": "Strong wind keeps birds in cover and shakes long lenses — expect little activity",
+        })
+    if rain_prob >= RAIN_LIKELY_PCT:
+        warnings.append({
+            "label": "Rain likely",
+            "time_range": f"{rain_prob}% chance",
+            "priority": 0,
+            "note": "Birds shelter during showers — bring a rain cover for your gear",
+        })
+    if warnings:
+        for s in suggestions:
+            if s["priority"] == 1:
+                s["priority"] = 2
+        return warnings + suggestions
+
     return suggestions
+
+
+def get_light_suggestions(sun_times: dict) -> list:
+    """Shooting windows from the sun alone, for days without a forecast.
+
+    Golden hours are the safe default: low, warm, directional light whatever
+    the sky does. Same item shape as get_shoot_suggestions.
+    """
+    mins = sun_times.get("_mins", {})
+    sr, gm = mins.get("sunrise"), mins.get("golden_morning_end")
+    ge, ss = mins.get("golden_evening_start"), mins.get("sunset")
+    if None in (sr, gm, ge, ss):
+        return []
+    return [
+        {
+            "label": "Morning golden hour",
+            "time_range": f"{_fmt_m(sr)} – {_fmt_m(gm)}",
+            "priority": 1,
+            "note": "Low, warm light on plumage, and birds are most active after dawn",
+        },
+        {
+            "label": "Evening golden hour",
+            "time_range": f"{_fmt_m(ge)} – {_fmt_m(ss)}",
+            "priority": 1,
+            "note": "Warm side light as birds feed before roosting",
+        },
+    ]
 
 
 def get_weather(lat: float, lon: float, target_date: date) -> dict:
@@ -282,7 +340,7 @@ def get_weather(lat: float, lon: float, target_date: date) -> dict:
 
     today = date.today()
     days_out = (target_date - today).days
-    if days_out < 0 or days_out > 6:
+    if days_out < 0 or days_out >= FORECAST_DAYS:
         return {}
 
     try:

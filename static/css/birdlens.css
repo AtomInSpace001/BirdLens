@@ -357,6 +357,7 @@ button, input, select { font: inherit; color: inherit; }
 .weather .w-now { font-size: 18px; font-weight: 600; margin-top: 8px; }
 .weather .w-src { font-size: 13px; color: var(--slate); }
 .weather .status { margin-top: 12px; }
+.weather .w-pending { margin-top: 8px; color: var(--slate); max-width: 32ch; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin-top: 18px; font-size: 15px; }
 .facts dt { color: var(--slate); }
 .facts dd { font-weight: 600; font-variant-numeric: tabular-nums; }

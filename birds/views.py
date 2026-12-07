@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -9,7 +9,12 @@ from django.urls import reverse
 import requests
 
 from birds.services.solar import get_sun_times
-from birds.services.weather import get_weather, get_shoot_suggestions
+from birds.services.weather import (
+    FORECAST_DAYS,
+    get_light_suggestions,
+    get_shoot_suggestions,
+    get_weather,
+)
 from birds.utils import apply_habitat_filter, get_species_category, get_photo_appeal
 from locations.services.habitat import check_water_habitat
 from sightings.services.ebird import fetch_recent_sightings, compute_recent_score, get_ebird_metadata
@@ -30,6 +35,12 @@ KM_PER_MILE = 1.60934
 
 EBIRD_HOTSPOT_URL = "https://api.ebird.org/v2/ref/hotspot/geo"
 
+# eBird's recent sightings cover the last 14 days. They say a lot about a trip
+# in the next two weeks and nothing about one months away, so their weight in
+# the score fades out between these two distances from today.
+RECENT_FULL_WEIGHT_DAYS = 14
+RECENT_NO_WEIGHT_DAYS = 28
+
 
 def _parse_radius(raw: str) -> int:
     try:
@@ -44,6 +55,32 @@ def _parse_target_date(raw: str) -> date:
         return date.fromisoformat(raw)
     except (ValueError, TypeError):
         return date.today()
+
+
+def _recency_weight(target_date: date) -> float:
+    """How much today's sightings should count for a trip on target_date (0 to 1)."""
+    days_away = abs((target_date - date.today()).days)
+    if days_away <= RECENT_FULL_WEIGHT_DAYS:
+        return 1.0
+    if days_away >= RECENT_NO_WEIGHT_DAYS:
+        return 0.0
+    return (RECENT_NO_WEIGHT_DAYS - days_away) / (RECENT_NO_WEIGHT_DAYS - RECENT_FULL_WEIGHT_DAYS)
+
+
+def _long_date(d: date) -> str:
+    return f"{d.strftime('%B')} {d.day}, {d.year}"
+
+
+def _weather_note(target_date: date) -> str:
+    """Explains why a day has no weather, when get_weather returned nothing."""
+    days_out = (target_date - date.today()).days
+    if days_out < 0:
+        return "Weather isn't available for past dates."
+    if days_out >= FORECAST_DAYS:
+        opens = target_date - timedelta(days=FORECAST_DAYS - 1)
+        return (f"The forecast for this day isn't out yet. Forecasts reach {FORECAST_DAYS - 1} days ahead, "
+                f"so check back from {_long_date(opens)}.")
+    return "Couldn't load the forecast right now. Reload the page to try again."
 
 
 def home(request):
@@ -69,14 +106,17 @@ def results_view(request):
 
     sun_times = get_sun_times(lat, lon, target_date)
     weather = get_weather(lat, lon, target_date)
-    shoot_suggestions = (
-        get_shoot_suggestions(
+    if weather.get("cloud_cover") is not None:
+        shoot_suggestions = get_shoot_suggestions(
             sun_times,
             weather.get("cloud_cover", 0),
             weather.get("weather_code", 0),
+            wind_mph=weather.get("wind_mph") or 0,
+            rain_prob=weather.get("rain_prob") or 0,
         )
-        if weather.get("cloud_cover") is not None else []
-    )
+    else:
+        # No forecast for this day: fall back to what the sun alone tells us
+        shoot_suggestions = get_light_suggestions(sun_times)
 
     filter_categories = [
         ("all", "All"), ("raptor", "Raptors"), ("waterbird", "Waterbirds"),
@@ -92,10 +132,11 @@ def results_view(request):
         "radius": radius,
         "radius_options": RADIUS_OPTIONS,
         "target_date": target_date.isoformat(),
-        "target_date_display": f"{target_date.strftime('%B')} {target_date.day}, {target_date.year}",
+        "target_date_display": _long_date(target_date),
         "season": season_for_date(target_date),
         "sun_times": sun_times,
         "weather": weather,
+        "weather_note": "" if weather.get("photo_quality") else _weather_note(target_date),
         "shoot_suggestions": shoot_suggestions,
         "filter_categories": filter_categories,
         # Safe JSON blob for the light ribbon JS (local minutes past midnight) —
@@ -133,9 +174,11 @@ def birds_data_view(request):
         return JsonResponse({"error": "Invalid lat/lon"}, status=400)
 
     radius_km = round(radius * KM_PER_MILE)
+    recency_weight = _recency_weight(target_date)
+    uses_recent = recency_weight > 0
 
     try:
-        ebird_records = fetch_recent_sightings(lat, lon, radius_km)
+        ebird_records = fetch_recent_sightings(lat, lon, radius_km) if uses_recent else []
     except Exception:
         ebird_records = []
 
@@ -161,7 +204,9 @@ def birds_data_view(request):
     except Exception:
         local_rates = {}
 
-    expected = compute_expected_scores(baseline_scores, recent_scores, local_rates or None)
+    expected = compute_expected_scores(
+        baseline_scores, recent_scores, local_rates or None, recency_weight=recency_weight,
+    )
 
     ebird_meta = get_ebird_metadata(ebird_records)
     inat_meta = get_inat_metadata(inat_all)
@@ -240,6 +285,8 @@ def birds_data_view(request):
         "total_species": len(species_cards),
         "rare_visitors": [_rare(c) for c in rare_visitors[:5]],
         "has_water":     has_water,
+        # False for trips far from today: ranks then come from past years only
+        "uses_recent_sightings": uses_recent,
     })
 
 
@@ -263,9 +310,12 @@ def species_detail_view(request, scientific_name):
         "display_name": display_name,
         "radius": radius,
         "target_date": target_date.isoformat(),
-        "target_date_display": f"{target_date.strftime('%B')} {target_date.day}, {target_date.year}",
+        "target_date_display": _long_date(target_date),
         "season": season_for_date(target_date),
     }
+
+    recency_weight = _recency_weight(target_date)
+    context["uses_recent_sightings"] = recency_weight > 0
 
     if lat is not None:
         radius_km = round(radius * KM_PER_MILE)
@@ -281,7 +331,7 @@ def species_detail_view(request, scientific_name):
 
         recent_scores = compute_recent_score(ebird_records)
         baseline_scores = compute_baseline_score(inat_all, inat_season)
-        expected = compute_expected_scores(baseline_scores, recent_scores)
+        expected = compute_expected_scores(baseline_scores, recent_scores, recency_weight=recency_weight)
 
         ebird_meta = get_ebird_metadata(ebird_records)
         inat_meta = get_inat_metadata(inat_all)

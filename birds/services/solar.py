@@ -25,15 +25,21 @@ except Exception:
     _tf = None
 
 
+def _local_timezone(lat: float, lon: float) -> ZoneInfo | None:
+    """The IANA time zone at lat/lon, or None if timezonefinder is missing or finds none."""
+    if _tf is None:
+        return None
+    tz_name = _tf.timezone_at(lat=lat, lng=lon)
+    return ZoneInfo(tz_name) if tz_name else None
+
+
 def _utc_offset_hours(lat: float, lon: float, target_date: date) -> float:
     """Return the true UTC offset (hours, including DST) for lat/lon on target_date.
-    Falls back to longitude-based estimate if timezonefinder is unavailable."""
-    if _tf is not None:
-        tz_name = _tf.timezone_at(lat=lat, lng=lon)
-        if tz_name:
-            tz = ZoneInfo(tz_name)
-            dt = datetime(target_date.year, target_date.month, target_date.day, 12, 0, tzinfo=tz)
-            return dt.utcoffset().total_seconds() / 3600
+    Falls back to longitude-based estimate if the time zone is unknown."""
+    tz = _local_timezone(lat, lon)
+    if tz is not None:
+        dt = datetime(target_date.year, target_date.month, target_date.day, 12, 0, tzinfo=tz)
+        return dt.utcoffset().total_seconds() / 3600
     return round(lon / 15)
 
 
@@ -51,7 +57,8 @@ def _fmt(utc_mins: float | None, offset_h: int) -> str:
     if utc_mins is None:
         return "—"
     local = (utc_mins + offset_h * 60) % 1440
-    h, m = divmod(int(local), 60)
+    # Round to the nearest minute, as the page's light ribbon does
+    h, m = divmod(math.floor(local + 0.5) % 1440, 60)
     period = "AM" if h < 12 else "PM"
     h12 = h % 12 or 12
     return f"{h12}:{m:02d} {period}"
@@ -59,13 +66,16 @@ def _fmt(utc_mins: float | None, offset_h: int) -> str:
 
 def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
     """
-    Returns photographer-oriented sun times for the given location and date.
-    All times are approximate local time derived from longitude (±30 min; ignores DST).
+    Returns photographer-oriented sun times for the given location and date,
+    in the place's local time including daylight saving (via timezonefinder;
+    falls back to a longitude estimate if the time zone can't be found).
     """
     try:
         doy = target_date.timetuple().tm_yday
         lat_r = math.radians(lat)
         offset_h = _utc_offset_hours(lat, lon, target_date)
+        # True when the offset came from the real time zone, so it includes DST
+        tz_known = _local_timezone(lat, lon) is not None
 
         # Solar declination (degrees) — simple cosine approximation
         decl = math.radians(-23.45 * math.cos(math.radians(360 / 365 * (doy + 10))))
@@ -103,6 +113,7 @@ def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
             "arrive_pm":      fmt(bp_utc),
             "utc_offset":     f"UTC{offset_h:+.0f}",
             "_offset_h":      offset_h,
+            "tz_known":       tz_known,
             # Raw local minutes — used by weather.py to compute extended windows
             "_mins": {
                 "civil_dawn":           local(ba_utc),

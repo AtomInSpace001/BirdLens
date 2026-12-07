@@ -8,10 +8,11 @@ from urllib.parse import parse_qs, urlsplit
 from django.test import TestCase
 from django.urls import reverse
 
-from birds.views import RADIUS_OPTIONS
+from birds.views import RADIUS_OPTIONS, _recency_weight
 
 from .helpers import (
     SUN_TIMES,
+    WEATHER,
     StubbedSourcesMixin,
     assert_inline_scripts_parse,
     ebird_record,
@@ -19,6 +20,11 @@ from .helpers import (
 )
 
 PLACE = {"lat": "38.935", "lon": "-74.906", "display_name": "Cape May, New Jersey"}
+TODAY = date.today()
+
+
+def days_from_today(n: int) -> str:
+    return (TODAY + timedelta(days=n)).isoformat()
 
 SWAN = ("Cygnus olor", "Mute Swan")
 ROBIN = ("Turdus migratorius", "American Robin")
@@ -111,11 +117,37 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         self.assertIn("All day", labels)
         self.assertContains(response, "All day")
 
-    def test_page_still_renders_without_weather(self):
+    def test_without_a_forecast_it_suggests_the_golden_hours(self):
         self.mocks["get_weather"].return_value = {}
-        response = self.get()
+        response = self.get(target_date=days_from_today(30))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["shoot_suggestions"], [])
+        labels = [s["label"] for s in response.context["shoot_suggestions"]]
+        self.assertEqual(labels, ["Morning golden hour", "Evening golden hour"])
+
+    def test_explains_when_the_forecast_isnt_out_yet(self):
+        self.mocks["get_weather"].return_value = {}
+        trip = TODAY + timedelta(days=30)
+        opens = trip - timedelta(days=6)
+        response = self.get(target_date=trip.isoformat())
+        self.assertContains(response, "The forecast for this day isn&#x27;t out yet.")
+        self.assertContains(response, f"check back from {opens.strftime('%B')} {opens.day}, {opens.year}.")
+
+    def test_explains_missing_weather_for_past_days_and_failures(self):
+        self.mocks["get_weather"].return_value = {}
+        self.assertContains(self.get(target_date=days_from_today(-3)), "Weather isn&#x27;t available for past dates.")
+        self.assertContains(self.get(target_date=TODAY.isoformat()), "Couldn&#x27;t load the forecast right now.")
+
+    def test_no_weather_note_when_the_forecast_loads(self):
+        self.assertEqual(self.get().context["weather_note"], "")
+
+    def test_windy_forecast_demotes_the_best_times(self):
+        self.mocks["get_weather"].return_value = {**WEATHER, "wind_mph": 23, "photo_quality": "Poor"}
+        suggestions = self.get().context["shoot_suggestions"]
+        self.assertEqual(suggestions[0]["label"], "Windy")
+        self.assertNotIn(1, [s["priority"] for s in suggestions])
+
+    def test_history_notice_is_on_the_page(self):
+        self.assertContains(self.get(), 'id="history-notice" hidden')
 
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.get().content.decode())
@@ -128,7 +160,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
     inat_season = INAT_SEASON
 
     def get(self, **params):
-        response = self.client.get(self.url, {**PLACE, "radius": "5", "target_date": "2026-12-06", **params})
+        response = self.client.get(self.url, {**PLACE, "radius": "5", "target_date": TODAY.isoformat(), **params})
         self.assertEqual(response.status_code, 200)
         return response.json()
 
@@ -148,7 +180,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.get(radius="10")
         lat, lon, radius_km = self.mocks["fetch_recent_sightings"].call_args.args
         self.assertEqual((lat, lon, radius_km), (38.935, -74.906, 16))
-        self.assertEqual(self.mocks["fetch_species_counts"].call_args.kwargs["target_date"], date(2026, 12, 6))
+        self.assertEqual(self.mocks["fetch_species_counts"].call_args.kwargs["target_date"], TODAY)
 
     def test_returns_every_species_from_both_sources(self):
         data = self.get()
@@ -182,7 +214,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         params = parse_qs(parts.query)
         self.assertEqual(params["display_name"], ["Cape May, New Jersey"])
         self.assertEqual(params["radius"], ["5"])
-        self.assertEqual(params["target_date"], ["2026-12-06"])
+        self.assertEqual(params["target_date"], [TODAY.isoformat()])
 
     def test_detail_link_survives_special_characters_in_the_place_name(self):
         data = self.get(display_name="Forsythe NWR & Brigantine #2")
@@ -223,7 +255,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         robin = self.card(self.get(), ROBIN[0])
         expected = 0.65 * 0.9 + 0.35 * math.exp(-3 / 14)
         self.assertAlmostEqual(robin["expected_score"], round(expected, 3), places=3)
-        self.mocks["get_local_rates"].assert_called_once_with(38.935, -74.906, 8, date(2026, 12, 6))
+        self.mocks["get_local_rates"].assert_called_once_with(38.935, -74.906, 8, TODAY)
 
     def test_upstream_failures_return_an_empty_list(self):
         self.mocks["fetch_recent_sightings"].side_effect = OSError("eBird down")
@@ -243,3 +275,37 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         old = date.today() - timedelta(days=10)
         self.mocks["fetch_recent_sightings"].return_value = [ebird_record(*SWAN, days_ago=10)]
         self.assertEqual(self.card(self.get(), SWAN[0])["last_seen_date"], long_date(old))
+
+    def test_trips_soon_use_this_weeks_sightings(self):
+        data = self.get()
+        self.assertIs(data["uses_recent_sightings"], True)
+        self.mocks["fetch_recent_sightings"].assert_called_once()
+
+    def test_far_off_trips_rank_from_past_years_only(self):
+        data = self.get(target_date=days_from_today(60))
+        self.assertIs(data["uses_recent_sightings"], False)
+        self.mocks["fetch_recent_sightings"].assert_not_called()
+        self.assertEqual(data["rare_visitors"], [])
+        names = {c["scientific_name"] for c in data["cards"]}
+        self.assertNotIn(BUNTING[0], names)  # known only from this week's sightings
+        self.assertTrue(all(not c["has_recent"] and c["last_seen_date"] == "" for c in data["cards"]))
+
+    def test_far_off_ranking_follows_the_seasonal_baseline(self):
+        scores = {c["scientific_name"]: c["expected_score"] for c in self.get(target_date=days_from_today(60))["cards"]}
+        self.assertEqual(max(scores, key=scores.get), SWAN[0])  # most iNaturalist records
+        self.assertEqual(scores[SWAN[0]], 1.0)
+
+
+class RecencyWeightTests(TestCase):
+    def test_full_weight_for_the_next_two_weeks(self):
+        for days in (0, 7, 14):
+            self.assertEqual(_recency_weight(TODAY + timedelta(days=days)), 1.0)
+
+    def test_fades_out_by_four_weeks(self):
+        self.assertAlmostEqual(_recency_weight(TODAY + timedelta(days=21)), 0.5)
+        self.assertEqual(_recency_weight(TODAY + timedelta(days=28)), 0.0)
+        self.assertEqual(_recency_weight(TODAY + timedelta(days=200)), 0.0)
+
+    def test_past_dates_fade_the_same_way(self):
+        self.assertAlmostEqual(_recency_weight(TODAY - timedelta(days=21)), 0.5)
+        self.assertEqual(_recency_weight(TODAY - timedelta(days=60)), 0.0)

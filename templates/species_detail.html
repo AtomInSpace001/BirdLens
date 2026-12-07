@@ -19,7 +19,8 @@
         <p class="sci">{{ scientific_name }}</p>
 
         <p class="presence">
-            {% if has_recent and has_historical %}Seen near here recently and in past years.
+            {% if not uses_recent_sightings %}{% if has_historical %}Recorded near here in past years.{% else %}Few records near here.{% endif %}
+            {% elif has_recent and has_historical %}Seen near here recently and in past years.
             {% elif has_recent %}Seen near here recently.
             {% elif has_historical %}Recorded here in past years, but not seen recently.
             {% else %}Few records near here.{% endif %}

@@ -12,6 +12,14 @@ charset-normalizer==3.4.7
 idna==3.17
 urllib3==2.7.0
 
+# Local time zone (with daylight saving) for sun times
+timezonefinder==9.2.0
+timezonefinder-data==4.2026.6
+numpy==2.5.5
+cffi==2.1.1
+pycparser==3.12
+flatbuffers==25.12.19
+
 # Production: static files served by the app itself, and a WSGI server
 whitenoise==6.12.0
 gunicorn==27.0.1

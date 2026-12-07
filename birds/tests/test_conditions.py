@@ -1,4 +1,5 @@
 """Sun and weather: light times, photo conditions and suggested shooting windows."""
+import os
 import re
 from datetime import date, timedelta
 from unittest import mock
@@ -11,12 +12,14 @@ from birds.services.weather import (
     _photo_quality,
     _wind_compass,
     generate_insights,
+    get_light_suggestions,
     get_shoot_suggestions,
     get_weather,
 )
 
 CAPE_MAY = (38.935, -74.906)
 SVALBARD = (78.22, 15.65)
+PHOENIX = (33.45, -112.07)
 TIME_RE = re.compile(r"^\d{1,2}:\d{2} (AM|PM)$")
 ORDER = ("civil_dawn", "sunrise", "golden_morning_end", "solar_noon",
          "golden_evening_start", "sunset", "civil_dusk")
@@ -62,6 +65,33 @@ class SunTimesTests(SimpleTestCase):
         with mock.patch.object(solar, "_tf", None):
             self.assertEqual(solar._utc_offset_hours(*CAPE_MAY, date(2026, 6, 21)), -5)
             self.assertEqual(solar._utc_offset_hours(51.5, -0.1, date(2026, 6, 21)), 0)
+            self.assertFalse(solar.get_sun_times(*CAPE_MAY, date(2026, 6, 21))["tz_known"])
+
+
+class TimeZoneTests(SimpleTestCase):
+    """Sun times in the place's real local time, including daylight saving."""
+
+    def setUp(self):
+        if solar._tf is None:
+            if os.environ.get("CI"):
+                self.fail("timezonefinder must be installed in CI (it's in requirements.txt).")
+            self.skipTest("timezonefinder isn't installed.")
+
+    def test_offsets_follow_daylight_saving(self):
+        self.assertEqual(solar._utc_offset_hours(*CAPE_MAY, date(2027, 7, 4)), -4)
+        self.assertEqual(solar._utc_offset_hours(*CAPE_MAY, date(2026, 12, 13)), -5)
+
+    def test_places_without_daylight_saving_keep_one_offset(self):
+        self.assertEqual(solar._utc_offset_hours(*PHOENIX, date(2027, 7, 4)), -7)
+        self.assertEqual(solar._utc_offset_hours(*PHOENIX, date(2026, 12, 13)), -7)
+
+    def test_summer_times_match_published_daylight_time(self):
+        # Published for Cape May on 4 July 2027: sunrise 5:37 AM, sunset 8:28 PM EDT
+        times = solar.get_sun_times(*CAPE_MAY, date(2027, 7, 4))
+        self.assertTrue(times["tz_known"])
+        self.assertEqual(times["utc_offset"], "UTC-4")
+        self.assertAlmostEqual(times["_mins"]["sunrise"], 5 * 60 + 37, delta=5)
+        self.assertAlmostEqual(times["_mins"]["sunset"], 20 * 60 + 28, delta=5)
 
 
 class PhotoQualityTests(SimpleTestCase):
@@ -121,6 +151,28 @@ class ShootSuggestionTests(SimpleTestCase):
         self.assertEqual(self.labels(60, 3), [("All day", 1), ("Golden hour too", 2)])
         self.assertEqual(self.labels(90, 3), [("All day", 2)])
 
+    def test_strong_wind_leads_with_a_warning_and_demotes_the_windows(self):
+        suggestions = get_shoot_suggestions(self.sun, 30, 2, wind_mph=23)
+        self.assertEqual([(s["label"], s["priority"]) for s in suggestions],
+                         [("Windy", 0), ("Best AM", 2), ("Best PM", 2), ("Midday", 2)])
+        self.assertEqual(suggestions[0]["time_range"], "23 mph winds")
+
+    def test_likely_rain_leads_with_a_warning(self):
+        labels = [(s["label"], s["priority"]) for s in get_shoot_suggestions(self.sun, 60, 3, rain_prob=60)]
+        self.assertEqual(labels, [("Rain likely", 0), ("All day", 2), ("Golden hour too", 2)])
+
+    def test_light_wind_and_rain_change_nothing(self):
+        self.assertEqual(get_shoot_suggestions(self.sun, 30, 2, wind_mph=17, rain_prob=49),
+                         get_shoot_suggestions(self.sun, 30, 2))
+
+    def test_without_a_forecast_the_golden_hours_are_suggested(self):
+        suggestions = get_light_suggestions(self.sun)
+        self.assertEqual([(s["label"], s["time_range"], s["priority"]) for s in suggestions], [
+            ("Morning golden hour", "7:05 AM – 7:47 AM", 1),
+            ("Evening golden hour", "3:55 PM – 4:37 PM", 1),
+        ])
+        self.assertEqual(get_light_suggestions({}), [])
+
     def test_bad_weather_is_flagged(self):
         self.assertEqual(self.labels(90, 95), [("Skip today", 0)])
         self.assertEqual(self.labels(90, 63), [("Not recommended", 0)])
@@ -146,8 +198,13 @@ class GetWeatherTests(SimpleTestCase):
     def test_dates_outside_the_forecast_window_have_no_weather(self):
         today = date.today()
         self.assertEqual(get_weather(*CAPE_MAY, today - timedelta(days=1)), {})
-        self.assertEqual(get_weather(*CAPE_MAY, today + timedelta(days=7)), {})
+        self.assertEqual(get_weather(*CAPE_MAY, today + timedelta(days=weather.FORECAST_DAYS)), {})
         self.get.assert_not_called()
+
+    def test_last_forecast_day_is_requested(self):
+        self.get.side_effect = requests.ConnectionError("offline")
+        get_weather(*CAPE_MAY, date.today() + timedelta(days=weather.FORECAST_DAYS - 1))
+        self.assertEqual(self.get.call_args.kwargs["params"]["forecast_days"], weather.FORECAST_DAYS)
 
     def test_today_uses_current_conditions(self):
         self.respond({
