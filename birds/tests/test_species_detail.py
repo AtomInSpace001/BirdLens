@@ -205,6 +205,13 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(recent["weight"], "25%")
         self.assertTrue(recent["detail"].startswith("Last seen "))
 
+    def test_inaturalist_wording_counts_and_ranks_read_naturally(self):
+        rows = {name: self.rows(self.page(sci))["iNaturalist records"]["detail"]
+                for name, sci in (("crow", CROW), ("hawk", HAWK[0]))}
+        # The crow has the fewest iNaturalist records of these birds
+        self.assertTrue(rows["crow"].startswith("20 records nearby, fewer than any other bird here"), rows["crow"])
+        self.assertNotIn("0% of birds", rows["crow"])
+
     def test_breakdown_explains_where_the_checklists_come_from(self):
         start, end = week_window(date.today())
         note = self.page(HAWK[0]).context["score_parts"]["local_note"]

@@ -109,6 +109,7 @@
         </div>
     </div>
     <p class="water-note" id="water-notice" hidden>No water within this radius, so waterbirds rank lower.</p>
+    <p class="water-note" id="data-notice" hidden></p>
     <p class="water-note" id="history-notice" hidden>This day is more than four weeks away, so rankings come from past years' records for this time of year, not this week's sightings.</p>
 
     <div class="unusual" id="rare-visitors" hidden></div>
@@ -425,6 +426,11 @@ document.addEventListener("DOMContentLoaded", function() {
 
             if (!data.has_water) document.getElementById("water-notice").hidden = false;
             if (data.uses_recent_sightings === false) document.getElementById("history-notice").hidden = false;
+            if (data.data_note) {
+                var dataNotice = document.getElementById("data-notice");
+                dataNotice.textContent = data.data_note;
+                dataNotice.hidden = false;
+            }
             if (data.rare_visitors && data.rare_visitors.length) renderUnusual(data.rare_visitors);
 
             if (!pool.length) {

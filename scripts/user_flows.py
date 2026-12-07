@@ -1,0 +1,478 @@
+"""Walk through BirdLens like a user, across ~25 scenarios, and check every result.
+
+Searches six kinds of place (coast, college town, big city, desert, a place
+with almost no birding, Alaska) at every radius and a spread of dates, then
+drives the pages in a real browser: home page, results, filters, species
+pages, the hotspot map, phone width and bad input.
+
+Uses live eBird, iNaturalist and map services, so it isn't part of CI. Run it
+after big changes, with the dev server running:
+
+    pip install playwright            # uses your installed Google Chrome
+    python manage.py runserver
+    python scripts/user_flows.py [output folder]     # default: user_flow_output
+
+Prints PASS / FAIL lines, then REVIEW lines (top birds per search) that need
+a person to judge: are these the birds you'd expect there, then?
+"""
+import datetime as dt
+import re
+import sys
+import time
+import traceback
+from decimal import ROUND_HALF_UP, Decimal
+from html import unescape
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+import requests
+from playwright.sync_api import sync_playwright
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "user_flow_output"
+BASE = "http://127.0.0.1:8000"
+TODAY = dt.date.today()
+CATS = {"raptor", "waterbird", "warbler", "songbird", "shorebird", "hummingbird", "other"}
+RAPTOR_WORDS = ("hawk", "eagle", "owl", "falcon", "vulture", "kite", "harrier", "kestrel",
+                "merlin", "osprey", "caracara", "goshawk", "buzzard", "condor", "boobook")
+
+PLACES = {
+    "Cape May":   (38.9351, -74.906, "Cape May, New Jersey"),
+    "Purdue":     (40.42670165946355, -86.92708343674465, "My location"),
+    "Chicago":    (41.8781, -87.6298, "Chicago, Illinois"),
+    "Tucson":     (32.2226, -110.9747, "Tucson, Arizona"),
+    "Rural NV":   (39.5, -116.5, "Central Nevada"),
+    "Anchorage":  (61.2181, -149.9003, "Anchorage, Alaska"),
+}
+
+lines: list[str] = []
+review: list[str] = []
+
+
+def log(status, name, detail=""):
+    line = f"{status:<6} {name}" + (f"  -- {detail}" if detail else "")
+    lines.append(line)
+    print(line, flush=True)
+
+
+def check(name, cond, detail=""):
+    log("PASS" if cond else "FAIL", name, "" if cond else detail)
+    return cond
+
+
+def params(place, radius, day):
+    lat, lon, name = PLACES[place]
+    return {"lat": lat, "lon": lon, "display_name": name, "radius": radius, "target_date": day.isoformat()}
+
+
+def text_of(html):
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html))).strip()
+
+
+def shown2(x):
+    return Decimal(str(x)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+
+
+# ── Part 1: searches, checked through the page, the data API and species pages ──
+
+SCENARIOS = [
+    ("Cape May", 5, TODAY, "baseline"),
+    ("Cape May", 2, TODAY, "smallest radius"),
+    ("Cape May", 10, TODAY, "radius 10"),
+    ("Cape May", 20, TODAY, "largest radius"),
+    ("Cape May", 5, TODAY + dt.timedelta(days=6), "last forecast day"),
+    ("Cape May", 5, TODAY + dt.timedelta(days=7), "first day past the forecast"),
+    ("Cape May", 5, TODAY + dt.timedelta(days=21), "recent sightings fading"),
+    ("Cape May", 5, TODAY + dt.timedelta(days=60), "far future, history only"),
+    ("Cape May", 5, dt.date(TODAY.year + 1, 7, 4), "summer"),
+    ("Cape May", 5, TODAY - dt.timedelta(days=40), "a past date"),
+    ("Purdue", 2, TODAY, "user's own search"),
+    ("Purdue", 5, dt.date(TODAY.year + 1, 5, 12), "spring migration"),
+    ("Chicago", 5, TODAY, "big city"),
+    ("Tucson", 5, TODAY, "desert, no daylight saving"),
+    ("Rural NV", 10, TODAY, "little birding"),
+    ("Anchorage", 5, TODAY, "outside the local data (Alaska)"),
+]
+
+
+def run_search(place, radius, day, label):
+    tag = f"[{place} {radius}mi {day} {label}]"
+    p = params(place, radius, day)
+    days_out = (day - TODAY).days
+
+    # Results page shell
+    page = requests.get(f"{BASE}/results/", params=p, timeout=120)
+    html = page.text
+    check(f"{tag} results page loads", page.status_code == 200, f"status {page.status_code}")
+    check(f"{tag} heading names the place", f"Birds near {p['display_name']}" in unescape(html))
+    has_weather = 'class="w-pending"' not in html
+    if 0 <= days_out <= 6:
+        check(f"{tag} weather shown within the forecast window", has_weather)
+    else:
+        note = re.search(r'<p class="w-pending">(.*?)</p>', html, re.S)
+        check(f"{tag} weather explained outside the forecast window", not has_weather and note is not None)
+        if note:
+            log("INFO", f"{tag} weather note", text_of(note.group(1)))
+
+    # Data API
+    t = time.perf_counter()
+    r = requests.get(f"{BASE}/results/birds/", params=p, timeout=240)
+    secs = time.perf_counter() - t
+    data = r.json()
+    cards = data.get("cards", [])
+    log("INFO", f"{tag} {data.get('total_species')} species in {secs:.1f}s, water nearby: {data.get('has_water')}")
+    if place != "Rural NV":
+        check(f"{tag} finds birds", len(cards) > 20, f"only {len(cards)}")
+    note = data.get("data_note", "")
+    if place in ("Rural NV", "Anchorage"):
+        check(f"{tag} warns that the ranking rests on little data", bool(note))
+    elif place in ("Cape May", "Purdue", "Chicago"):
+        check(f"{tag} no data warning where data is plentiful", not note, note)
+    if note:
+        log("INFO", f"{tag} data warning", note)
+    check(f"{tag} total matches cards", data.get("total_species") == len(cards))
+    scores = [c["expected_score"] for c in cards]
+    check(f"{tag} sorted by score", scores == sorted(scores, reverse=True))
+    check(f"{tag} scores within 0-1", all(0 <= s <= 1 for s in scores))
+    check(f"{tag} categories valid", {c["category"] for c in cards} <= CATS)
+    sci = [c["scientific_name"] for c in cards]
+    check(f"{tag} no bird listed twice", len(sci) == len(set(sci)),
+          str([s for s in set(sci) if sci.count(s) > 1][:5]))
+    common = [c["common_name"].lower() for c in cards]
+    dup_common = sorted({n for n in common if common.count(n) > 1})
+    if dup_common:
+        review.append(f"{tag} same common name under two scientific names: {dup_common[:5]}")
+    expect_recent = abs(days_out) < 28
+    check(f"{tag} recent sightings used only for nearby dates",
+          data.get("uses_recent_sightings") == expect_recent,
+          f"uses_recent={data.get('uses_recent_sightings')} days_out={days_out}")
+    if not expect_recent:
+        check(f"{tag} far dates show no 'recent' tags", not any(c["has_recent"] for c in cards))
+    if data.get("has_water"):
+        check(f"{tag} no water penalty when water is near", not any(c["habitat_filtered"] for c in cards))
+    rare = data.get("rare_visitors", [])
+    rare_ok = {c["scientific_name"] for c in cards if c["rarity_event"] and c["has_recent"]}
+    check(f"{tag} unusual visitors come from the list", len(rare) <= 5 and all(v["scientific_name"] in rare_ok for v in rare))
+    odd_raptors = [c["common_name"] for c in cards if c["category"] == "raptor"
+                   and not any(w in c["common_name"].lower() for w in RAPTOR_WORDS)]
+    if odd_raptors:
+        review.append(f"{tag} raptors without a raptor word in the name: {odd_raptors}")
+    review.append(f"{tag} top 10: " + ", ".join(f"{c['common_name']} {c['expected_score']:.2f}" for c in cards[:10]))
+
+    # Species pages for the top 4 and one from further down
+    picks = cards[:4] + cards[len(cards) // 2: len(cards) // 2 + 1]
+    for c in picks:
+        sp = requests.get(BASE + c["detail_url"], timeout=120)
+        name = f"{tag} species page {c['common_name']}"
+        if not check(f"{name} loads", sp.status_code == 200, f"status {sp.status_code}"):
+            continue
+        h = sp.text
+        score = re.search(r"<dt>Score</dt><dd>([\d.]+)</dd>", h)
+        check(f"{name} score matches tile", score and Decimal(score.group(1)) == shown2(c["expected_score"]),
+              f"page {score and score.group(1)} vs tile {c['expected_score']:.4f}")
+        table = re.search(r'<table class="data-table score-parts">(.*?)</table>', h, re.S)
+        if check(f"{name} has the score breakdown", table is not None):
+            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", table.group(1), re.S)[1:]
+            adds, total, penalty = [], None, False
+            for row in rows:
+                cells = [text_of(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+                if cells and cells[0] == "Score":
+                    total = Decimal(cells[-1])
+                elif cells and cells[0].startswith("No water within"):
+                    penalty = True
+                elif len(cells) == 4 and cells[3]:
+                    adds.append(Decimal(cells[3]))
+            if not penalty:
+                check(f"{name} parts add up to the score", total is not None and sum(adds) == total,
+                      f"{adds} vs {total}")
+        back = re.search(r'<a class="back-link"\s+href="([^"]+)"', h)
+        if back:
+            q = parse_qs(urlsplit(unescape(back.group(1))).query)
+            check(f"{name} back link keeps the search",
+                  q.get("radius") == [str(radius)] and q.get("target_date") == [day.isoformat()]
+                  and q.get("display_name") == [p["display_name"]])
+        parts_note = re.search(r'<p class="muted small parts-note">(.*?)</p>', h, re.S)
+        if c is cards[0]:
+            log("INFO", f"{tag} checklist note", text_of(parts_note.group(1)) if parts_note else "(no local data)")
+    return data
+
+
+# ── Part 2: browser flows ──────────────────────────────────────────────────────
+
+def browser_flows():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel="chrome", headless=True)
+        errors: list[str] = []
+        outside_misses: set[str] = set()
+
+        def on_response(page, r):
+            if r.status < 400 or "favicon" in r.url:
+                return
+            if r.url.startswith(BASE):
+                errors.append(f"HTTP {r.status} from BirdLens on {page.url}: {r.url}")
+            else:
+                outside_misses.add(f"HTTP {r.status}: {r.url}")
+
+        def new_page(width=1400, **ctx):
+            page = b.new_context(viewport={"width": width, "height": 900}, **ctx).new_page()
+            page.on("pageerror", lambda e: errors.append(f"pageerror on {page.url}: {e}"))
+            # Failed loads are reported with their URL by on_response instead
+            page.on("console", lambda m: errors.append(f"console.error on {page.url}: {m.text}")
+                    if m.type == "error" and "Failed to load resource" not in m.text else None)
+            page.on("response", lambda r: on_response(page, r))
+            return page
+
+        def flow(name, fn):
+            try:
+                fn()
+            except Exception as e:
+                log("FAIL", name, f"{type(e).__name__}: {e}".splitlines()[0][:300])
+                traceback.print_exc()
+
+        # B1: results page, filters, infinite scroll, ribbon
+        def b1():
+            page = new_page()
+            page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            total = int(re.sub(r"\D", "", page.locator("#total-count").inner_text()) or 0)
+            log("INFO", "[B1] total count text", page.locator("#total-count").inner_text())
+            check("[B1] now marker shown for today", page.locator(".ribbon-now").count() == 1)
+            labels = page.locator(".ribbon-label").count()
+            check("[B1] light ribbon has time labels", labels >= 5, f"{labels} labels")
+            check("[B1] history notice hidden for today", page.locator("#history-notice").is_hidden())
+            # Scroll until everything has loaded
+            for _ in range(60):
+                if page.locator("#no-more").is_visible():
+                    break
+                page.mouse.wheel(0, 20000)
+                page.wait_for_timeout(250)
+            n_tiles = page.locator(".species-card-link").count()
+            check("[B1] infinite scroll loads every bird", n_tiles == total, f"{n_tiles} tiles vs total {total}")
+            check("[B1] end message counts every bird",
+                  page.locator("#no-more").inner_text().strip() == f"That's all {total} species.",
+                  page.locator("#no-more").inner_text())
+            counts = 0
+            for cat in sorted(CATS):
+                page.click(f".cat-btn[data-cat='{cat}']")
+                vis = page.locator(".species-card-link:visible")
+                seen = set(vis.evaluate_all("els => els.map(e => e.dataset.cat)"))
+                counts += vis.count()
+                check(f"[B1] {cat} filter shows only {cat}s", seen <= {cat}, str(seen))
+                check(f"[B1] {cat} chip is pressed",
+                      page.get_attribute(f".cat-btn[data-cat='{cat}']", "aria-pressed") == "true")
+            check("[B1] groups add up to the total", counts == total, f"{counts} vs {total}")
+            page.click(".cat-btn[data-filter-type='photo']")
+            appeal = set(page.locator(".species-card-link:visible").evaluate_all("els => els.map(e => e.dataset.photoAppeal)"))
+            check("[B1] photogenic filter shows only photogenic birds", appeal <= {"high"}, str(appeal))
+            page.click(".cat-btn[data-cat='all']")
+            check("[B1] All brings every bird back", page.locator(".species-card-link:visible").count() == total)
+            page.mouse.wheel(0, 3000)
+            page.wait_for_timeout(400)
+            if page.locator("#to-top").is_visible():
+                page.click("#to-top")
+                page.wait_for_timeout(1200)
+                check("[B1] back-to-top returns to the top", page.evaluate("window.scrollY") < 200)
+            page.screenshot(path=f"{OUT}/uf_results.png")
+            # Radius links keep the place and date
+            radius_links = page.locator("[aria-label='Search radius in miles'] a").evaluate_all(
+                "els => els.map(e => e.href)")
+            check("[B1] radius links keep place and date",
+                  len(radius_links) == 3 and all(TODAY.isoformat() in h and "lat=" in h for h in radius_links),
+                  str(radius_links[:2]))
+
+        flow("[B1] results page", b1)
+
+        # B2: far-off date: history notice, no now marker
+        def b2():
+            page = new_page()
+            page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY + dt.timedelta(days=60)))}")
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            check("[B2] far date shows the history notice", page.locator("#history-notice").is_visible())
+            check("[B2] far date has no now marker", page.locator(".ribbon-now").count() == 0)
+
+        flow("[B2] far-off date", b2)
+
+        # B3: tile -> species page -> back
+        def b3():
+            page = new_page()
+            url = f"{BASE}/results/?{urlencode(params('Purdue', 2, TODAY))}"
+            page.goto(url)
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            tile = page.locator(".species-card-link").nth(2)
+            tile_score = tile.locator(".score b").inner_text()
+            tile.click()
+            page.wait_for_selector("h1.display", timeout=60000)
+            page_score = page.locator(".species-facts dd").first.inner_text()
+            check("[B3] clicked tile's score matches its page", tile_score == page_score, f"{tile_score} vs {page_score}")
+            page.wait_for_timeout(2500)
+            bio = page.locator("#wiki-bio").inner_text()
+            check("[B3] Wikipedia summary loads", "Loading" not in bio and len(bio) > 80, bio[:80])
+            page.screenshot(path=f"{OUT}/uf_species.png", full_page=True)
+            page.click(".back-link")
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            q = parse_qs(urlsplit(page.url).query)
+            check("[B3] back link returns to the same search",
+                  q.get("radius") == ["2"] and q.get("target_date") == [TODAY.isoformat()], page.url)
+
+        flow("[B3] tile to species page and back", b3)
+
+        # B4: home page: type, pick a suggestion, radius, date, recent places
+        def b4():
+            page = new_page()
+            page.goto(BASE + "/")
+            page.click(".radius-btn[data-radius='10']")
+            check("[B4] radius chip toggles",
+                  page.get_attribute(".radius-btn[data-radius='10']", "aria-pressed") == "true"
+                  and page.get_attribute(".radius-btn[data-radius='5']", "aria-pressed") == "false")
+            day = TODAY + dt.timedelta(days=3)
+            page.fill("#target-date", day.isoformat())
+            page.locator("#search-input").press_sequentially("Cape May", delay=80)
+            page.wait_for_selector("#suggestions li, #suggestions button, #suggestions a", timeout=20000)
+            n = page.locator("#suggestions li, #suggestions button, #suggestions a").count()
+            check("[B4] typing shows place suggestions", n > 0)
+            page.locator("#suggestions li, #suggestions button, #suggestions a").first.click()
+            page.wait_for_url("**/results/**", timeout=30000)
+            q = parse_qs(urlsplit(page.url).query)
+            check("[B4] suggestion opens results with the chosen radius and date",
+                  q.get("radius") == ["10"] and q.get("target_date") == [day.isoformat()] and "lat" in q, page.url)
+            page.goto(BASE + "/")
+            recent = page.locator("#search-chips li")
+            check("[B4] recent places list the search", recent.count() >= 1 and "Cape May" in recent.first.inner_text(),
+                  recent.first.inner_text() if recent.count() else "(none)")
+            # Find birds button with typed text, no suggestion picked
+            page.fill("#search-input", "")
+            page.locator("#search-input").press_sequentially("Magee Marsh, Ohio", delay=60)
+            page.click("#find-btn")
+            page.wait_for_url("**/results/**", timeout=30000)
+            check("[B4] Find birds goes to results for typed text", "lat=" in page.url, page.url)
+
+        flow("[B4] home page", b4)
+
+        # B5: use my location
+        def b5():
+            page = new_page(geolocation={"latitude": 40.4267, "longitude": -86.9271}, permissions=["geolocation"])
+            page.goto(BASE + "/")
+            page.click("#use-location")
+            page.wait_for_url("**/results/**", timeout=30000)
+            q = parse_qs(urlsplit(page.url).query)
+            check("[B5] Use my location searches here",
+                  q.get("lat", [""])[0].startswith("40.42") and q.get("lon", [""])[0].startswith("-86.92"), page.url)
+
+        flow("[B5] use my location", b5)
+
+        # B6: hotspot map
+        def b6():
+            page = new_page()
+            page.goto(BASE + "/map/", wait_until="networkidle")
+            page.fill("#map-address", "Cape May, NJ")
+            with page.expect_response(lambda r: "/map/hotspots/" in r.url, timeout=60000) as resp:
+                page.click("#search-btn")
+            n = len(resp.value.json().get("hotspots", []))
+            check("[B6] map search finds hotspots", n > 0, f"{n} hotspots")
+            page.wait_for_timeout(4000)
+            marks = page.locator(".hs-cluster, .hs-icon > .hs-badge").count()
+            check("[B6] hotspots drawn on the map", marks > 0, f"{marks} markers")
+            check("[B6] suggestions closed after search", not page.locator("#sugg-list").is_visible())
+            panel_before = page.locator("#panel-body").inner_text()
+            check("[B6] seasonal panel lists birds", len(panel_before) > 20, panel_before[:60])
+            with page.expect_response(lambda r: "/map/seasonal/" in r.url, timeout=60000):
+                page.locator("#month-slider").fill(str((TODAY.month + 5) % 12 + 1))
+                page.locator("#month-slider").dispatch_event("change")
+            page.wait_for_timeout(1500)
+            check("[B6] month slider changes the seasonal panel",
+                  page.locator("#panel-body").inner_text() != panel_before)
+            page.locator(".leaflet-control-zoom-in").click()
+            page.wait_for_timeout(800)
+            page.locator(".leaflet-control-zoom-in").click()
+            page.wait_for_timeout(2000)
+            # Close the place pin's label so it can't cover a hotspot, then open one
+            if page.locator(".leaflet-popup-close-button").count():
+                page.locator(".leaflet-popup-close-button").first.click()
+            # Leaflet keeps markers just outside the view in the page, and the
+            # legend can cover some: pick one a user could actually click
+            on_top = page.evaluate("""() => [...document.querySelectorAll('.hs-icon > .hs-badge')]
+                .map((el, i) => {
+                    const r = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    return hit && (hit === el || el.contains(hit)) ? i : -1;
+                }).filter(i => i >= 0)""")
+            if check("[B6] single hotspots visible after zooming in", bool(on_top)):
+                page.locator(".hs-icon > .hs-badge").nth(on_top[len(on_top) // 2]).click()
+                page.wait_for_timeout(800)
+                popup = page.locator(".hs-popup")
+                text = popup.first.inner_text() if popup.count() else ""
+                check("[B6] hotspot popup opens with an eBird link", "Open in eBird" in text, text[:80])
+                if "Last checklist" in text:
+                    check("[B6] popup dates read like the rest of the site",
+                          re.search(r"Last checklist: [A-Z][a-z]+ \d{1,2}, \d{4}", text) is not None, text)
+            page.screenshot(path=f"{OUT}/uf_map.png")
+
+        flow("[B6] hotspot map", b6)
+
+        # B7: phone width, no sideways scrolling
+        def b7():
+            page = new_page(width=390)
+            urls = {
+                "home": BASE + "/",
+                "results": f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}",
+                "species": f"{BASE}/species/Junco hyemalis/?{urlencode(params('Purdue', 2, TODAY))}",
+                "map": BASE + "/map/",
+            }
+            for name, url in urls.items():
+                page.goto(url)
+                if name == "results":
+                    page.wait_for_selector(".species-card-link", timeout=180000)
+                page.wait_for_timeout(1000)
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"[B7] {name} fits a phone screen", over <= 1, f"{over}px too wide")
+                page.screenshot(path=f"{OUT}/uf_phone_{name}.png", full_page=name != "results")
+
+        flow("[B7] phone width", b7)
+
+        # B8: bad or odd input
+        def b8():
+            r = requests.get(f"{BASE}/results/", timeout=30)
+            check("[B8] results with no place explains itself", r.status_code == 200 and "missing a place" in r.text)
+            r = requests.get(f"{BASE}/results/", params={"lat": "north", "lon": "-74"}, timeout=30)
+            check("[B8] bad coordinates explain themselves", r.status_code == 200 and "missing a place" in r.text)
+            r = requests.get(f"{BASE}/results/birds/", timeout=30)
+            check("[B8] data API without a place is a 400", r.status_code == 400)
+            p = params("Cape May", 5, TODAY)
+            r = requests.get(f"{BASE}/results/", params={**p, "target_date": "not-a-date", "radius": "7"}, timeout=60)
+            check("[B8] bad date and radius fall back to today",
+                  r.status_code == 200 and f"{TODAY.strftime('%B')} {TODAY.day}, {TODAY.year}" in r.text,
+                  f"status {r.status_code}")
+            r = requests.get(f"{BASE}/species/Notabird imaginarius/", params=p, timeout=120)
+            check("[B8] unknown species page doesn't crash", r.status_code == 200, f"status {r.status_code}")
+            r = requests.get(f"{BASE}/species/Junco hyemalis/", timeout=60)
+            check("[B8] species page without a search doesn't crash", r.status_code == 200, f"status {r.status_code}")
+            r = requests.get(f"{BASE}/map/seasonal/", params={"lat": "x"}, timeout=30)
+            check("[B8] seasonal API rejects bad input", r.status_code == 400)
+
+        flow("[B8] bad input", b8)
+
+        b.close()
+        for miss in sorted(outside_misses):
+            log("INFO", "[browser] another site didn't serve a file (photos, map tiles)", miss[:200])
+        if errors:
+            for e in sorted(set(errors)):
+                log("FAIL", "[browser] script error", e[:300])
+        else:
+            log("PASS", "[browser] no script errors on any page")
+
+
+if __name__ == "__main__":
+    Path(OUT).mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    for place, radius, day, label in SCENARIOS:
+        try:
+            run_search(place, radius, day, label)
+        except Exception as e:
+            log("FAIL", f"[{place} {radius}mi {day} {label}] crashed", f"{type(e).__name__}: {e}")
+            traceback.print_exc()
+    browser_flows()
+    print("\n=== REVIEW (needs judgment) ===")
+    print("\n".join(review))
+    fails = [line for line in lines if line.startswith("FAIL")]
+    passes = [line for line in lines if line.startswith("PASS")]
+    print(f"\n=== {len(passes)} passed, {len(fails)} failed in {time.perf_counter() - started:.0f}s ===")
+    print("\n".join(fails))

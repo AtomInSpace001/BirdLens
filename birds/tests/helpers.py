@@ -97,6 +97,7 @@ class StubbedSourcesMixin:
     inat_all: list = []
     inat_season: list = []
     local_rates: dict = {}
+    local_checklists: int | None = None   # None: no local data files
     taxonomy: dict = {}
     has_water = True
 
@@ -109,6 +110,7 @@ class StubbedSourcesMixin:
             "fetch_recent_sightings": {"return_value": list(self.ebird_records)},
             "fetch_species_counts": {"return_value": (list(self.inat_all), list(self.inat_season))},
             "get_local_rates": {"return_value": dict(self.local_rates)},
+            "get_local_checklists": {"return_value": self.local_checklists},
             "get_taxonomy": {"return_value": dict(self.taxonomy)},
             "check_water_habitat": {"return_value": self.has_water},
             "get_sun_times": {"return_value": SUN_TIMES},

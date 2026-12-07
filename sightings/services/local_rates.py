@@ -180,6 +180,17 @@ def _local_survey(
     return result
 
 
+def get_local_checklists(lat: float, lon: float, radius_km: float, target_date: date) -> int | None:
+    """Checklists submitted near the place in the target week, 2013-2023.
+
+    0 where nobody birded (or outside the lower 48, which the data doesn't
+    cover); None when the data files are missing or unreadable, so callers
+    can't tell either way.
+    """
+    survey = _local_survey(lat, lon, radius_km, target_date)
+    return survey[0] if survey else None
+
+
 def _tracked_species() -> frozenset[str]:
     """Every species in rates20, anywhere and any week (read once per process)."""
     global _species

@@ -31,3 +31,6 @@ htmlcov/
 .claude/settings.local.json
 .Rproj.user/
 *.parquet
+
+# Output of scripts/user_flows.py
+user_flow_output/

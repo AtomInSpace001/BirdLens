@@ -292,6 +292,28 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(willet["common_name"], "Willet")
         self.assertAlmostEqual(willet["expected_score"], 0.65 * 0.5, places=3)
 
+    def test_no_data_note_without_local_data_files(self):
+        self.assertEqual(self.get()["data_note"], "")
+
+    def test_no_data_note_where_data_is_plentiful(self):
+        self.mocks["get_local_checklists"].return_value = 4500
+        self.assertEqual(self.get()["data_note"], "")
+
+    def test_thin_data_is_called_rough(self):
+        # 2 checklists and the 500 iNaturalist records of INAT_ALL: not thin
+        self.mocks["get_local_checklists"].return_value = 2
+        self.assertEqual(self.get()["data_note"], "")
+        cache.clear()
+        self.mocks["fetch_species_counts"].return_value = ([inat_result(*ROBIN, count=1)], [])
+        note = self.get()["data_note"]
+        self.assertIn("Very little birding data near here (2 eBird checklists", note)
+        self.assertIn("and 1 iNaturalist record)", note)
+
+    def test_places_outside_the_lower_48_are_explained(self):
+        self.mocks["get_local_checklists"].return_value = 0
+        data = self.client.get(self.url, {**PLACE, "lat": "61.2181", "lon": "-149.9003"}).json()
+        self.assertIn("cover the lower 48 states only", data["data_note"])
+
     def test_upstream_failures_return_an_empty_list(self):
         self.mocks["fetch_recent_sightings"].side_effect = OSError("eBird down")
         self.mocks["fetch_species_counts"].side_effect = OSError("iNaturalist down")

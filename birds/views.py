@@ -29,7 +29,13 @@ from sightings.services.inaturalist import (
     season_for_date,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
-from sightings.services.local_rates import RENAMED, get_local_rates, searched_cells, week_window
+from sightings.services.local_rates import (
+    RENAMED,
+    get_local_checklists,
+    get_local_rates,
+    searched_cells,
+    week_window,
+)
 from sightings.services.taxonomy import get_taxonomy
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
@@ -136,9 +142,14 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
     rank_pct = round(scores["inat_rank"] * 100)
     count = inat_info.get("local_count", 0)
     if scores["baseline"] > 0:
-        records = f"{count:,} records nearby, " if count else ""
-        inat_detail = (f"{records}more than any other bird here" if rank_pct == 100
-                       else f"{records}more than {rank_pct}% of birds here")
+        records = f"{_plural(count, 'record')} nearby, " if count else ""
+        if rank_pct == 100:
+            inat_detail = f"{records}more than any other bird here"
+        elif rank_pct == 0:
+            inat_detail = f"{records}fewer than any other bird here"
+        else:
+            inat_detail = f"{records}more than {rank_pct}% of birds here"
+        inat_detail = inat_detail[0].upper() + inat_detail[1:]
     else:
         inat_detail = "No records nearby"
     if weights["inat"] > 0:
@@ -215,6 +226,36 @@ class _ScoredSpecies:
     local_rates: dict   # scientific name -> {"rate", "checklists", "common_name"}
     has_water: bool
     uses_recent: bool
+    local_checklists: int | None = None   # past years' checklists here; None without the data
+    inat_records: int = 0                 # iNaturalist records within the radius, all time
+
+
+# Below both, a place has too few records to rank birds with any confidence
+THIN_CHECKLISTS = 50
+THIN_INAT_RECORDS = 200
+
+
+def _in_lower_48(lat: float, lon: float) -> bool:
+    return 24.4 <= lat <= 49.5 and -125.0 <= lon <= -66.8
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def _data_note(lat: float, lon: float, data: _ScoredSpecies) -> str:
+    """A warning for places where the ranking rests on little data, else ""."""
+    if data.local_checklists is None:
+        return ""  # no local data files at all; nothing to compare against
+    if not _in_lower_48(lat, lon):
+        return ("The eBird checklists BirdLens uses for past years cover the lower 48 states only, "
+                "so scores here come from iNaturalist and recent sightings. Compare birds within "
+                "this search, not with scores for other places.")
+    if data.local_checklists < THIN_CHECKLISTS and data.inat_records < THIN_INAT_RECORDS:
+        return (f"Very little birding data near here ({_plural(data.local_checklists, 'eBird checklist')} "
+                f"for this time of year and {_plural(data.inat_records, 'iNaturalist record')}), "
+                "so this ranking is rough. A wider radius may help.")
+    return ""
 
 
 def _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_here) -> dict:
@@ -239,6 +280,13 @@ def _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_h
         return rates
     except Exception:
         return {}
+
+
+def _local_checklists(lat, lon, radius_km, target_date) -> int | None:
+    try:
+        return get_local_checklists(lat, lon, radius_km, target_date)
+    except Exception:
+        return None
 
 
 def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
@@ -285,6 +333,8 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         inat_meta=get_inat_metadata(inat_all),
         local_rates=local_rates,
         has_water=check_water_habitat(lat, lon, radius_km),
+        local_checklists=_local_checklists(lat, lon, radius_km, target_date),
+        inat_records=sum(r.get("count", 0) for r in inat_all),
         uses_recent=uses_recent,
     )
     if complete:
@@ -470,6 +520,8 @@ def birds_data_view(request):
         "has_water":     data.has_water,
         # False for trips far from today: ranks then come from past years only
         "uses_recent_sightings": data.uses_recent,
+        # Warns when the ranking rests on little data, or the place is outside the lower 48
+        "data_note": _data_note(lat, lon, data),
     })
 
 
