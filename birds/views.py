@@ -316,7 +316,7 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         "has_recent": scores.get("recent", 0) > 0,
         "habitat_filtered": False,
         "rarity_event": rarity,
-        "category": get_species_category(common_name),
+        "category": get_species_category(common_name, sci_name),
         "photo_appeal": get_photo_appeal(common_name, inat_info.get("local_count", 0), rarity),
     }
     # Waterbirds rank lower when there's no water nearby
@@ -585,7 +585,7 @@ def seasonal_obs_view(request):
             "name": common,
             "scientific_name": taxon.get("name", ""),
             "count": item.get("count", 0),
-            "category": get_species_category(common),
+            "category": get_species_category(common, taxon.get("name", "")),
         })
 
     return JsonResponse({"month": month, "species": species})

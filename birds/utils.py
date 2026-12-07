@@ -1,3 +1,8 @@
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
 WATERBIRD_KEYWORDS = frozenset({
     # Waterfowl
     "duck", "goose", "geese", "swan", "teal", "merganser", "bufflehead",
@@ -108,26 +113,111 @@ HIGHLY_PHOTOGENIC_KEYWORDS = frozenset({
 })
 
 
-def is_waterbird(common_name: str) -> bool:
-    name_lower = common_name.lower()
-    return any(kw in name_lower for kw in WATERBIRD_KEYWORDS)
+# ── Groups by family ─────────────────────────────────────────────────────────
+# Groups come from each bird's family (birds/data/us_birds.json, built from
+# eBird's taxonomy by `manage.py build_us_birds`). Matching names against
+# keywords went wrong in ways nobody could list ahead of time: "owl" is in
+# Yellowlegs and Meadowlark, "tern" in every Eastern and Western bird, "hawk"
+# in Nighthawk. The keyword lists above are only a fallback for birds that
+# aren't on the US list, such as escaped cage birds.
+
+US_BIRDS_PATH = Path(__file__).resolve().parent / "data" / "us_birds.json"
+
+FAMILY_GROUPS = {
+    # Raptors
+    "Accipitridae": "raptor", "Pandionidae": "raptor", "Falconidae": "raptor",
+    "Cathartidae": "raptor", "Strigidae": "raptor", "Tytonidae": "raptor",
+    "Trochilidae": "hummingbird",
+    # Shorebirds
+    "Scolopacidae": "shorebird", "Charadriidae": "shorebird", "Haematopodidae": "shorebird",
+    "Recurvirostridae": "shorebird", "Jacanidae": "shorebird", "Burhinidae": "shorebird",
+    "Glareolidae": "shorebird",
+    # New World warblers (and Olive Warbler); Old World "warblers" are songbirds
+    "Parulidae": "warbler", "Peucedramidae": "warbler",
+    # Waterbirds: waterfowl, loons, grebes, waders, rails, seabirds
+    "Anatidae": "waterbird", "Anseranatidae": "waterbird", "Gaviidae": "waterbird",
+    "Podicipedidae": "waterbird", "Pelecanidae": "waterbird", "Phalacrocoracidae": "waterbird",
+    "Anhingidae": "waterbird", "Sulidae": "waterbird", "Fregatidae": "waterbird",
+    "Ardeidae": "waterbird", "Threskiornithidae": "waterbird", "Ciconiidae": "waterbird",
+    "Rallidae": "waterbird", "Aramidae": "waterbird", "Gruidae": "waterbird",
+    "Heliornithidae": "waterbird", "Laridae": "waterbird", "Stercorariidae": "waterbird",
+    "Alcidae": "waterbird", "Procellariidae": "waterbird", "Hydrobatidae": "waterbird",
+    "Oceanitidae": "waterbird", "Diomedeidae": "waterbird", "Phaethontidae": "waterbird",
+    "Phoenicopteridae": "waterbird", "Alcedinidae": "waterbird",
+}
+SONGBIRD_ORDER = "Passeriformes"  # every other perching-bird family is a songbird
+
+# Non-passerine families decided to be "other". A family in the data that is
+# in neither list fails the tests, so new families get a deliberate choice.
+OTHER_FAMILIES = frozenset({
+    "Apodidae", "Bucerotidae", "Upupidae", "Caprimulgidae", "Casuariidae", "Columbidae",
+    "Coraciidae", "Cuculidae", "Cracidae", "Numididae", "Odontophoridae", "Phasianidae",
+    "Musophagidae", "Picidae", "Ramphastidae", "Pteroclidae", "Cacatuidae", "Psittacidae",
+    "Psittaculidae", "Rheidae", "Struthionidae", "Tinamidae", "Trogonidae",
+})
+
+# Families whose birds need water nearby (the no-water penalty). Cranes and
+# plovers feed in fields too, so they don't.
+WATER_FAMILIES = (
+    frozenset(f for f, g in FAMILY_GROUPS.items() if g == "waterbird") - {"Gruidae"}
+) | {"Scolopacidae", "Haematopodidae", "Recurvirostridae", "Jacanidae", "Pandionidae"}
+# Birds in those families that live away from water
+DRY_LAND_SPECIES = frozenset({
+    "Scolopax minor",        # American Woodcock
+    "Bartramia longicauda",  # Upland Sandpiper
+    "Dacelo novaeguineae",   # Laughing Kookaburra
+})
 
 
-def get_species_category(common_name: str) -> str:
+@lru_cache(maxsize=1)
+def _us_birds() -> tuple[dict, dict, dict]:
+    """({scientific name: family}, {lowercase common name: family}, {family: order})."""
+    data = json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
+    by_sci, by_common, orders = {}, {}, {}
+    for family, info in data.items():
+        orders[family] = info["order"]
+        for common, sci in info["species"]:
+            by_sci[sci] = family
+            by_common[common.lower()] = family
+    return by_sci, by_common, orders
+
+
+def _family(common_name: str, scientific_name: str = "") -> str | None:
+    by_sci, by_common, _ = _us_birds()
+    return by_sci.get(scientific_name) or by_common.get(common_name.lower())
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(re.findall(r"[a-z']+", text.lower())) + " "
+
+
+def _names_any(common_name: str, keywords) -> bool:
+    """Whole-word keyword match, for birds missing from the US list."""
+    name = _words(common_name)
+    return any(_words(kw) in name for kw in keywords)
+
+
+def is_waterbird(common_name: str, scientific_name: str = "") -> bool:
+    family = _family(common_name, scientific_name)
+    if family is not None:
+        return family in WATER_FAMILIES and scientific_name not in DRY_LAND_SPECIES
+    return _names_any(common_name, WATERBIRD_KEYWORDS)
+
+
+def get_species_category(common_name: str, scientific_name: str = "") -> str:
     """Returns one of: raptor, waterbird, warbler, hummingbird, shorebird, songbird, other."""
-    n = common_name.lower()
-    if any(kw in n for kw in RAPTOR_KEYWORDS):
-        return "raptor"
-    if any(kw in n for kw in HUMMINGBIRD_KEYWORDS):
-        return "hummingbird"
-    if any(kw in n for kw in SHOREBIRD_KEYWORDS):
-        return "shorebird"
-    if any(kw in n for kw in WARBLER_KEYWORDS):
-        return "warbler"
-    if any(kw in n for kw in WATERBIRD_KEYWORDS):
-        return "waterbird"
-    if any(kw in n for kw in SONGBIRD_KEYWORDS):
-        return "songbird"
+    family = _family(common_name, scientific_name)
+    if family is not None:
+        if family in FAMILY_GROUPS:
+            return FAMILY_GROUPS[family]
+        return "songbird" if _us_birds()[2][family] == SONGBIRD_ORDER else "other"
+    for category, keywords in (
+        ("raptor", RAPTOR_KEYWORDS), ("hummingbird", HUMMINGBIRD_KEYWORDS),
+        ("shorebird", SHOREBIRD_KEYWORDS), ("warbler", WARBLER_KEYWORDS),
+        ("waterbird", WATERBIRD_KEYWORDS), ("songbird", SONGBIRD_KEYWORDS),
+    ):
+        if _names_any(common_name, keywords):
+            return category
     return "other"
 
 
@@ -156,7 +246,7 @@ def apply_habitat_filter(species_cards: list[dict], has_water: bool) -> list[dic
     if has_water:
         return species_cards
     for card in species_cards:
-        if is_waterbird(card["common_name"]):
+        if is_waterbird(card["common_name"], card.get("scientific_name", "")):
             card["expected_score"] = round(card["expected_score"] * WATERBIRD_PENALTY, 6)
             card["habitat_filtered"] = True
     return species_cards

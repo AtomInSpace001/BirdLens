@@ -6,7 +6,19 @@ from django.test import SimpleTestCase
 
 from locations.services import habitat
 
-from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_photo_appeal, get_species_category
+import json
+
+from birds.utils import (
+    FAMILY_GROUPS,
+    OTHER_FAMILIES,
+    SONGBIRD_ORDER,
+    US_BIRDS_PATH,
+    WATERBIRD_PENALTY,
+    apply_habitat_filter,
+    get_photo_appeal,
+    get_species_category,
+    is_waterbird,
+)
 
 
 class CategoryTests(SimpleTestCase):
@@ -30,6 +42,58 @@ class CategoryTests(SimpleTestCase):
 
     def test_case_does_not_matter(self):
         self.assertEqual(get_species_category("NORTHERN CARDINAL"), "songbird")
+
+
+class FamilyGroupTests(SimpleTestCase):
+    """Groups come from each bird's family, not from words in its name."""
+
+    def test_names_that_fooled_the_old_keyword_matching(self):
+        cases = {
+            "Greater Yellowlegs": "shorebird",   # "owl"
+            "Eastern Meadowlark": "songbird",    # "owl", "lark"
+            "Common Nighthawk": "other",         # "hawk"
+            "Indian Peafowl": "other",           # "owl"
+            "American Goshawk": "raptor",
+            "Eastern Bluebird": "songbird",      # "tern"
+            "Western Tanager": "songbird",       # "tern"
+            "Eastern Screech-Owl": "raptor",
+            "Ruffed Grouse": "other",            # "ruff"
+            "Chatham Albatross": "waterbird",    # "chat"
+            "American Goldfinch": "songbird",
+            "Brant": "waterbird",
+            "Killdeer": "shorebird",
+            "Bushtit": "songbird",
+        }
+        for name, group in cases.items():
+            self.assertEqual(get_species_category(name), group, name)
+
+    def test_landbirds_named_eastern_or_western_need_no_water(self):
+        for name in ("Eastern Bluebird", "Western Kingbird", "Eastern Phoebe", "Western Screech-Owl"):
+            self.assertFalse(is_waterbird(name), name)
+        for name in ("Greater Yellowlegs", "Brant", "Osprey", "Belted Kingfisher", "American Oystercatcher"):
+            self.assertTrue(is_waterbird(name), name)
+
+    def test_dry_land_shorebirds_need_no_water(self):
+        self.assertFalse(is_waterbird("American Woodcock", "Scolopax minor"))
+        self.assertFalse(is_waterbird("Upland Sandpiper", "Bartramia longicauda"))
+
+    def test_scientific_name_finds_the_family_when_common_names_differ(self):
+        self.assertEqual(get_species_category("A name eBird doesn't use", "Tringa melanoleuca"), "shorebird")
+
+    def test_birds_off_the_us_list_fall_back_to_whole_word_keywords(self):
+        self.assertEqual(get_species_category("Ornate Hawk-Eagle"), "raptor")
+        self.assertEqual(get_species_category("Yellowlegged Imaginary Bird"), "other")
+        self.assertFalse(is_waterbird("Southern Imaginary Bird"))
+
+    def test_every_family_in_the_us_list_has_a_decided_group(self):
+        # Fails after a taxonomy update (manage.py build_us_birds) adds a family:
+        # put it in FAMILY_GROUPS or OTHER_FAMILIES in birds/utils.py.
+        families = json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
+        undecided = [name for name, info in families.items()
+                     if name not in FAMILY_GROUPS and name not in OTHER_FAMILIES
+                     and info["order"] != SONGBIRD_ORDER]
+        self.assertEqual(undecided, [])
+        self.assertGreater(sum(len(f["species"]) for f in families.values()), 1000)
 
 
 class PhotoAppealTests(SimpleTestCase):
