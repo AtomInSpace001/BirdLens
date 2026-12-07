@@ -118,3 +118,63 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
         self.assertNotContains(response, "not seen recently")
         self.assertNotContains(response, "Unusual here.")
         self.assertFalse(response.context["has_recent"])
+
+
+class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
+    """A bird's page must show the same score as its tile in the species list."""
+
+    ebird_records = SpeciesDetailTests.ebird_records
+    inat_all = SpeciesDetailTests.inat_all
+    inat_season = SpeciesDetailTests.inat_season
+    has_water = False  # so the waterbird penalty is part of the comparison
+    local_rates = {
+        "Cooper's Hawk": {"rate": 0.12, "checklists": 340},
+        "Snowy Owl": {"rate": 0.004, "checklists": 340},
+    }
+    taxonomy = {"Cooper's Hawk": HAWK[0], "Snowy Owl": "Bubo scandiacus"}
+
+    def page(self, sci):
+        response = self.client.get(species_url(sci), SEARCH)
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def test_every_species_matches_its_tile(self):
+        cards = self.client.get(reverse("birds:birds_data"), SEARCH).json()["cards"]
+        self.assertEqual(len(cards), 5)
+        for card in cards:
+            context = self.page(card["scientific_name"]).context
+            for key in ("expected_score", "confidence", "common_name", "habitat_filtered",
+                        "has_recent", "has_historical", "rarity_event", "category", "photo_appeal"):
+                self.assertEqual(context[key], card[key], f"{key} differs for {card['scientific_name']}")
+
+    def test_local_checklist_share_is_shown(self):
+        response = self.page(HAWK[0])
+        self.assertContains(response, "<dt>eBird checklists this week</dt><dd>12% of 340 reported it</dd>", html=True)
+
+    def test_tiny_shares_read_as_under_one_percent(self):
+        self.assertContains(self.page("Bubo scandiacus"), "under 1% of 340 reported it")
+
+    def test_bird_known_only_from_local_data_uses_its_common_name(self):
+        context = self.page("Bubo scandiacus").context
+        self.assertEqual(context["common_name"], "Snowy Owl")
+        self.assertTrue(context["has_historical"])
+
+    def test_waterbird_page_explains_the_no_water_penalty(self):
+        response = self.page(SWAN[0])
+        self.assertTrue(response.context["habitat_filtered"])
+        self.assertContains(response, "No water within 10 miles, so this waterbird's score is lowered.")
+        self.assertNotContains(self.page(HAWK[0]), "No water within")
+
+    def test_opening_a_bird_from_the_list_reuses_its_lookups(self):
+        self.client.get(reverse("birds:birds_data"), SEARCH)
+        self.page(HAWK[0])
+        self.page(SWAN[0])
+        for name in ("fetch_recent_sightings", "fetch_species_counts", "check_water_habitat"):
+            self.assertEqual(self.mocks[name].call_count, 1, name)
+
+    def test_a_failed_lookup_is_not_reused(self):
+        self.mocks["fetch_species_counts"].side_effect = OSError("iNaturalist down")
+        self.page(HAWK[0])
+        self.mocks["fetch_species_counts"].side_effect = None
+        self.assertEqual(self.page(HAWK[0]).context["taxon_id"], 5108)
+        self.assertEqual(self.mocks["fetch_species_counts"].call_count, 2)

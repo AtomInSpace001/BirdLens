@@ -1,5 +1,10 @@
 """Ranking helpers: bird categories, photo appeal and the no-water penalty."""
+from unittest import mock
+
+import requests
 from django.test import SimpleTestCase
+
+from locations.services import habitat
 
 from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_photo_appeal, get_species_category
 
@@ -56,3 +61,49 @@ class HabitatFilterTests(SimpleTestCase):
         self.assertTrue(mallard["habitat_filtered"])
         self.assertEqual(robin["expected_score"], 0.6)
         self.assertFalse(robin["habitat_filtered"])
+
+
+class WaterCheckTests(SimpleTestCase):
+    """The OpenStreetMap lookup that decides whether there's water nearby."""
+
+    def setUp(self):
+        for patcher in (mock.patch.object(habitat, "_cache", {}),
+                        mock.patch.object(habitat, "_failed_at", {}),
+                        mock.patch("locations.services.habitat.requests.post")):
+            started = patcher.start()
+            self.addCleanup(patcher.stop)
+        self.post = started
+
+    def respond(self, total):
+        response = mock.Mock()
+        response.json.return_value = {"elements": [{"tags": {"total": str(total)}}]}
+        response.raise_for_status.return_value = None
+        self.post.return_value = response
+
+    def test_reports_whether_water_is_nearby(self):
+        self.respond(3)
+        self.assertTrue(habitat.check_water_habitat(38.93, -74.9, 8))
+        self.respond(0)
+        self.assertFalse(habitat.check_water_habitat(35.0, -110.0, 8))
+
+    def test_answers_are_cached(self):
+        self.respond(0)
+        habitat.check_water_habitat(35.0, -110.0, 8)
+        habitat.check_water_habitat(35.0, -110.0, 8)
+        self.assertEqual(self.post.call_count, 1)
+
+    def test_failures_assume_water_and_back_off(self):
+        self.post.side_effect = requests.ConnectionError("Overpass unreachable")
+        self.assertTrue(habitat.check_water_habitat(35.0, -110.0, 8))
+        self.assertTrue(habitat.check_water_habitat(35.0, -110.0, 8))
+        self.assertEqual(self.post.call_count, 1)  # the second call didn't wait on Overpass again
+
+    def test_failed_lookups_are_retried_after_the_backoff(self):
+        self.post.side_effect = requests.ConnectionError("Overpass unreachable")
+        habitat.check_water_habitat(35.0, -110.0, 8)
+        later = habitat._failed_at[(35.0, -110.0, 8)] + habitat.FAILURE_BACKOFF_SECONDS + 1
+        self.respond(0)
+        self.post.side_effect = None
+        with mock.patch("locations.services.habitat.time.monotonic", return_value=later):
+            self.assertFalse(habitat.check_water_habitat(35.0, -110.0, 8))
+        self.assertEqual(self.post.call_count, 2)

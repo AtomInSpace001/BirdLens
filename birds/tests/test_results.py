@@ -5,6 +5,7 @@ import re
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
@@ -238,6 +239,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
 
     def test_waterbirds_drop_when_no_water_is_nearby(self):
         with_water = self.card(self.get(), MALLARD[0])
+        cache.clear()  # same search again, as if from a fresh visit
         self.mocks["check_water_habitat"].return_value = False
         data = self.get()
         without_water = self.card(data, MALLARD[0])
@@ -256,6 +258,13 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         expected = 0.65 * 0.9 + 0.35 * math.exp(-3 / 14)
         self.assertAlmostEqual(robin["expected_score"], round(expected, 3), places=3)
         self.mocks["get_local_rates"].assert_called_once_with(38.935, -74.906, 8, TODAY)
+
+    def test_bird_known_only_from_local_data_keeps_its_common_name(self):
+        self.mocks["get_local_rates"].return_value = {"Snowy Owl": {"rate": 0.02, "checklists": 300}}
+        self.mocks["get_taxonomy"].return_value = {"Snowy Owl": "Bubo scandiacus"}
+        owl = self.card(self.get(), "Bubo scandiacus")
+        self.assertEqual((owl["common_name"], owl["category"]), ("Snowy Owl", "raptor"))
+        self.assertTrue(owl["has_historical"])
 
     def test_upstream_failures_return_an_empty_list(self):
         self.mocks["fetch_recent_sightings"].side_effect = OSError("eBird down")

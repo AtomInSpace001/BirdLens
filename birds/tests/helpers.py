@@ -7,6 +7,8 @@ from datetime import date, timedelta
 from html.parser import HTMLParser
 from unittest import mock
 
+from django.core.cache import cache
+
 JS_TYPES = {"", "text/javascript", "application/javascript", "module"}
 
 
@@ -100,6 +102,9 @@ class StubbedSourcesMixin:
 
     def setUp(self):
         super().setUp()
+        # Species scores are cached per search; start every test fresh
+        cache.clear()
+        self.addCleanup(cache.clear)
         stubs = {
             "fetch_recent_sightings": {"return_value": list(self.ebird_records)},
             "fetch_species_counts": {"return_value": (list(self.inat_all), list(self.inat_season))},
