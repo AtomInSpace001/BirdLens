@@ -2,6 +2,10 @@ from typing import Any
 
 BASELINE_WEIGHT = 0.75   # past years: local eBird checklists and/or iNaturalist
 RECENT_WEIGHT = 0.25     # sightings in the last two weeks
+# iNaturalist's share of the score where local checklists are used, out of
+# BASELINE_WEIGHT. iNaturalist records lean toward birds people photograph,
+# so this nudges striking birds up a little.
+INAT_MIN_WEIGHT = 0.10
 
 
 def _percentile_ranks(scores: dict[str, float]) -> dict[str, float]:
@@ -34,6 +38,11 @@ def compute_expected_scores(
                           Weight shifts from iNat (at 10 ck) to local (at 50 ck).
       < 10 / no data   → iNat percentile rank only (observer-bias-corrected,
                           same as original behavior).
+
+      iNat keeps at least INAT_MIN_WEIGHT (10 of the 75 points) wherever local
+      data is used, as a small boost for birds people photograph, unless no
+      local checklist reported the bird that week (then it scores 0 for
+      past years, so out-of-season birds don't creep back up).
 
       Where the place has strong local data, birds without it (hybrids,
       birds the dataset can't match or measure) have their iNat rank put on
@@ -109,12 +118,18 @@ def compute_expected_scores(
             data_source = "blended"
         elif local_scale:
             local_part = 0.0
-            inat_signal = local_scale[int(b_rank * (len(local_scale) - 1) + 0.5)]
+            # Score it like a bird with local data at the same rank: the local
+            # rate of the bird ranked there, plus the usual iNat share
+            ranked_rate = local_scale[int(b_rank * (len(local_scale) - 1) + 0.5)]
+            inat_signal = ((BASELINE_WEIGHT - INAT_MIN_WEIGHT) * ranked_rate
+                           + INAT_MIN_WEIGHT * b_rank) / BASELINE_WEIGHT
             on_local_scale = True
             data_source = "inat"
         else:
             local_part = 0.0
             data_source = "inat"
+        if local_rate > 0:
+            local_part = min(local_part, 1 - INAT_MIN_WEIGHT / BASELINE_WEIGHT)
 
         # ── Rarity detection ─────────────────────────────────────────────────
         historically_absent = orig_b == 0.0 and local_rate < 0.02

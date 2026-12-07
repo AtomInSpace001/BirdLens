@@ -29,7 +29,7 @@ from sightings.services.inaturalist import (
     season_for_date,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
-from sightings.services.local_rates import RENAMED, get_local_rates, searched_square_km, week_window
+from sightings.services.local_rates import RENAMED, get_local_rates, searched_cells, week_window
 from sightings.services.taxonomy import get_taxonomy
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
@@ -110,7 +110,8 @@ def _month_day(d: date) -> str:
     return f"{d.strftime('%B')} {d.day}"
 
 
-def _score_parts(scores: dict, card: dict, inat_info: dict, radius_km: int, target_date: date) -> dict:
+def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: float,
+                 radius_km: int, target_date: date) -> dict:
     """How a bird's score adds up, one row per source, for its page.
 
     Each counted row is value × weight; the rows add up to the score before
@@ -145,7 +146,7 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, radius_km: int, targ
             inat_detail += ", so it scores like the bird at that rank in eBird checklists"
         add("iNaturalist records", inat_detail, scores["inat_signal"], weights["inat"])
     else:
-        add("iNaturalist records", f"{inat_detail}. eBird checklists replace these where there are 50 or more")
+        add("iNaturalist records", f"{inat_detail}. Not counted, since no local eBird checklist reported it")
 
     if weights["recent"] > 0:
         if scores["recent"] > 0:
@@ -172,11 +173,12 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, radius_km: int, targ
     local_note = ""
     if local_ck:
         start, end = week_window(target_date)
-        side_miles = round(searched_square_km(radius_km) / KM_PER_MILE)
+        n = len(searched_cells(lat, lon, radius_km))
+        where = ("the 12-mile grid square your search falls in" if n == 1
+                 else f"the {n} grid squares your search touches (each 12 miles across)")
         local_note = (
-            f"eBird checklists come from a {side_miles}-mile square around this place, "
-            f"{_month_day(start)} to {_month_day(end)} in each year from 2013 to 2023. "
-            "The data comes in 12-mile grid squares, so the square can be wider than your search."
+            f"eBird checklists come from {where}, "
+            f"{_month_day(start)} to {_month_day(end)} in each year from 2013 to 2023."
         )
 
     return {
@@ -508,7 +510,7 @@ def species_detail_view(request, scientific_name):
             **card,
             "taxon_id": inat_info.get("taxon_id"),
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
-            "score_parts": _score_parts(scores, card, inat_info, radius_km, target_date) if scores else None,
+            "score_parts": _score_parts(scores, card, inat_info, lat, lon, radius_km, target_date) if scores else None,
             "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
 

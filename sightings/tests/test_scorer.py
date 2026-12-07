@@ -2,6 +2,7 @@
 from django.test import SimpleTestCase
 
 from sightings.services.scorer import BASELINE_WEIGHT as B
+from sightings.services.scorer import INAT_MIN_WEIGHT as I
 from sightings.services.scorer import RECENT_WEIGHT as R
 from sightings.services.scorer import _percentile_ranks, compute_expected_scores
 
@@ -34,7 +35,8 @@ class ExpectedScoreTests(SimpleTestCase):
     def test_strong_local_data_is_used_directly(self):
         s = compute_expected_scores(self.baseline, {}, {"scarce": local(0.4, 50)})["scarce"]
         self.assertEqual(s["data_source"], "local")
-        self.assertAlmostEqual(s["expected"], B * 0.4)
+        # "scarce" ranks last on iNaturalist here, so its 10% adds nothing
+        self.assertAlmostEqual(s["expected"], (B - I) * 0.4)
         self.assertEqual(s["confidence"], "High")
 
     def test_thin_local_data_is_blended_with_inaturalist(self):
@@ -56,7 +58,7 @@ class ExpectedScoreTests(SimpleTestCase):
         )["hybrid"]
         self.assertEqual(s["data_source"], "inat")
         self.assertTrue(s["inat_on_local_scale"])
-        self.assertAlmostEqual(s["expected"], B * 0.3)
+        self.assertAlmostEqual(s["expected"], (B - I) * 0.3 + I * (1 / 3))
 
     def test_local_scale_ignores_birds_inaturalist_does_not_rank(self):
         # Rarities reported only in the wider area mustn't drag the scale down
@@ -66,17 +68,33 @@ class ExpectedScoreTests(SimpleTestCase):
         plain = compute_expected_scores(baseline, {}, rates)["hybrid"]["expected"]
         self.assertEqual(compute_expected_scores(baseline, {}, {**rates, **rarities})["hybrid"]["expected"], plain)
 
-    def test_top_inaturalist_bird_cannot_outrank_the_top_local_rate(self):
+    def test_bird_without_local_data_scores_like_a_local_bird_at_its_rank(self):
+        # The pigeon tops iNaturalist's ranks, so it gets the top local rate and
+        # the full iNat share: what a local bird ranked first would get
         scores = compute_expected_scores(
-            {"pigeon": 50.0, "gull": 1.0}, {}, {"gull": local(0.4, 500), "tern": local(0.2, 500)},
+            {"pigeon": 50.0, "gull": 40.0, "tern": 1.0}, {},
+            {"gull": local(0.4, 500), "tern": local(0.2, 500)},
         )
-        self.assertAlmostEqual(scores["pigeon"]["expected"], scores["gull"]["expected"])
+        self.assertAlmostEqual(scores["pigeon"]["expected"], (B - I) * 0.4 + I * 1.0)
+        self.assertAlmostEqual(scores["gull"]["expected"], (B - I) * 0.4 + I * 0.5)
 
     def test_past_years_weigh_three_quarters_and_recent_sightings_one(self):
-        s = compute_expected_scores({}, {"a": 1.0}, {"a": local(0.4, 100)})["a"]
-        self.assertEqual((B, R), (0.75, 0.25))
-        self.assertEqual(s["weights"], {"local": 0.75, "inat": 0.0, "recent": 0.25})
-        self.assertAlmostEqual(s["expected"], 0.75 * 0.4 + 0.25 * 1.0)
+        s = compute_expected_scores({"a": 2.0, "b": 1.0}, {"a": 1.0}, {"a": local(0.4, 100)})["a"]
+        self.assertEqual((B, I, R), (0.75, 0.10, 0.25))
+        for part, weight in {"local": 0.65, "inat": 0.10, "recent": 0.25}.items():
+            self.assertAlmostEqual(s["weights"][part], weight, msg=part)
+        self.assertAlmostEqual(s["expected"], 0.65 * 0.4 + 0.10 * 1.0 + 0.25 * 1.0)
+
+    def test_inaturalist_gives_well_photographed_birds_a_small_boost(self):
+        rates = {"often-photographed": local(0.3, 200), "rarely-photographed": local(0.3, 200)}
+        scores = compute_expected_scores({"often-photographed": 9.0, "rarely-photographed": 1.0}, {}, rates)
+        boost = scores["often-photographed"]["expected"] - scores["rarely-photographed"]["expected"]
+        self.assertAlmostEqual(boost, I)
+
+    def test_no_boost_for_birds_no_local_checklist_reported(self):
+        s = compute_expected_scores({"out-of-season": 9.0, "b": 1.0}, {}, {"out-of-season": local(0.0, 200)})
+        self.assertEqual(s["out-of-season"]["expected"], 0.0)
+        self.assertEqual(s["out-of-season"]["weights"]["inat"], 0.0)
 
     def test_parts_add_up_to_the_score(self):
         scores = compute_expected_scores(

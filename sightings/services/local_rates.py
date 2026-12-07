@@ -72,20 +72,33 @@ def _denom_file() -> str:
     return str(Path(_rates_file()).with_name("denom20.parquet"))
 
 
-CELL_KM = 20  # grid cells are 20 km squares
+CELL_M = 20_000  # grid cells are 20 km squares
 
 
-def _cell_radius(radius_km: float) -> int:
-    """Cells searched in each direction from the place's own cell.
+def _to_albers(lat: float, lon: float) -> tuple[float, float]:
+    """WGS84 lat/lon to EPSG:5070 Albers Equal Area metres (x, y)."""
+    return _get_transformer().transform(lon, lat)
 
-    At least 1, so a place near a cell edge still gets the cells beside it.
+
+def searched_cells(lat: float, lon: float, radius_km: float) -> list[tuple[int, int]]:
+    """Grid cells the search circle touches, the place's own cell first.
+
+    A cell counts if any part of it lies within radius_km of the place, so
+    a small search near the middle of a cell reads just that cell, and one
+    near an edge or corner adds the cells it reaches into.
     """
-    return max(1, math.ceil(radius_km / 10))
-
-
-def searched_square_km(radius_km: float) -> int:
-    """Side of the square of cells searched around a place for this radius."""
-    return (2 * _cell_radius(radius_km) + 1) * CELL_KM
+    x, y = _to_albers(lat, lon)
+    r = radius_km * 1000
+    own = (math.floor(x / CELL_M), math.floor(y / CELL_M))
+    cells = [own]
+    for cx in range(math.floor((x - r) / CELL_M), math.floor((x + r) / CELL_M) + 1):
+        for cy in range(math.floor((y - r) / CELL_M), math.floor((y + r) / CELL_M) + 1):
+            # Distance from the place to the nearest point of the cell
+            dx = max(cx * CELL_M - x, 0.0, x - (cx + 1) * CELL_M)
+            dy = max(cy * CELL_M - y, 0.0, y - (cy + 1) * CELL_M)
+            if (cx, cy) != own and dx * dx + dy * dy <= r * r:
+                cells.append((cx, cy))
+    return cells
 
 
 def week_window(target_date: date) -> tuple[date, date]:
@@ -112,7 +125,7 @@ def _latlon_to_cell(lat: float, lon: float) -> tuple[int, int]:
     The bitshift is necessary because Albers y goes negative south of origin;
     integer division would misbin those cells (rounds toward zero, not -inf).
     """
-    x, y = _get_transformer().transform(lon, lat)
+    x, y = _to_albers(lat, lon)
     cx = int(math.floor(x / 10000)) >> 1
     cy = int(math.floor(y / 10000)) >> 1
     return cx, cy
@@ -123,23 +136,24 @@ def _local_survey(
 ) -> tuple[int, dict[str, int]] | None:
     """(checklists in the area that week, {common name: checklists reporting it}).
 
-    Searches cells within ceil(radius_km / 10) cells in each direction, which
-    gives a generous buffer at cell boundaries. None on any error (missing
-    files, projection failure, query error); errors aren't cached.
+    Pools the cells the search circle touches (searched_cells). None on any
+    error (missing files, projection failure, query error); errors aren't
+    cached.
     """
     wk = _date_to_week(target_date)
     try:
-        cx, cy = _latlon_to_cell(lat, lon)
+        cells = searched_cells(lat, lon, radius_km)
     except Exception:
         return None
 
-    cell_r = _cell_radius(radius_km)
-    cache_key = (cx, cy, cell_r, wk)
+    cache_key = (tuple(sorted(cells)), wk)
     if cache_key in _cache:
         return _cache[cache_key]
 
-    where = "cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND wk = ?"
-    bounds = [cx - cell_r, cx + cell_r, cy - cell_r, cy + cell_r, wk]
+    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
+    each_cell = " OR ".join(["(cx = ? AND cy = ?)"] * len(cells))
+    where = f"wk = ? AND cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND ({each_cell})"
+    bounds = [wk, min(xs), max(xs), min(ys), max(ys), *(n for cell in cells for n in cell)]
     try:
         con = duckdb.connect()
         try:

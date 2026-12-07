@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 from django.test import TestCase
 from django.urls import reverse
 
-from sightings.services.local_rates import week_window
+from sightings.services.local_rates import searched_cells, week_window
 
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result
 
@@ -127,15 +127,15 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
 class ScoreRoundingTests(StubbedSourcesMixin, TestCase):
     ebird_records = [ebird_record(*SWAN, days_ago=0)]
     inat_all = [inat_result(*SWAN, count=200, taxon_id=6921)]
-    local_rates = {"Mute Swan": {"rate": 0.513160805, "checklists": 4521}}
+    local_rates = {"Mute Swan": {"rate": 0.4383, "checklists": 4521}}
     taxonomy = {"Mute Swan": SWAN[0]}
 
     def test_scores_round_once(self):
-        # 0.75 x 0.51316 + 0.25 x 1.0 = 0.63487. Rounding to 0.635 first showed 0.64.
+        # 0.65 x 0.4383 + 0.10 x 1.0 + 0.25 x 1.0 = 0.634895. Rounding to 0.635 first showed 0.64.
         response = self.client.get(species_url(SWAN[0]), SEARCH)
         self.assertContains(response, "<dt>Score</dt><dd>0.63</dd>", html=True)
         rows = response.context["score_parts"]["rows"]
-        self.assertEqual([r["adds"] for r in rows if r["counted"]], [Decimal("0.38"), Decimal("0.25")])
+        self.assertEqual([r["adds"] for r in rows if r["counted"]], [Decimal("0.28"), Decimal("0.10"), Decimal("0.25")])
         card = self.client.get(reverse("birds:birds_data"), SEARCH).json()["cards"][0]
         self.assertEqual(f"{card['expected_score']:.2f}", "0.63")
 
@@ -178,6 +178,9 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
     def test_no_local_reports_reads_as_none(self):
         response = self.page(CROW)
         self.assertEqual(response.context["expected_score"], 0.0)
+        inat = self.rows(response)["iNaturalist records"]
+        self.assertEqual(inat["weight"], "not counted")
+        self.assertIn("no local eBird checklist reported it", inat["detail"])
         self.assertContains(response, "None of 340 reported it")
 
     def rows(self, response):
@@ -193,12 +196,11 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
                 shown = Decimal(str(card["expected_score"])).quantize(Decimal("0.01"), ROUND_HALF_UP)
                 self.assertEqual(parts["subtotal"], shown, card["scientific_name"])
 
-    def test_local_checklists_replace_inaturalist_where_there_are_enough(self):
+    def test_with_enough_local_checklists_inaturalist_counts_ten_percent(self):
         rows = self.rows(self.page(HAWK[0]))
         checklists = rows["eBird checklists, past years"]
-        self.assertEqual((checklists["value"], checklists["weight"]), ("0.12", "75%"))
-        self.assertEqual(rows["iNaturalist records"]["weight"], "not counted")
-        self.assertIn("eBird checklists replace these where there are 50 or more", rows["iNaturalist records"]["detail"])
+        self.assertEqual((checklists["value"], checklists["weight"]), ("0.12", "65%"))
+        self.assertEqual(rows["iNaturalist records"]["weight"], "10%")
         recent = rows["Recent eBird sightings"]
         self.assertEqual(recent["weight"], "25%")
         self.assertTrue(recent["detail"].startswith("Last seen "))
@@ -206,8 +208,9 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
     def test_breakdown_explains_where_the_checklists_come_from(self):
         start, end = week_window(date.today())
         note = self.page(HAWK[0]).context["score_parts"]["local_note"]
-        # 10 miles searches 5x5 cells of 20 km: a 62-mile square
-        self.assertIn("a 62-mile square around this place", note)
+        cells = searched_cells(38.935, -74.906, 16)  # 10 miles
+        self.assertGreater(len(cells), 1)
+        self.assertIn(f"the {len(cells)} grid squares your search touches", note)
         self.assertIn(f"{start.strftime('%B')} {start.day} to {end.strftime('%B')} {end.day}", note)
         self.assertIn("2013 to 2023", note)
 
