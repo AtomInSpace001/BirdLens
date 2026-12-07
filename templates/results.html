@@ -95,6 +95,17 @@
 </section>
 {% endif %}
 
+{# ── About this place: filled from /results/place/ without holding up the birds ── #}
+<section class="place" id="place-profile" aria-labelledby="place-h" aria-busy="true">
+    <h2 class="heading" id="place-h">About this place</h2>
+    <p class="place-status" id="place-status">Looking up this place…</p>
+    <div class="place-body" id="place-body" hidden>
+        <div class="place-main" id="place-main"></div>
+        <div class="place-lands" id="place-lands" hidden></div>
+    </div>
+    <p class="place-sources" id="place-sources" hidden></p>
+</section>
+
 {# ── Species ──────────────────────────────────────────────────────────────── #}
 <section aria-labelledby="total-count">
     <div class="species-head">
@@ -450,6 +461,93 @@ document.addEventListener("DOMContentLoaded", function() {
             errBox.textContent = "Couldn't load birds for this place. Check your connection, then reload the page.";
             errBox.hidden = false;
         });
+}());
+
+// ── About this place ─────────────────────────────────────────────────────────
+(function() {
+    var section = document.getElementById("place-profile");
+    if (!section) return;
+    var status  = document.getElementById("place-status");
+    var body    = document.getElementById("place-body");
+    var main    = document.getElementById("place-main");
+    var lands   = document.getElementById("place-lands");
+    var sources = document.getElementById("place-sources");
+
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+    function miles(n) { return n + (n === 1 ? " mile" : " miles"); }
+
+    function render(p) {
+        var html = "", credits = [];
+        if (p.overview) {
+            html += '<p class="place-overview">' + esc(p.overview.text) +
+                ' <a href="' + esc(p.overview.url) + '" target="_blank" rel="noopener">Read more on Wikipedia</a></p>';
+            credits.push("Summary: Wikipedia");
+        }
+        var facts = "";
+        if (p.region) {
+            facts += "<dt>Region</dt><dd>" + esc(p.region.text) + "</dd>";
+            credits.push("Ecoregions: US EPA");
+        }
+        if (p.terrain) {
+            facts += "<dt>Terrain</dt><dd>" + esc(p.terrain.text) + "</dd>";
+            credits.push("Elevation: Open-Meteo");
+        }
+        if (facts) html += '<dl class="place-facts">' + facts + "</dl>";
+
+        if (p.land_cover && p.land_cover.parts.length) {
+            html += '<h3 class="subheading place-sub">What covers the land within ' + esc(miles(p.radius_miles)) + "</h3>";
+            html += '<ul class="cover-list">';
+            p.land_cover.parts.forEach(function(part) {
+                html += '<li><span class="cover-name">' + esc(part.label) + "</span>" +
+                    '<span class="cover-track" aria-hidden="true"><span class="cover-fill" style="width:' + Number(part.percent) + '%"></span></span>' +
+                    '<span class="cover-pct num">' + Number(part.percent) + "%</span></li>";
+            });
+            html += "</ul>";
+            credits.push("Land cover: Impact Observatory, Microsoft and Esri, " + esc(p.land_cover.year));
+        }
+        main.innerHTML = html;
+
+        if (p.public_lands) {
+            var list = '<h3 class="subheading place-sub">Parks and refuges nearby</h3>';
+            if (p.public_lands.length) {
+                list += '<ul class="lands">';
+                p.public_lands.forEach(function(land) {
+                    list += '<li><span class="land-name">' + esc(land.name) + "</span>" +
+                        '<span class="land-type">' + esc(land.type) + (land.restricted ? ", restricted access" : "") + "</span></li>";
+                });
+                list += "</ul>";
+            } else {
+                list += '<p class="place-none">No parks or refuges on record within ' + esc(miles(p.radius_miles)) + ".</p>";
+            }
+            lands.innerHTML = list;
+            lands.hidden = false;
+            credits.push("Public lands: USGS PAD-US");
+        }
+
+        if (!html && p.public_lands == null) { section.hidden = true; return; }
+        if (!html) main.hidden = true;
+        body.classList.toggle("no-lands", lands.hidden);
+        sources.textContent = credits.join(". ") + ".";
+        sources.hidden = false;
+        status.hidden = true;
+        body.hidden = false;
+    }
+
+    fetch("{% url 'birds:place_profile' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}")
+        .then(function(r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+        })
+        .then(render)
+        .catch(function(e) {
+            console.error("BirdLens place error:", e);
+            section.hidden = true;
+        })
+        .then(function() { section.removeAttribute("aria-busy"); });
 }());
 </script>
 {% endif %}

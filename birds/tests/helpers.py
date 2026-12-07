@@ -86,6 +86,23 @@ WEATHER = {
 }
 
 
+# What get_place_profile returns for Cape May.
+PLACE_PROFILE = {
+    "land_cover": {"year": 2025, "parts": [
+        {"key": "water", "label": "Open water", "percent": 65},
+        {"key": "built", "label": "Towns and roads", "percent": 27},
+        {"key": "wetland", "label": "Marsh and wetland", "percent": 8},
+    ]},
+    "terrain": {"word": "Flat", "centre_ft": 10, "low_ft": 0, "high_ft": 40,
+                "text": "Flat, near sea level, with ground from 0 to 40 ft across your search area"},
+    "region": {"name": "Atlantic Coastal Pine Barrens", "part_of": "the eastern temperate forests",
+               "text": "Atlantic Coastal Pine Barrens, part of the eastern temperate forests"},
+    "public_lands": [{"name": "Cape May National Wildlife Refuge", "type": "National wildlife refuge", "restricted": True}],
+    "overview": {"title": "Cape May, New Jersey", "text": "Cape May is a seaside resort.",
+                 "url": "https://en.wikipedia.org/wiki/Cape_May,_New_Jersey"},
+}
+
+
 class StubbedSourcesMixin:
     """Replaces every network and data-file call made by the bird views.
 
@@ -115,6 +132,7 @@ class StubbedSourcesMixin:
             "check_water_habitat": {"return_value": self.has_water},
             "get_sun_times": {"return_value": SUN_TIMES},
             "get_weather": {"return_value": WEATHER},
+            "get_place_profile": {"return_value": dict(PLACE_PROFILE)},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

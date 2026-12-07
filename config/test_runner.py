@@ -1,7 +1,7 @@
 """Test runner that keeps the suite off the network.
 
 Every external service BirdLens uses (eBird, iNaturalist, Open-Meteo,
-Nominatim, Overpass) must be mocked in tests. If a test forgets, the request
+Nominatim, Overpass, ArcGIS, Wikipedia) must be mocked in tests. If a test forgets, the request
 is blocked instead of reaching a real server, and the run fails with the URL
 that slipped through. CI therefore never needs API keys and never depends on
 a third party being up.

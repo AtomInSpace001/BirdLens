@@ -20,6 +20,7 @@ from birds.services.weather import (
 )
 from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_species_category, get_photo_appeal
 from locations.services.habitat import check_water_habitat
+from locations.services.place_profile import get_place_profile
 from sightings.services.ebird import fetch_recent_sightings, compute_recent_score, get_ebird_metadata
 from sightings.services.inaturalist import (
     INAT_SPECIES_COUNTS_URL,
@@ -523,6 +524,22 @@ def birds_data_view(request):
         # Warns when the ranking rests on little data, or the place is outside the lower 48
         "data_note": _data_note(lat, lon, data),
     })
+
+
+def place_profile_view(request):
+    """JSON endpoint for the results page's "About this place" section:
+    land cover, terrain, region, parks and a short overview. Loaded on its
+    own so the bird list never waits for it."""
+    try:
+        lat = float(request.GET.get("lat", ""))
+        lon = float(request.GET.get("lon", ""))
+    except ValueError:
+        return JsonResponse({"error": "Missing or invalid lat/lon"}, status=400)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return JsonResponse({"error": "Invalid lat/lon"}, status=400)
+    radius = _parse_radius(request.GET.get("radius", ""))
+    profile = get_place_profile(lat, lon, round(radius * KM_PER_MILE))
+    return JsonResponse({"radius_miles": radius, **profile})
 
 
 def species_detail_view(request, scientific_name):

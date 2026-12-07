@@ -365,6 +365,37 @@ button, input, select { font: inherit; color: inherit; }
 .tips li { padding-left: 14px; position: relative; }
 .tips li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 2px; background: var(--golden); }
 
+/* About this place: overview, region and terrain, land cover, parks */
+.place { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--hairline); }
+.place-status { margin-top: 8px; color: var(--slate); }
+.place-body {
+    margin-top: 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 48px;
+}
+.place-body.no-lands { grid-template-columns: minmax(0, 1fr); }
+.place-overview { font-family: var(--serif); font-size: 17px; line-height: 1.7; max-width: 65ch; }
+.place-facts {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 20px;
+    margin-top: 20px; font-size: 15px; max-width: 720px;
+}
+.place-facts dt { color: var(--slate); }
+.place-sub { font-size: 18px; margin: 28px 0 12px; }
+.place-lands .place-sub { margin-top: 0; }
+/* Land cover: one bar per kind of ground, a single hue, largest first */
+.cover-list { list-style: none; display: grid; gap: 8px; max-width: 560px; }
+.cover-list li {
+    display: grid; grid-template-columns: 170px minmax(0, 1fr) 44px;
+    align-items: center; gap: 12px; font-size: 15px;
+}
+.cover-track { height: 8px; border-radius: var(--r-pill); background: var(--marsh-tint); overflow: hidden; }
+.cover-fill { display: block; height: 100%; min-width: 2px; border-radius: var(--r-pill); background: var(--marsh); }
+.cover-pct { text-align: right; font-weight: 600; }
+.lands { list-style: none; display: grid; gap: 12px; }
+.lands li { display: grid; gap: 2px; }
+.land-name { font-weight: 600; line-height: 1.35; }
+.land-type, .place-none { font-size: 14px; color: var(--slate); }
+.place-sources { margin-top: 24px; font-size: 13px; color: var(--slate); }
+
 /* Species section */
 .species-head {
     margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--hairline);
@@ -496,6 +527,7 @@ button, input, select { font: inherit; color: inherit; }
    -------------------------------------------------------------------------- */
 @media (max-width: 900px) {
     .conditions { grid-template-columns: 1fr; gap: 32px; }
+    .place-body { grid-template-columns: 1fr; gap: 32px; }
     .species-hero { grid-template-columns: 1fr; gap: 28px; }
 }
 @media (max-width: 640px) {
@@ -512,6 +544,9 @@ button, input, select { font: inherit; color: inherit; }
     .species-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .tile-body { padding: 10px 12px 12px; }
     .tile-name { font-size: 17px; }
+    .place-facts { grid-template-columns: 1fr; gap: 2px; }
+    .place-facts dd { margin-bottom: 10px; }
+    .cover-list li { grid-template-columns: 128px minmax(0, 1fr) 40px; gap: 10px; font-size: 14px; }
     .ribbon-label { font-size: 11px; }
     .ribbon-label strong { font-size: 12px; }
     /* Unusual visitors scroll sideways instead of stacking */

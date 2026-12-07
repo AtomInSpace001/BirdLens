@@ -12,6 +12,7 @@ from django.urls import reverse
 from birds.views import RADIUS_OPTIONS, _recency_weight
 
 from .helpers import (
+    PLACE_PROFILE,
     SUN_TIMES,
     WEATHER,
     StubbedSourcesMixin,
@@ -152,6 +153,38 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
 
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.get().content.decode())
+
+    def test_about_this_place_loads_on_its_own(self):
+        response = self.get(radius="10")
+        self.assertContains(response, 'id="place-profile"')
+        self.assertContains(response, "Looking up this place")
+        self.assertContains(response, reverse("birds:place_profile") + "?lat=38.935&lon=-74.906&radius=10")
+        # Looked up by its own request, never while the page renders
+        self.mocks["get_place_profile"].assert_not_called()
+
+
+class PlaceProfileApiTests(StubbedSourcesMixin, TestCase):
+    url = reverse("birds:place_profile")
+
+    def test_returns_the_profile_and_the_radius(self):
+        response = self.client.get(self.url, {"lat": "38.935", "lon": "-74.906", "radius": "5"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"radius_miles": 5, **PLACE_PROFILE})
+
+    def test_radius_is_converted_to_kilometres(self):
+        self.client.get(self.url, {"lat": "38.935", "lon": "-74.906", "radius": "20"})
+        self.mocks["get_place_profile"].assert_called_once_with(38.935, -74.906, 32)
+
+    def test_unknown_radius_uses_the_default(self):
+        data = self.client.get(self.url, {"lat": "38.935", "lon": "-74.906", "radius": "7"}).json()
+        self.assertEqual(data["radius_miles"], 5)
+
+    def test_rejects_missing_or_invalid_coordinates(self):
+        for params in ({}, {"lat": "38.9"}, {"lat": "x", "lon": "y"}, {"lat": "95", "lon": "-74.9"},
+                       {"lat": "38.9", "lon": "-200"}):
+            with self.subTest(params=params):
+                self.assertEqual(self.client.get(self.url, params).status_code, 400)
+        self.mocks["get_place_profile"].assert_not_called()
 
 
 class SpeciesApiTests(StubbedSourcesMixin, TestCase):

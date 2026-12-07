@@ -450,6 +450,54 @@ def browser_flows():
 
         flow("[B8] bad input", b8)
 
+        # B9: About this place
+        def b9():
+            for place, expect_region in (("Cape May", True), ("Anchorage", False)):
+                for width in (1400, 390):
+                    page = new_page(width=width)
+                    page.goto(f"{BASE}/results/?{urlencode(params(place, 5, TODAY))}")
+                    page.wait_for_selector("#place-body:not([hidden])", timeout=60000)
+                    tag = f"[B9] {place} at {width}px"
+                    check(f"{tag}: overview from Wikipedia",
+                          page.locator(".place-overview a[href*='wikipedia.org']").count() == 1)
+                    has_region = page.locator(".place-facts dt", has_text="Region").count() == 1
+                    check(f"{tag}: region {'shown' if expect_region else 'left out outside the lower 48'}",
+                          has_region == expect_region)
+                    check(f"{tag}: terrain shown", page.locator(".place-facts dt", has_text="Terrain").count() == 1)
+                    shares = [int(t.rstrip("%")) for t in page.locator(".cover-pct").all_inner_texts()]
+                    check(f"{tag}: land cover adds up to 100%", sum(shares) == 100, str(shares))
+                    lands = page.locator(".lands li").count()
+                    check(f"{tag}: parks and refuges listed", 1 <= lands <= 6, f"{lands} places")
+                    check(f"{tag}: sources credited", "PAD-US" in page.locator("#place-sources").inner_text())
+                    over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                    check(f"{tag}: fits the screen", over <= 1, f"{over}px too wide")
+                    page.locator("#place-profile").screenshot(path=f"{OUT}/uf_place_{place.split()[0].lower()}_{width}.png")
+
+            # The birds never wait for the place lookup, and a failed lookup just hides the section
+            page = new_page()
+            held = []
+            page.route("**/results/place/**", lambda route: held.append(route))  # never answered while we look
+            page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            check("[B9] birds load while the place is still being looked up",
+                  len(held) == 1 and page.locator("#place-status").is_visible())
+            page.close()
+            page = new_page()
+            page.route("**/results/place/**", lambda route: route.abort())
+            page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.wait_for_timeout(500)
+            check("[B9] a failed place lookup hides the section", page.locator("#place-profile").is_hidden())
+            # The page logs the failure it was made to have; that's not a script error
+            errors[:] = [e for e in errors if "BirdLens place error" not in e]
+
+            r = requests.get(f"{BASE}/results/place/", params={"lat": "north", "lon": "-74"}, timeout=30)
+            check("[B9] place API rejects bad coordinates", r.status_code == 400)
+            r = requests.get(f"{BASE}/results/place/", params={"lat": "95", "lon": "-74"}, timeout=30)
+            check("[B9] place API rejects a latitude off the globe", r.status_code == 400)
+
+        flow("[B9] about this place", b9)
+
         b.close()
         for miss in sorted(outside_misses):
             log("INFO", "[browser] another site didn't serve a file (photos, map tiles)", miss[:200])
