@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+
+{% block title %}Learn the sounds{% if search %} of {{ search.display_name }}{% endif %} — BirdLens{% endblock %}
+
+{% block content %}
+{% if search %}
+<a class="back-link" href="{{ results_url }}">Back to birds near {{ search.display_name }}</a>
+{% else %}
+<a class="back-link" href="{% url 'birds:learn' %}">All Learn guides</a>
+{% endif %}
+
+<header class="learn-hero">
+    <p class="kicker">Ear training</p>
+    <h1 class="title">Learn the sounds{% if search %} of {{ search.display_name }}{% endif %}</h1>
+    {% if search %}
+    <p class="lede">Hear a recording of one of the birds most likely there on {{ target_date_display }}, and pick which bird it is. Most birds are heard before they're seen, so this is the fastest way to find more of them.</p>
+    {% else %}
+    <p class="lede">Ear training uses the birds most likely at a place you're planning to visit. Search for a place, then choose <strong>Learn their sounds</strong> on its results page.</p>
+    <p><a class="btn btn-primary" href="{% url 'birds:home' %}">Pick a place</a></p>
+    {% endif %}
+</header>
+
+{% if search %}
+<section class="quiz" id="quiz" aria-labelledby="quiz-h">
+    <h2 class="sr-only" id="quiz-h">Quiz</h2>
+    <p class="guide-status" id="quiz-status" role="status">Finding the likely birds and their recordings. The first time for a place can take 10 to 20 seconds.</p>
+
+    {# Start: a button press, so the browser lets the first recording play #}
+    <div class="quiz-card" id="quiz-start" hidden>
+        <p class="subheading" id="quiz-intro"></p>
+        <p class="muted">Press play, listen as many times as you like, then choose. Headphones help.</p>
+        <button type="button" class="btn btn-primary" id="quiz-begin">Start</button>
+    </div>
+
+    <div class="quiz-card" id="quiz-question" hidden>
+        <div class="quiz-progress">
+            <span id="quiz-count" class="num"></span>
+            <span id="quiz-score" class="muted num"></span>
+        </div>
+        <p class="quiz-prompt">Which bird is this?</p>
+        <audio id="quiz-audio" controls preload="auto"></audio>
+        <p class="sound-credit" id="quiz-credit"></p>
+        <div class="quiz-choices" id="quiz-choices" role="group" aria-label="Answers"></div>
+        <div class="quiz-answer" id="quiz-answer" role="status" aria-live="polite" hidden></div>
+        <button type="button" class="btn btn-primary" id="quiz-next" hidden>Next</button>
+    </div>
+
+    <div class="quiz-card" id="quiz-done" hidden>
+        <p class="subheading" id="quiz-result"></p>
+        <p class="muted" id="quiz-result-note"></p>
+        <div class="quiz-actions">
+            <button type="button" class="btn btn-primary" id="quiz-again">Go again</button>
+            <a class="btn btn-quiet" href="{{ results_url }}">Back to the birds</a>
+        </div>
+    </div>
+</section>
+
+<section class="data-section" id="study" aria-labelledby="study-h" hidden>
+    <h2 class="heading" id="study-h">Study the sounds</h2>
+    <p class="muted">The birds in this quiz, likeliest first. <span id="study-missed-note" hidden>The ones you missed are marked.</span></p>
+    <ul class="study-list" id="study-list"></ul>
+    <p class="playback-note">These recordings are for learning at home. Don't play them to call birds in, especially in spring and summer when they're nesting. <a href="{% url 'birds:learn_article' 'ethics' %}">Why</a>.</p>
+</section>
+{% endif %}
+
+{% if search %}
+<script>
+(function() {
+    var CHOICES = 4, QUESTIONS = 10;
+    var status = document.getElementById("quiz-status");
+    var start = document.getElementById("quiz-start");
+    var question = document.getElementById("quiz-question");
+    var done = document.getElementById("quiz-done");
+    var audio = document.getElementById("quiz-audio");
+    var choicesBox = document.getElementById("quiz-choices");
+    var answerBox = document.getElementById("quiz-answer");
+    var nextBtn = document.getElementById("quiz-next");
+    var birds = [], round = [], at = 0, right = 0, missed = {};
+
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+            return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+        });
+    }
+    function shuffle(list) {
+        var a = list.slice();
+        for (var i = a.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1)), t = a[i];
+            a[i] = a[j]; a[j] = t;
+        }
+        return a;
+    }
+    function credit(s, withLink) {
+        var licence = s.licence_url
+            ? '<a href="' + esc(s.licence_url) + '" target="_blank" rel="noopener">' + esc(s.licence) + "</a>"
+            : esc(s.licence);
+        var text = "Recorded by " + esc(s.recordist) + (s.place ? " in " + esc(s.place) : "") + ". ";
+        if (withLink) text += '<a href="' + esc(s.page) + '" target="_blank" rel="noopener">' + esc(s.catalogue) + "</a>, ";
+        return text + licence + ".";
+    }
+
+    // Wrong answers: birds of the same kind first (harder, and more useful
+    // to learn apart), then any others
+    function choicesFor(bird) {
+        var others = shuffle(birds.filter(function(b) { return b !== bird; }));
+        var alike = others.filter(function(b) { return b.category === bird.category; });
+        var rest = others.filter(function(b) { return b.category !== bird.category; });
+        return shuffle([bird].concat(alike.concat(rest).slice(0, CHOICES - 1)));
+    }
+
+    // Each question: one bird and one of its recordings, so a second round
+    // can play a different sound for the same bird
+    function newRound() {
+        var picks = shuffle(birds).slice(0, Math.min(QUESTIONS, birds.length));
+        return picks.map(function(bird) {
+            var sound = bird.sounds[Math.floor(Math.random() * bird.sounds.length)];
+            return {bird: bird, sound: sound, choices: choicesFor(bird)};
+        });
+    }
+
+    function show(q) {
+        document.getElementById("quiz-count").textContent = "Question " + (at + 1) + " of " + round.length;
+        document.getElementById("quiz-score").textContent = at ? right + " right so far" : "";
+        audio.src = q.sound.file;
+        document.getElementById("quiz-credit").innerHTML = credit(q.sound, false);
+        choicesBox.innerHTML = q.choices.map(function(b, i) {
+            return '<button type="button" class="quiz-choice" data-i="' + i + '">' + esc(b.common_name) + "</button>";
+        }).join("");
+        answerBox.hidden = true;
+        nextBtn.hidden = true;
+        var played = audio.play();
+        if (played && played.catch) played.catch(function() {});  // the player is there if autoplay is refused
+    }
+
+    function answer(i) {
+        var q = round[at], picked = q.choices[i], ok = picked === q.bird;
+        if (ok) right++;
+        else missed[q.bird.scientific_name] = true;
+        Array.prototype.forEach.call(choicesBox.children, function(btn, j) {
+            btn.disabled = true;
+            if (q.choices[j] === q.bird) btn.classList.add("is-right");
+            else if (j === i) btn.classList.add("is-wrong");
+        });
+        var b = q.bird;
+        answerBox.innerHTML =
+            (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="96" height="96">' : "") +
+            '<div><p class="quiz-verdict">' + (ok ? "Right: " : "Not quite. It was ") + esc(b.common_name) + "</p>" +
+            '<p class="small muted">' + (kind(q.sound) ? esc(kind(q.sound)) + ". " : "") + credit(q.sound, true) + "</p>" +
+            '<p class="small"><a href="' + esc(b.detail_url) + '">When and where to find it</a></p></div>';
+        answerBox.hidden = false;
+        nextBtn.textContent = at + 1 < round.length ? "Next" : "See how you did";
+        nextBtn.hidden = false;
+        nextBtn.focus();
+    }
+
+    function finish() {
+        audio.pause();
+        question.hidden = true;
+        document.getElementById("quiz-result").textContent = "You knew " + right + " of " + round.length + ".";
+        var nMissed = Object.keys(missed).length;
+        document.getElementById("quiz-result-note").textContent = nMissed
+            ? "Listen to the ones you missed below, then go again: each round mixes the birds and recordings."
+            : "Every one. Go again for different recordings, or study the calls below.";
+        done.hidden = false;
+        renderStudy();
+        document.getElementById("quiz-again").focus();
+    }
+
+    // xeno-canto says song or call; iNaturalist only "Recording", not worth repeating
+    function kind(s) {
+        return s.label && s.label !== "Recording" ? s.label : "";
+    }
+    function studySound(s) {
+        return '<div class="study-sound">' + (kind(s) ? '<span class="small">' + esc(kind(s)) + "</span>" : "") +
+            '<audio controls preload="none" src="' + esc(s.file) + '"></audio>' +
+            '<p class="sound-credit">' + credit(s, true) + "</p></div>";
+    }
+
+    function renderStudy() {
+        var anyMissed = false;
+        document.getElementById("study-list").innerHTML = birds.map(function(b) {
+            var wasMissed = !!missed[b.scientific_name];
+            anyMissed = anyMissed || wasMissed;
+            return '<li class="study-bird' + (wasMissed ? " is-missed" : "") + '">' +
+                (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="72" height="72" loading="lazy">' : '<span class="study-nophoto"></span>') +
+                '<div class="study-body"><p class="study-name"><a href="' + esc(b.detail_url) + '">' + esc(b.common_name) + "</a>" +
+                (wasMissed ? ' <span class="tag tag-missed">Missed</span>' : "") + "</p>" +
+                studySound(b.sounds[0]) +
+                (b.sounds.length > 1
+                    ? '<details class="study-more"><summary class="small">' + (b.sounds.length - 1) + " more recording" +
+                      (b.sounds.length > 2 ? "s" : "") + "</summary>" + b.sounds.slice(1).map(studySound).join("") + "</details>"
+                    : "") +
+                "</div></li>";
+        }).join("");
+        document.getElementById("study-missed-note").hidden = !anyMissed;
+        document.getElementById("study").hidden = false;
+    }
+
+    function begin() {
+        round = newRound(); at = 0; right = 0; missed = {};
+        start.hidden = true; done.hidden = true;
+        question.hidden = false;
+        show(round[0]);
+    }
+
+    choicesBox.addEventListener("click", function(e) {
+        var btn = e.target.closest(".quiz-choice");
+        if (btn && !btn.disabled) answer(Number(btn.getAttribute("data-i")));
+    });
+    nextBtn.addEventListener("click", function() {
+        at++;
+        if (at < round.length) show(round[at]);
+        else finish();
+    });
+    document.getElementById("quiz-begin").addEventListener("click", begin);
+    document.getElementById("quiz-again").addEventListener("click", begin);
+
+    fetch("{% url 'birds:ear_training_data' %}?{{ query|escapejs }}")
+        .then(function(r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+        })
+        .then(function(data) {
+            birds = data.birds || [];
+            CHOICES = data.choices || CHOICES;
+            if (!data.enough) {
+                status.textContent = birds.length
+                    ? "Only " + birds.length + " of the likely birds here have recordings, too few for a quiz. Study them below."
+                    : "Couldn't find recordings for the birds likely here. Try a wider search radius.";
+                if (birds.length) renderStudy();
+                return;
+            }
+            status.hidden = true;
+            document.getElementById("quiz-intro").textContent =
+                Math.min(QUESTIONS, birds.length) + " questions, from the " + birds.length + " likeliest birds with recordings.";
+            start.hidden = false;
+        })
+        .catch(function(e) {
+            console.error("BirdLens ear training error:", e);
+            status.textContent = "Couldn't load the birds. Reload the page to try again.";
+        });
+}());
+</script>
+{% endif %}
+{% endblock %}

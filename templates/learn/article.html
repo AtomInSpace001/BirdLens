@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{# Layout shared by every Learn article; each article fills the "article" block. #}
+
+{% block title %}{{ article.title }} — BirdLens{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{% url 'birds:learn' %}">All Learn guides</a>
+
+<article class="article" aria-labelledby="article-h">
+    <header class="article-head">
+        <p class="kicker">Learn</p>
+        <h1 class="title" id="article-h">{{ article.title }}</h1>
+        <p class="lede">{{ article.summary }}</p>
+        <p class="muted small">{{ article.minutes }} minute read</p>
+    </header>
+    <div class="article-body">
+        {% block article %}{% endblock %}
+    </div>
+</article>
+
+<nav class="article-pager" aria-label="More guides">
+    {% if previous %}
+    <a class="article-pager-link" href="{% url 'birds:learn_article' previous.slug %}">
+        <span class="muted small">Previous</span>
+        <span class="article-pager-title">{{ previous.title }}</span>
+    </a>
+    {% else %}<span></span>{% endif %}
+    {% if next %}
+    <a class="article-pager-link is-next" href="{% url 'birds:learn_article' next.slug %}">
+        <span class="muted small">Next</span>
+        <span class="article-pager-title">{{ next.title }}</span>
+    </a>
+    {% endif %}
+</nav>
+{% endblock %}

@@ -26,6 +26,11 @@
             </span>
             <span>miles.</span>
         </div>
+        <p class="results-prep">
+            <a href="{{ ear_training_url }}">Learn their sounds</a> before you go
+            <span aria-hidden="true">·</span>
+            New to bird photography? <a href="{% url 'birds:learn' %}">Start here</a>
+        </p>
     </div>
     <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
 </header>
@@ -480,6 +485,14 @@ document.addEventListener("DOMContentLoaded", function() {
     }
     function miles(n) { return n + (n === 1 ? " mile" : " miles"); }
 
+    // A park's birds: a new search at its centre, within 2 miles, on this trip's date
+    var tripDate = JSON.parse(document.getElementById("gh-data").textContent).targetDate;
+    function landUrl(land) {
+        return "{% url 'birds:results' %}?" + new URLSearchParams({
+            lat: land.lat, lon: land.lon, display_name: land.name, radius: 2, target_date: tripDate
+        }).toString();
+    }
+
     function render(p) {
         var html = "", credits = [];
         if (p.overview) {
@@ -516,7 +529,10 @@ document.addEventListener("DOMContentLoaded", function() {
             if (p.public_lands.length) {
                 list += '<ul class="lands">';
                 p.public_lands.forEach(function(land) {
-                    list += '<li><span class="land-name">' + esc(land.name) + "</span>" +
+                    var name = land.lat != null && land.lon != null
+                        ? '<a class="land-name" href="' + esc(landUrl(land)) + '">' + esc(land.name) + "</a>"
+                        : '<span class="land-name">' + esc(land.name) + "</span>";
+                    list += "<li>" + name +
                         '<span class="land-type">' + esc(land.type) + (land.restricted ? ", restricted access" : "") + "</span></li>";
                 });
                 list += "</ul>";

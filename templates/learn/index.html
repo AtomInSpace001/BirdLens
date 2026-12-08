@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Learn — BirdLens{% endblock %}
+
+{% block content %}
+<header class="learn-hero">
+    <h1 class="display">Learn</h1>
+    <p class="lede">Short, practical guides to finding birds, photographing them well, and doing it without costing the birds anything.</p>
+</header>
+
+<section class="learn-feature" aria-labelledby="ear-h">
+    <h2 class="subheading" id="ear-h">Learn the sounds before you go</h2>
+    <p>Most birds are heard long before they're seen. Search for a place, and BirdLens quizzes you on the songs and calls of the birds most likely there on your date.</p>
+    <p class="learn-feature-how muted small">On a search's results page, choose <strong>Learn their sounds</strong>.</p>
+    <a class="btn btn-primary" href="{% url 'birds:home' %}">Pick a place</a>
+</section>
+
+<section class="data-section" aria-labelledby="guides-h">
+    <h2 class="heading" id="guides-h">Guides</h2>
+    <ol class="guide-list">
+        {% for article in articles %}
+        <li>
+            <a class="guide-item" href="{% url 'birds:learn_article' article.slug %}">
+                <span class="guide-number num" aria-hidden="true">{{ forloop.counter }}</span>
+                <span class="guide-text">
+                    <span class="guide-title">{{ article.title }}</span>
+                    <span class="guide-summary">{{ article.summary }}</span>
+                </span>
+                <span class="guide-time muted small">{{ article.minutes }} min</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ol>
+</section>
+{% endblock %}

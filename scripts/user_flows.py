@@ -166,7 +166,7 @@ def run_search(place, radius, day, label):
         if not check(f"{name} loads", sp.status_code == 200, f"status {sp.status_code}"):
             continue
         h = sp.text
-        score = re.search(r"<dt>Score</dt><dd>([\d.]+)</dd>", h)
+        score = re.search(r"<dt>Score</dt>\s*<dd>\s*([\d.]+)", h)
         check(f"{name} score matches tile", score and Decimal(score.group(1)) == shown2(c["expected_score"]),
               f"page {score and score.group(1)} vs tile {c['expected_score']:.4f}")
         table = re.search(r'<table class="data-table score-parts">(.*?)</table>', h, re.S)
@@ -301,7 +301,7 @@ def browser_flows():
             tile_score = tile.locator(".score b").inner_text()
             tile.click()
             page.wait_for_selector("h1.display", timeout=60000)
-            page_score = page.locator(".species-facts dd").first.inner_text()
+            page_score = page.locator(".species-facts dd").first.inner_text().split()[0]
             check("[B3] clicked tile's score matches its page", tile_score == page_score, f"{tile_score} vs {page_score}")
             page.wait_for_timeout(2500)
             bio = page.locator("#wiki-bio").inner_text()
@@ -557,6 +557,160 @@ def browser_flows():
             check("[B10] guide ignores a bad place", r.status_code == 200 and r.json()["season"] is None)
 
         flow("[B10] species field guide", b10)
+
+        # B11: Learn: read the guides in order, then the ear-training quiz from a search
+        def b11():
+            for width in (1400, 390):
+                tag = f"[B11] {width}px"
+                page = new_page(width)
+                page.goto(BASE + "/")
+                page.click("text=Learn")
+                check(f"{tag}: Learn is in the main menu", page.url.endswith("/learn/"), page.url)
+                titles = [t.strip() for t in page.locator(".guide-title").all_inner_texts()]
+                check(f"{tag}: Learn lists seven guides", len(titles) == 7, str(titles))
+                page.locator(".guide-item").first.click()
+                read = []
+                while True:
+                    read.append(page.locator("h1").inner_text().strip())
+                    over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                    check(f"{tag}: '{read[-1]}' fits the screen", over <= 1, f"{over}px too wide")
+                    following = page.locator(".article-pager-link.is-next")
+                    if not following.count():
+                        break
+                    following.click()
+                check(f"{tag}: Next walks through every guide in order", read == titles, f"{read} vs {titles}")
+
+                # From a search's results page to the quiz, and through one round
+                page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
+                page.click("text=Learn their sounds")
+                page.wait_for_selector("#quiz-begin", state="visible", timeout=90000)
+                check(f"{tag}: quiz opens for the search", "Cape May" in page.locator("h1").inner_text())
+                log("INFO", f"{tag}: quiz", page.locator("#quiz-intro").inner_text())
+                page.click("#quiz-begin")
+                asked = 0
+                while True:
+                    page.wait_for_selector(".quiz-choice", timeout=10000)
+                    names = page.locator(".quiz-choice").all_inner_texts()
+                    if asked == 0:
+                        check(f"{tag}: four different answers", len(set(names)) == 4, str(names))
+                        check(f"{tag}: a recording to play", bool(page.locator("#quiz-audio").get_attribute("src")))
+                    page.locator(".quiz-choice").nth(asked % 4).click()
+                    verdict = page.locator(".quiz-verdict").inner_text()
+                    right = page.locator(".quiz-choice.is-right").inner_text().rstrip(" ✓")
+                    if asked == 0:
+                        check(f"{tag}: answer names the bird", right in verdict, f"{right!r} vs {verdict!r}")
+                    asked += 1
+                    label = page.locator("#quiz-next").inner_text()
+                    page.click("#quiz-next")
+                    if label != "Next":
+                        break
+                result = page.locator("#quiz-result").inner_text()
+                check(f"{tag}: round ends with a score", re.fullmatch(rf"You knew \d+ of {asked}\.", result) is not None, result)
+                check(f"{tag}: study list shows the quiz's birds", page.locator(".study-bird").count() >= asked)
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"{tag}: quiz fits the screen", over <= 1, f"{over}px too wide")
+                page.screenshot(path=f"{OUT}/uf_quiz_{width}.png", full_page=True)
+                page.close()
+
+        flow("[B11] learn", b11)
+
+        # B12: links out of the map and the parks list, and the score's parts
+        def b12():
+            def query(url):
+                return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+            page = new_page()
+            page.goto(BASE + "/map/", wait_until="networkidle")
+            page.fill("#map-address", "Cape May, NJ")
+            with page.expect_response(lambda r: "/map/hotspots/" in r.url, timeout=60000):
+                page.click("#search-btn")
+            page.wait_for_function("document.querySelectorAll('#panel-body .cat-birds a').length > 0", timeout=60000)
+
+            # "and N more" shows the whole group
+            more = page.locator("#panel-body button.more").first
+            if more.count():
+                index = more.evaluate("b => [...document.querySelectorAll('#panel-body li.cat-row')].indexOf(b.closest('li'))")
+                row = page.locator("#panel-body li.cat-row").nth(index)
+                hidden = int(re.search(r"\d+", more.inner_text()).group())
+                before = row.locator("a").count()
+                more.click()
+                check("[B12] 'and N more' shows the rest of the group",
+                      row.locator("a").count() == before + hidden and row.locator("button.more").count() == 0)
+
+            # A bird in the panel opens its general page
+            bird = page.locator("#panel-body .cat-birds a").first
+            name = bird.inner_text()
+            bird.click()
+            page.wait_for_load_state()
+            check("[B12] a map bird opens its own page", "/species/" in page.url and "lat=" not in page.url, page.url)
+            check("[B12] the bird's page names it", page.locator("h1").inner_text().strip() == name,
+                  f"{page.locator('h1').inner_text()!r} vs {name!r}")
+            check("[B12] the bird's page has no score without a place", page.locator(".species-facts").count() == 0)
+            check("[B12] the bird's page has a photo", page.locator(".species-photo img").count() == 1)
+            page.wait_for_function("document.querySelector('#listen-status').textContent.indexOf('Finding') < 0",
+                                   timeout=60000)
+            check("[B12] the bird's page plays its sounds", page.locator("#sounds audio").count() >= 1)
+            check("[B12] the bird's page offers to plan a trip", page.locator(".plan-prompt .btn").is_visible())
+            page.screenshot(path=f"{OUT}/uf_bird_general.png", full_page=True)
+            page.locator("#back-link").click()
+            page.wait_for_url("**/map/**", timeout=10000)
+            check("[B12] Back returns to the map", "/map/" in page.url, page.url)
+
+            # A hotspot popup's name plans a 2-mile shoot there today
+            page.goto(BASE + "/map/", wait_until="networkidle")
+            page.fill("#map-address", "Cape May, NJ")
+            with page.expect_response(lambda r: "/map/hotspots/" in r.url, timeout=60000):
+                page.click("#search-btn")
+            page.wait_for_timeout(3000)
+            for _ in range(2):
+                page.locator(".leaflet-control-zoom-in").click()
+                page.wait_for_timeout(900)
+            if page.locator(".leaflet-popup-close-button").count():
+                page.locator(".leaflet-popup-close-button").first.click()
+            on_top = page.evaluate("""() => [...document.querySelectorAll('.hs-icon > .hs-badge')]
+                .map((el, i) => {
+                    const r = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    return hit && (hit === el || el.contains(hit)) ? i : -1;
+                }).filter(i => i >= 0)""")
+            if check("[B12] a hotspot to open", bool(on_top)):
+                page.locator(".hs-icon > .hs-badge").nth(on_top[0]).click()
+                link = page.locator(".hs-popup a.hs-pop-name")
+                link.wait_for(timeout=5000)
+                spot = link.inner_text().strip()
+                link.click()
+                page.wait_for_load_state()
+                q = query(page.url)
+                check("[B12] hotspot name opens a search there", "/results/" in page.url and q.get("display_name") == spot, page.url)
+                check("[B12] ... within 2 miles, today", q.get("radius") == "2" and q.get("target_date") == TODAY.isoformat(), str(q))
+                check("[B12] ... and the results page names the hotspot", spot in page.locator("h1").inner_text())
+
+            # A park in "About this place" opens a 2-mile search there, on the trip's date
+            trip = TODAY + dt.timedelta(days=10)
+            page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, trip))}")
+            page.wait_for_selector("#place-lands a.land-name, .lands a.land-name", timeout=90000)
+            park = page.locator(".lands a.land-name").first
+            park_name = park.inner_text().strip()
+            park.click()
+            page.wait_for_load_state()
+            q = query(page.url)
+            check("[B12] a park opens a search there", q.get("display_name") == park_name and q.get("radius") == "2", str(q))
+            check("[B12] ... on the trip's date", q.get("target_date") == trip.isoformat(), str(q))
+
+            # Beside a bird's score, the parts that make it up
+            page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
+            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.locator(".species-card-link").first.click()
+            page.wait_for_load_state()
+            adds = page.locator(".score-adds li").all_inner_texts()
+            check("[B12] the score lists its parts", len(adds) >= 2, str(adds))
+            total = sum(Decimal(re.search(r"\+(\d\.\d\d)", a).group(1)) for a in adds if "+" in a)
+            score = Decimal(page.locator(".species-facts dd").first.inner_text().split()[0])
+            water = any("×" in a for a in adds)
+            check("[B12] the parts add up to the score", water or total == score, f"{adds} vs {score}")
+            page.close()
+
+        flow("[B12] links from the map and parks, score parts", b12)
 
         b.close()
         for miss in sorted(outside_misses):

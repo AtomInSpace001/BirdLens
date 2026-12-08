@@ -1,0 +1,59 @@
+{% extends "learn/article.html" %}
+
+{% block article %}
+<p>Birds are small, quick and usually far away, so bird photography asks more of a camera than most subjects. The good news: a handful of settings cover nearly everything. Start with the table, then read on for why.</p>
+
+<div class="table-wrap">
+<table class="prose-table">
+    <caption>Starting settings by situation</caption>
+    <thead>
+        <tr><th scope="col">Situation</th><th scope="col">Shutter speed</th><th scope="col">Focus</th></tr>
+    </thead>
+    <tbody>
+        <tr><th scope="row">Small bird perched (warbler, sparrow)</th><td class="num">1/1000 s</td><td>Continuous, single point</td></tr>
+        <tr><th scope="row">Large bird perched or wading (heron, hawk)</th><td class="num">1/500 s</td><td>Continuous, single point</td></tr>
+        <tr><th scope="row">Large bird in flight (eagle, gull, goose)</th><td class="num">1/2000 s</td><td>Continuous, zone or tracking</td></tr>
+        <tr><th scope="row">Small bird in flight, or wings frozen still</th><td class="num">1/3200 s or faster</td><td>Continuous, zone or tracking</td></tr>
+        <tr><th scope="row">Motion blur on purpose (panning)</th><td class="num">1/30 to 1/125 s</td><td>Continuous, tracking</td></tr>
+    </tbody>
+</table>
+</div>
+<p class="muted small">Use your lens's widest aperture to start, and let ISO rise as it needs to.</p>
+
+<h2>Shutter speed comes first</h2>
+<p>A blurred bird can't be saved later, so choose the shutter speed before anything else. Even a "still" bird twitches its head several times a second, and at 500 mm your own hands shake the frame too. The speeds above are where most photographers start; go faster whenever the light allows.</p>
+<p>Image stabilization helps with your shake, not the bird's movement. It lets you hold a heavy lens steady at 1/250 s, but a preening bird still needs 1/1000 s.</p>
+
+<h2>Let ISO float</h2>
+<p>The setup many bird photographers use is <strong>manual exposure with auto ISO</strong>: you set the shutter speed and aperture, and the camera picks the ISO. It keeps the speed you chose even as a bird flies from bright sky into shade. Aperture priority with a minimum shutter speed does the same job on cameras that offer it.</p>
+<p>Don't be afraid of ISO 3200 or 6400. Modern sensors and noise-reduction software handle it well, and a sharp, slightly noisy frame beats a clean, blurry one every time.</p>
+
+<h2>Aperture: usually wide open</h2>
+<p>Most telephoto zooms open to f/5.6 or f/6.3. Shoot there: it lets in the most light and blurs the background. Close down to f/8 or f/11 when two birds sit at different distances and you want both sharp, or when a bird is very close and the depth of field gets thin.</p>
+
+<h2>Exposure: protect the whites</h2>
+<p>Bright feathers lose detail fast. For egrets, gulls and snow geese, dial in −0.3 to −1 stop of exposure compensation. For a dark bird against a bright sky, add +1 stop or more, or the bird becomes a silhouette. Turn on the histogram or highlight warnings and check them after the first few frames.</p>
+<p>Shoot RAW. It gives you room to recover highlights and fix white balance, which matters at dawn and dusk.</p>
+
+<h2>Focus that keeps up</h2>
+<ul>
+    <li><strong>Continuous autofocus</strong> (AF-C, AI Servo): the camera keeps adjusting as the bird moves. Leave it on all the time.</li>
+    <li><strong>Single point or a small zone</strong> for birds among branches, so the camera doesn't lock onto a twig in front of the bird.</li>
+    <li><strong>Wide zone or tracking</strong> for birds in flight against open sky.</li>
+    <li><strong>Bird or animal eye detection</strong>, if your camera has it, finds the eye for you. It's the biggest help since autofocus itself.</li>
+    <li><strong>Back-button focus</strong> moves focusing to a button under your thumb, so you can hold focus on a perched bird and recompose without the camera refocusing.</li>
+</ul>
+
+<h2>Shoot in short bursts</h2>
+<p>Use the fastest continuous drive mode and fire short bursts when something changes: the head turns, the bird calls, the wings lift. Many frames of a bird doing nothing just fill the card. Watch for one problem with a silent electronic shutter: on some cameras, fast-moving wings come out bent ("rolling shutter"), so switch to the mechanical shutter for flight if you see it.</p>
+
+<h2>Reach: get closer before you crop</h2>
+<p>Most bird photographers work at 400 to 600 mm. A teleconverter adds reach but costs light and some focus speed. Cropping works, but every crop throws away detail. The best "lens" is usually patience and fieldcraft: see <a href="{% url 'birds:learn_article' 'fieldcraft' %}">Finding and approaching birds</a>.</p>
+
+<h2>Before you go</h2>
+<ul>
+    <li>Charge batteries and clear cards; cold drains batteries fast.</li>
+    <li>Set the camera for the first bird you expect, so you aren't adjusting settings when it appears.</li>
+    <li>Check the light for your date on BirdLens's results page, and read <a href="{% url 'birds:learn_article' 'light' %}">Light and timing</a>.</li>
+</ul>
+{% endblock %}

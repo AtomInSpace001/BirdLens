@@ -43,6 +43,8 @@ jobs:
             tests: birds.tests.test_species_detail birds.tests.test_field_guide birds.tests.test_sounds birds.tests.test_wiki_sections
           - feature: Hotspot map
             tests: birds.tests.test_map
+          - feature: Learn
+            tests: birds.tests.test_learn
           - feature: Place search
             tests: locations
           - feature: Sun and weather

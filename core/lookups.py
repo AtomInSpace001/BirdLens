@@ -55,14 +55,15 @@ class LookupCache:
         return value
 
 
-def run_all(jobs: dict, timeout: float) -> dict:
-    """Call every job (a function taking no arguments) at the same time.
+def run_all(jobs: dict, timeout: float, workers: int | None = None) -> dict:
+    """Call every job (a function taking no arguments) at the same time, or
+    at most workers at a time, to go easy on a service asked many times.
 
     Returns {name: answer}. A job that raises, or isn't done within timeout
-    seconds, answers None; it may finish in the background, which fills its
-    cache for next time.
+    seconds, answers None; one already running may finish in the
+    background, which fills its cache for next time.
     """
-    pool = ThreadPoolExecutor(max_workers=max(len(jobs), 1))
+    pool = ThreadPoolExecutor(max_workers=max(min(len(jobs), workers or len(jobs)), 1))
     try:
         futures = {name: pool.submit(job) for name, job in jobs.items()}
         wait(futures.values(), timeout=timeout)

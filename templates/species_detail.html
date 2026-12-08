@@ -2,8 +2,21 @@
 {% block title %}{{ common_name|default:scientific_name }} — BirdLens{% endblock %}
 
 {% block content %}
+{% if lat is not None %}
 <a class="back-link"
    href="{% url 'birds:results' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">Back to birds near {{ display_name }}</a>
+{% else %}
+<a class="back-link" id="back-link" href="{% url 'birds:map' %}">Back to the hotspot map</a>
+<script>
+// Opened from another BirdLens page: go back to it as it was
+(function() {
+    var link = document.getElementById("back-link");
+    if (document.referrer.indexOf(location.origin + "/") !== 0) return;
+    link.textContent = "Back";
+    link.addEventListener("click", function(e) { e.preventDefault(); history.back(); });
+}());
+</script>
+{% endif %}
 
 <article class="species-hero">
     <div class="species-photo">
@@ -17,7 +30,9 @@
     <div class="species-info">
         <h1 class="display">{{ common_name|default:scientific_name }}</h1>
         <p class="sci">{{ scientific_name }}</p>
+        {% if field_notes.family %}<p class="muted small family-line">Family: {{ field_notes.about }}</p>{% endif %}
 
+        {% if lat is not None %}
         <p class="presence">
             {% if not uses_recent_sightings %}{% if has_historical %}Recorded near here in past years.{% else %}Few records near here.{% endif %}
             {% elif has_recent and has_historical %}Seen near here recently and in past years.
@@ -39,10 +54,29 @@
         {% endif %}
 
         <dl class="species-facts">
-            <dt>Score</dt><dd>{{ expected_score|floatformat:2 }}</dd>
+            <dt>Score</dt>
+            <dd>{{ expected_score|floatformat:2 }}
+                {% if score_parts %}
+                <ul class="score-adds" aria-label="What the score is made of">
+                    {% for part in score_parts.rows %}{% if part.counted %}
+                    <li><span>{{ part.short }}</span><span class="num">+{{ part.adds }}</span></li>
+                    {% endif %}{% endfor %}
+                    {% if habitat_filtered %}
+                    <li><span>No water nearby</span><span class="num">× {{ score_parts.penalty }}</span></li>
+                    {% endif %}
+                </ul>
+                <a class="score-adds-link" href="#parts-h">How it adds up</a>
+                {% endif %}
+            </dd>
             {% if confidence %}<dt>Confidence</dt><dd>{{ confidence }}</dd>{% endif %}
             {% if last_seen_date %}<dt>Last seen</dt><dd>{{ last_seen_date }}</dd>{% endif %}
         </dl>
+        {% else %}
+        <div class="plan-prompt">
+            <p>Planning a trip? Search a place to see when this bird is around there, how likely you are to find it, and where it's been seen lately.</p>
+            <a class="btn btn-primary" href="{% url 'birds:home' %}">Plan a shoot</a>
+        </div>
+        {% endif %}
 
         {% if taxon_id or wikipedia_url %}
         <div class="species-links">
@@ -67,7 +101,7 @@
             <div class="season-trip-row" aria-hidden="true"><span id="season-trip-mark">Your trip</span></div>
             <div class="season-tip" id="season-tip" role="status" aria-live="polite" hidden></div>
         </div>
-        <p class="muted small season-help" id="season-help">Share of eBird checklists within {{ radius }} miles that reported it, week by week, 2013 to 2023. Hover or use the arrow keys to read a week.</p>
+        <p class="muted small season-help" id="season-help">Share of eBird checklists that reported it, 2013 to 2023, from the 12-mile grid squares your search touches. Each bar pools the four weeks around it, which smooths the curve. Hover or use the arrow keys to read a week.</p>
         <table class="sr-only" id="season-table">
             <caption>Share of checklists reporting it, by week</caption>
             <thead><tr><th scope="col">Week of</th><th scope="col">Share of checklists</th><th scope="col">Checklists</th></tr></thead>
@@ -107,6 +141,9 @@
     <ul class="sounds" id="sounds" hidden></ul>
     <div class="wiki-passage" id="wiki-voice" hidden></div>
     <p class="playback-note">Learn its voice before you go: most birds are heard before they're seen. Don't play recordings to call birds in, especially in spring and summer when they're nesting.</p>
+    {% if lat is not None %}
+    <p class="small guide-links"><a href="{% url 'birds:ear_training' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">Quiz yourself on the sounds of the birds likely near {{ display_name }}</a></p>
+    {% endif %}
 </section>
 
 {# ── Field notes: BirdLens notes now, Wikipedia passages when they load ──── #}
@@ -132,6 +169,11 @@
         <dt>Bird first</dt><dd>{{ field_notes.ethics }}</dd>
     </dl>
     <p class="muted small notes-credit">BirdLens field notes for {{ field_notes.about }}: general guidance for {% if field_notes.family %}the family{% else %}birds of this kind{% endif %}, so check what you see in the field.</p>
+    <p class="small guide-links">More in Learn:
+        <a href="{% url 'birds:learn_article' 'camera-settings' %}">Camera settings for birds</a>,
+        <a href="{% url 'birds:learn_article' 'fieldcraft' %}">Finding and approaching birds</a>,
+        <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first: ethics in the field</a>.
+    </p>
 </section>
 
 <section class="prose-section" aria-labelledby="about-h">
@@ -175,6 +217,7 @@
         </tfoot>
     </table>
     {% if score_parts.local_note %}<p class="muted small parts-note">{{ score_parts.local_note }}</p>{% endif %}
+    <p class="small guide-links"><a href="{% url 'birds:learn_article' 'reading-birdlens' %}">What scores mean, and what the data can't tell you</a></p>
 </section>
 {% endif %}
 

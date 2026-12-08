@@ -52,7 +52,6 @@
   .cat-name { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
   .cat-name i { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; transform: translateY(-1px); }
   .cat-birds { color: var(--twilight); }
-  .cat-birds .more { color: var(--slate); }
 
   /* ── Hotspot count badges ───────────────────────────────────────────── */
   .hs-icon { background: none; border: none; }
@@ -119,6 +118,12 @@
   .hs-pop-label { font-size: 13px; color: var(--slate); }
   .hs-pop-meta { font-size: 13px; color: var(--slate); margin-top: 6px; font-variant-numeric: tabular-nums; }
   .hs-pop-link { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--dusk); }
+  a.hs-pop-name { display: block; color: var(--twilight); text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: .18em; }
+  a.hs-pop-name:hover { color: var(--dusk); text-decoration-color: currentColor; }
+  .hs-pop-links { display: flex; gap: 14px; flex-wrap: wrap; }
+  .cat-birds a { color: var(--twilight); text-decoration-color: var(--hairline); }
+  .cat-birds a:hover { color: var(--dusk); text-decoration-color: currentColor; }
+  .cat-birds .more { font: inherit; color: var(--dusk); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: .18em; }
 
   @media (max-width: 900px) {
     .map-below { grid-template-columns: 1fr; gap: 32px; }
@@ -428,6 +433,22 @@ function longDate(s) {
     return MONTH_NAMES[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
 }
 
+// Today in the user's own time zone, as the planner's date field gives it
+function todayIso() {
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+// Plan a shoot at a hotspot: today, within 2 miles
+function planUrl(lat, lon, name) {
+    return "{% url 'birds:results' %}?" + new URLSearchParams({
+        lat: lat, lon: lon, display_name: name, radius: 2, target_date: todayIso()
+    }).toString();
+}
+var SPECIES_URL = "{% url 'birds:species_detail' 'SCI' %}";
+function speciesUrl(sci) {
+    return SPECIES_URL.replace("SCI", encodeURIComponent(sci));
+}
+
 function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
         return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
@@ -640,6 +661,7 @@ function doSearch(lat, lon, name) {
 
     // Enable slider
     seasonalCache = {};
+    expandedCats = {};
     currentMonth = new Date().getMonth() + 1;
     document.getElementById("month-slider").value = currentMonth;
     document.getElementById("map-below").hidden = false;
@@ -681,14 +703,17 @@ function loadHotspots() {
                     popupAnchor: [0, -st.size / 2],
                 });
                 var popup =
-                    '<div class="hs-pop-name">' + escapeHtml(h.locName) + '</div>' +
+                    '<a class="hs-pop-name" href="' + escapeHtml(planUrl(h.lat, h.lng, h.locName)) + '">' + escapeHtml(h.locName) + '</a>' +
                     '<div class="hs-pop-stat">' +
                         '<span class="hs-pop-swatch" style="background:' + st.fill + '"></span>' +
                         '<span class="hs-pop-num">' + label + '</span>' +
                         '<span class="hs-pop-label">species seen all time</span>' +
                     '</div>' +
                     (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + escapeHtml(longDate(h.latestObsDt)) + '</div>' : '') +
-                    (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '');
+                    '<div class="hs-pop-links">' +
+                        '<a class="hs-pop-link" href="' + escapeHtml(planUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
+                        (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
+                    '</div>';
                 var m = L.marker([h.lat, h.lng], {
                         icon: icon,
                         title: h.locName + (known ? " — " + n + " species" : ""),
@@ -781,8 +806,15 @@ function renderSeasonalPanel(data, month) {
         if (!birds || !birds.length) return;
         html += '<li class="cat-row">';
         html += '<span class="cat-name"><i style="background:' + CAT_COLORS[cat] + '"></i>' + CAT_LABELS[cat] + '</span>';
-        html += '<span class="cat-birds">' + birds.slice(0, 6).map(function(b) { return escapeHtml(b.name || b.scientific_name); }).join(", ");
-        if (birds.length > 6) html += ' <span class="more">and ' + (birds.length - 6) + ' more</span>';
+        var shown = expandedCats[cat] ? birds : birds.slice(0, 6);
+        html += '<span class="cat-birds">' + shown.map(function(b) {
+            var name = escapeHtml(b.name || b.scientific_name);
+            return b.scientific_name ? '<a href="' + escapeHtml(speciesUrl(b.scientific_name)) + '">' + name + "</a>" : name;
+        }).join(", ");
+        if (birds.length > shown.length) {
+            html += ' <button type="button" class="more" data-cat="' + cat + '" aria-label="Show all ' + birds.length + " " +
+                    escapeHtml(CAT_LABELS[cat].toLowerCase()) + '">and ' + (birds.length - shown.length) + " more</button>";
+        }
         html += "</span></li>";
     });
     document.getElementById("panel-body").innerHTML = html
@@ -790,6 +822,15 @@ function renderSeasonalPanel(data, month) {
         : '<p class="muted">No species records for this month and group. Try another month or "All species".</p>';
 
 }
+
+// "and N more" shows the whole group, until the next search
+var expandedCats = {};
+document.getElementById("panel-body").addEventListener("click", function(e) {
+    var more = e.target.closest("button.more");
+    if (!more) return;
+    expandedCats[more.getAttribute("data-cat")] = true;
+    if (seasonalCache[currentMonth]) renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+});
 
 // Re-render when type filter changes
 document.getElementById("type-filter").addEventListener("change", function() {

@@ -1,0 +1,52 @@
+{% extends "learn/article.html" %}
+
+{% block article %}
+<p>BirdLens ranks the birds you're likely to find at a place on a date. Here's what goes into those numbers, so you know how far to trust them.</p>
+
+<h2>What a score means</h2>
+<p>Each bird gets a score from 0 to 1. Higher means you're more likely to find it on your trip, compared with the other birds in the same search. Compare scores within one search, not across places: a score of 0.3 at a busy coastal hotspot and 0.3 in a quiet desert aren't measured on quite the same footing.</p>
+
+<h2>Where scores come from</h2>
+<p>A score blends three sources. Each bird's page shows exactly how its own score adds up.</p>
+<ul>
+    <li><strong>Past eBird checklists</strong> (the largest part, about 65%). Of all the eBird checklists birders submitted near your search, in the four weeks around your date in each year from 2013 to 2023, what share reported this bird? "Near" means the 12-mile grid squares your search touches. This is the most reliable signal, because it counts the times people looked and didn't find the bird, too.</li>
+    <li><strong>iNaturalist records</strong> (about 10%). How often people have photographed the bird nearby, ranked against the other birds here. It gives a small lift to birds people actually manage to photograph. It doesn't lift a bird that no local checklist reported at this time of year.</li>
+    <li><strong>Recent eBird sightings</strong> (about 25%). Whether, and how recently, birders reported it in the last couple of weeks. This counts fully for trips within two weeks of today, less after that, and not at all for trips more than four weeks away, since today's birds may be gone by then.</li>
+</ul>
+<p>Where there are few past checklists (under 50 for the time of year), iNaturalist counts for more.</p>
+
+<h2>Confidence</h2>
+<ul>
+    <li><strong>High:</strong> plenty of past checklists here, or the bird shows up in both past records and recent sightings.</li>
+    <li><strong>Medium:</strong> only one of those sources has the bird.</li>
+    <li><strong>Low:</strong> very little to go on.</li>
+</ul>
+
+<h2>Tags on the list</h2>
+<ul>
+    <li><strong>Unusual here:</strong> reported recently, but rarely reported here in past years. Worth a look, but don't plan a trip around it.</li>
+    <li><strong>Photogenic:</strong> a bird photographers tend to seek out, or a rare visitor.</li>
+    <li><strong>No water nearby:</strong> BirdLens found no water within your search, so waterbirds rank lower.</li>
+</ul>
+
+<h2>When to see it here</h2>
+<p>A bird's page charts its whole year near your search: for each week, the share of checklists that reported it. Each bar pools the four weeks around it, which smooths the curve. Weeks with very few checklists are drawn hollow, since they say little.</p>
+
+<h2>Light and weather</h2>
+<ul>
+    <li><strong>Golden hours:</strong> from sunrise until the sun is 6° above the horizon, and from that height down to sunset. Warm, low light.</li>
+    <li><strong>Arrive by:</strong> the start of the morning blue hour, so you're set up before the birds get going.</li>
+    <li><strong>Photo conditions:</strong> rated from the forecast's cloud, wind, rain and visibility. Forecasts reach about a week ahead.</li>
+</ul>
+
+<h2>What the data can't tell you</h2>
+<ul>
+    <li><strong>How often birds are reported, not how many there are.</strong> A 30% share means about 3 in 10 checklists reported the bird. It says nothing about flock sizes.</li>
+    <li><strong>Birders go where birds are easy to see.</strong> Hotspots are well covered; the woods next door may not be.</li>
+    <li><strong>Some birds are under-reported:</strong> quiet, secretive and nocturnal ones such as owls and rails. They may be commoner than their score.</li>
+    <li><strong>Past years cover the lower 48 states only.</strong> In Alaska, Hawaii and abroad, scores rest on iNaturalist and recent sightings.</li>
+    <li><strong>A few birds can't be measured</strong> from the past-years data, such as Rock Pigeon, which is mostly reported as a domestic form.</li>
+    <li><strong>Field notes are general.</strong> The photography notes on each bird's page are written for its family, so trust what you see in the field.</li>
+</ul>
+<p>Use BirdLens to choose where and when to go. Then go and look: the birds don't read the forecast.</p>
+{% endblock %}

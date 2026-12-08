@@ -50,6 +50,18 @@ class MapPageTests(SimpleTestCase):
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.html)
 
+    def test_hotspots_link_to_a_two_mile_search_for_today(self):
+        # planUrl() builds the results link for a hotspot popup
+        plan = re.search(r"function planUrl\(lat, lon, name\) \{(.*?)\n\}", self.html, re.S).group(1)
+        self.assertIn(f'"{reverse("birds:results")}?"', plan)
+        self.assertIn("radius: 2", plan)
+        self.assertIn("target_date: todayIso()", plan)
+        self.assertIn('href="\' + escapeHtml(planUrl(h.lat, h.lng, h.locName))', self.html)
+
+    def test_birds_link_to_their_pages(self):
+        self.assertIn(f'var SPECIES_URL = "{reverse("birds:species_detail", args=["SCI"])}";', self.html)
+        self.assertIn("speciesUrl(b.scientific_name)", self.html)
+
 
 @override_settings(EBIRD_API_KEY="test-key")
 class HotspotApiTests(SimpleTestCase):

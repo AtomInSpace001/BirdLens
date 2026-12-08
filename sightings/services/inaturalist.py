@@ -3,7 +3,14 @@ from datetime import date
 
 import requests
 
+from core.lookups import LookupCache
+
 INAT_SPECIES_COUNTS_URL = "https://api.inaturalist.org/v1/observations/species_counts"
+INAT_TAXA_URL = "https://api.inaturalist.org/v1/taxa"
+HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
+
+# A bird's name, photo and links change rarely; keep them a week
+_taxa = LookupCache(ttl=7 * 24 * 3600)
 
 SEASONS = {
     "Winter": {12, 1, 2},
@@ -122,3 +129,29 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
         }
 
     return metadata
+
+
+def get_taxon_profile(scientific_name: str) -> dict | None:
+    """A bird's iNaturalist name, photo and links, for its page when there's
+    no search to take them from: {"taxon_id", "common_name", "photo_url",
+    "wikipedia_url"}, or None if iNaturalist has no bird by that name or
+    can't be reached."""
+    return _taxa.lookup(scientific_name, _taxon_profile, scientific_name)
+
+
+def _taxon_profile(scientific_name: str) -> dict | None:
+    response = requests.get(INAT_TAXA_URL, params={
+        "q": scientific_name, "is_active": "true", "per_page": 10,
+    }, headers=HEADERS, timeout=(4, 10))
+    response.raise_for_status()
+    wanted = scientific_name.strip().lower()
+    for taxon in response.json().get("results") or []:
+        if (taxon.get("name") or "").lower() == wanted and taxon.get("iconic_taxon_name") == "Aves":
+            photo = taxon.get("default_photo") or {}
+            return {
+                "taxon_id": taxon.get("id"),
+                "common_name": taxon.get("preferred_common_name") or "",
+                "photo_url": photo.get("medium_url") or photo.get("url") or "",
+                "wikipedia_url": taxon.get("wikipedia_url") or "",
+            }
+    return None

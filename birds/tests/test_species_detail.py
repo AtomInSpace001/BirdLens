@@ -133,9 +133,13 @@ class ScoreRoundingTests(StubbedSourcesMixin, TestCase):
     def test_scores_round_once(self):
         # 0.65 x 0.4383 + 0.10 x 1.0 + 0.25 x 1.0 = 0.634895. Rounding to 0.635 first showed 0.64.
         response = self.client.get(species_url(SWAN[0]), SEARCH)
-        self.assertContains(response, "<dt>Score</dt><dd>0.63</dd>", html=True)
+        self.assertRegex(response.content.decode(), r"<dt>Score</dt>\s*<dd>0\.63\s")
         rows = response.context["score_parts"]["rows"]
         self.assertEqual([r["adds"] for r in rows if r["counted"]], [Decimal("0.28"), Decimal("0.10"), Decimal("0.25")])
+        # Beside the score, what it's made of
+        html = response.content.decode()
+        for label, adds in (("Past eBird checklists", "+0.28"), ("iNaturalist records", "+0.10"), ("Recent sightings", "+0.25")):
+            self.assertIn(f'<li><span>{label}</span><span class="num">{adds}</span></li>', html)
         card = self.client.get(reverse("birds:birds_data"), SEARCH).json()["cards"][0]
         self.assertEqual(f"{card['expected_score']:.2f}", "0.63")
 
@@ -375,3 +379,55 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
         self.assertIn(guide_url(HAWK[0]), html)
         self.assertIn('params.set("lat", "38.935")', html)
+
+
+class GeneralSpeciesPageTests(StubbedSourcesMixin, TestCase):
+    """A bird's page without a search, as the hotspot map's bird lists open it."""
+    taxonomy = {"Red-tailed Hawk": "Buteo jamaicensis", "Red-tailed Hawk (Harlan's)": "Buteo jamaicensis"}
+    taxon_profile = {"taxon_id": 5212, "common_name": "Red-tailed Hawk",
+                     "photo_url": "https://inaturalist-open-data.s3.amazonaws.com/photos/1/medium.jpg",
+                     "wikipedia_url": "https://en.wikipedia.org/wiki/Red-tailed_hawk"}
+
+    def page(self, sci="Buteo jamaicensis"):
+        response = self.client.get(species_url(sci))
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def test_shows_the_bird_with_its_photo_and_links(self):
+        response = self.page()
+        self.assertContains(response, '<h1 class="display">Red-tailed Hawk</h1>', html=True)
+        self.assertContains(response, self.taxon_profile["photo_url"])
+        self.assertContains(response, "https://www.inaturalist.org/taxa/5212")
+        self.assertContains(response, self.taxon_profile["wikipedia_url"])
+        self.assertContains(response, "Family: Hawks, Eagles, and Kites")
+        self.mocks["get_taxon_profile"].assert_called_once_with("Buteo jamaicensis")
+
+    def test_no_search_means_no_scores_or_place_sections(self):
+        response = self.page()
+        for text in ("<dt>Score</dt>", "Few records near here", ">When to see it here</h2>", "How the score adds up"):
+            self.assertNotContains(response, text)
+        self.assertContains(response, "Planning a trip?")
+        self.assertContains(response, f'href="{reverse("birds:home")}"')
+        self.mocks["fetch_recent_sightings"].assert_not_called()
+        self.mocks["fetch_species_counts"].assert_not_called()
+
+    def test_still_a_field_guide(self):
+        response = self.page()
+        for heading in ("Listen", "Where to look", "Behavior", "Photographing it", "About this species"):
+            self.assertContains(response, f">{heading}</h2>")
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_uses_the_ebird_name(self):
+        self.mocks["get_taxon_profile"].return_value = {**self.taxon_profile, "common_name": "Red-tail"}
+        self.assertEqual(self.page().context["common_name"], "Red-tailed Hawk")
+
+    def test_falls_back_to_inaturalists_name_then_the_scientific_name(self):
+        self.mocks["get_taxonomy"].return_value = {}
+        self.assertEqual(self.page().context["common_name"], "Red-tailed Hawk")
+        self.mocks["get_taxon_profile"].return_value = None
+        response = self.page()
+        self.assertContains(response, '<h1 class="display">Buteo jamaicensis</h1>', html=True)
+        self.assertContains(response, "No photo of this species yet")
+
+    def test_back_link_returns_to_the_map(self):
+        self.assertContains(self.page(), f'href="{reverse("birds:map")}">Back to the hotspot map</a>')

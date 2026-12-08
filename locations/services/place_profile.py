@@ -278,6 +278,9 @@ def _public_lands(lat, lon, radius_km):
         "orderByFields": "GIS_Acres DESC",
         "resultRecordCount": 100,
         "returnGeometry": "false",
+        # Each parcel's centre, so a place can be searched from the list
+        "returnCentroid": "true",
+        "outSR": 4326,
         "f": "json",
     })
     features = data.get("features")
@@ -297,10 +300,14 @@ def _public_lands(lat, lon, radius_km):
         if not key or key in seen:
             continue  # unnamed, or another parcel of a place already listed
         seen.add(key)
+        centre = feature.get("centroid") or {}
         lands.append({
             "name": name,
             "type": LAND_TYPES[kind],
             "restricted": access == "RA",
+            # The largest parcel's centre (parcels come largest first); None if not given
+            "lat": round(centre["y"], 5) if isinstance(centre.get("y"), (int, float)) else None,
+            "lon": round(centre["x"], 5) if isinstance(centre.get("x"), (int, float)) else None,
             "rank": (a.get("GIS_Acres") or 0) * (WILD_BOOST if kind in WILD_TYPES else 1),
         })
     lands.sort(key=lambda land: land["rank"], reverse=True)

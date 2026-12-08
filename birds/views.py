@@ -5,12 +5,13 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.cache import cache
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 
 import requests
 
+from birds import learn
 from birds.field_guide import get_field_notes, season_chart
 from birds.services.solar import get_sun_times
 from birds.services.sounds import get_sounds
@@ -30,6 +31,7 @@ from sightings.services.inaturalist import (
     fetch_species_counts,
     compute_baseline_score,
     get_inat_metadata,
+    get_taxon_profile,
     season_for_date,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
@@ -122,6 +124,14 @@ def _month_day(d: date) -> str:
     return f"{d.strftime('%B')} {d.day}"
 
 
+# Shorter names for the score's parts, for the summary beside the score
+SHORT_PART_LABELS = {
+    "eBird checklists, past years": "Past eBird checklists",
+    "iNaturalist records": "iNaturalist records",
+    "Recent eBird sightings": "Recent sightings",
+}
+
+
 def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: float,
                  radius_km: int, target_date: date) -> dict:
     """How a bird's score adds up, one row per source, for its page.
@@ -133,8 +143,8 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
     rows = []
 
     def add(label, detail, value=None, weight=0.0):
-        rows.append({"label": label, "detail": detail, "value": value, "weight": weight,
-                     "counted": weight > 0})
+        rows.append({"label": label, "short": SHORT_PART_LABELS[label], "detail": detail,
+                     "value": value, "weight": weight, "counted": weight > 0})
 
     local_ck = scores["local_checklists"]
     if local_ck:
@@ -435,6 +445,10 @@ def results_view(request):
         "weather_note": "" if weather.get("photo_quality") else _weather_note(target_date),
         "shoot_suggestions": shoot_suggestions,
         "filter_categories": filter_categories,
+        "ear_training_url": reverse("birds:ear_training") + "?" + urlencode({
+            "lat": lat, "lon": lon, "display_name": display_name,
+            "radius": radius, "target_date": target_date.isoformat(),
+        }),
         # Safe JSON blob for the light ribbon JS (local minutes past midnight) —
         # avoids Django vars in <script>
         "gh_data": {
@@ -587,6 +601,17 @@ def species_detail_view(request, scientific_name):
             "score_parts": _score_parts(scores, card, inat_info, lat, lon, radius_km, target_date) if scores else None,
             "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
+    else:
+        # No search: a general page about the bird, with its eBird name (as
+        # BirdLens uses everywhere) and iNaturalist's photo and links
+        profile = get_taxon_profile(scientific_name) or {}
+        ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
+        context.update({
+            "common_name": min(ebird_names, key=len, default="") or profile.get("common_name", ""),
+            "photo_url": profile.get("photo_url") or "",
+            "taxon_id": profile.get("taxon_id"),
+            "wikipedia_url": profile.get("wikipedia_url", ""),
+        })
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
     return render(request, "species_detail.html", context)
@@ -637,6 +662,107 @@ def species_guide_view(request, scientific_name):
     guide = run_all(jobs, timeout=GUIDE_TIMEOUT)
     guide.setdefault("season", None)
     return JsonResponse(guide)
+
+
+# ── Learn ────────────────────────────────────────────────────────────────────
+
+def learn_index_view(request):
+    return render(request, "learn/index.html", {"articles": learn.ARTICLES})
+
+
+def learn_article_view(request, slug):
+    article = learn.BY_SLUG.get(slug)
+    if article is None:
+        raise Http404("No such article")
+    previous, following = learn.neighbours(slug)
+    return render(request, f"learn/{slug}.html", {
+        "article": article, "previous": previous, "next": following,
+    })
+
+
+def _search_from(request) -> dict | None:
+    """The place, radius and date of a search in the query string, or None
+    when there's no usable place."""
+    try:
+        lat = float(request.GET.get("lat", ""))
+        lon = float(request.GET.get("lon", ""))
+    except ValueError:
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return {
+        "lat": lat,
+        "lon": lon,
+        "display_name": request.GET.get("display_name", "")[:200] or "this place",
+        "radius": _parse_radius(request.GET.get("radius", "")),
+        "target_date": _parse_target_date(request.GET.get("target_date", "")),
+    }
+
+
+def _search_query(search: dict) -> str:
+    return urlencode({**search, "target_date": search["target_date"].isoformat()})
+
+
+def ear_training_view(request):
+    """Ear-training quiz page; its birds load from ear_training_data_view."""
+    search = _search_from(request)
+    context = {"search": search}
+    if search:
+        query = _search_query(search)
+        context.update({
+            "query": query,
+            "results_url": f"{reverse('birds:results')}?{query}",
+            "target_date_display": _long_date(search["target_date"]),
+        })
+    return render(request, "learn/sounds.html", context)
+
+
+# Longest the quiz waits for recordings, and how many birds it asks about at once
+QUIZ_TIMEOUT = 20
+QUIZ_WORKERS = 6
+
+
+def ear_training_data_view(request):
+    """JSON: the likeliest birds at a search that have recordings, best first,
+    each with up to three recordings. The page builds the questions."""
+    search = _search_from(request)
+    if search is None:
+        return JsonResponse({"error": "A place (lat, lon) is required"}, status=400)
+    radius_km = round(search["radius"] * KM_PER_MILE)
+    data = _score_species(search["lat"], search["lon"], radius_km, search["target_date"])
+    cards = sorted(
+        (_species_card(sci_name, data) for sci_name in data.expected),
+        key=lambda c: c["expected_score"],
+        reverse=True,
+    )
+    candidates = learn.quiz_candidates(cards)
+    found = run_all(
+        {c["scientific_name"]: (lambda sci=c["scientific_name"]: get_sounds(sci)) for c in candidates},
+        timeout=QUIZ_TIMEOUT,
+        workers=QUIZ_WORKERS,
+    )
+    query = _search_query(search)
+    birds = []
+    for card in candidates:
+        result = found.get(card["scientific_name"])
+        if not result or not result.get("sounds"):
+            continue
+        birds.append({
+            "common_name": card["common_name"],
+            "scientific_name": card["scientific_name"],
+            "category": card["category"],
+            "photo_url": card.get("photo_url") or "",
+            "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
+            "source": result["source"],
+            "sounds": result["sounds"],
+        })
+        if len(birds) == learn.QUIZ_BIRDS:
+            break
+    return JsonResponse({
+        "birds": birds,
+        "choices": learn.QUIZ_CHOICES,
+        "enough": len(birds) >= learn.QUIZ_CHOICES,
+    })
 
 
 # ── Map page ─────────────────────────────────────────────────────────────────

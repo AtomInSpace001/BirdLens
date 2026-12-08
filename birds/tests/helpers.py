@@ -120,6 +120,7 @@ class StubbedSourcesMixin:
     sounds: dict | None = None        # get_sounds' answer
     wiki_sections: dict | None = None  # get_wiki_sections' answer
     local_year: list | None = None     # get_local_year's 52 weeks; None without local data
+    taxon_profile: dict | None = None  # get_taxon_profile's answer (species pages without a search)
 
     def setUp(self):
         super().setUp()
@@ -139,6 +140,7 @@ class StubbedSourcesMixin:
             "get_sounds": {"return_value": self.sounds},
             "get_wiki_sections": {"return_value": self.wiki_sections},
             "get_local_year": {"return_value": self.local_year},
+            "get_taxon_profile": {"return_value": self.taxon_profile},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

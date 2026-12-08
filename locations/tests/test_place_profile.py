@@ -24,8 +24,11 @@ def counts_for(**by_class):
     return counts
 
 
-def land(name, kind="LP", acres=100, access="OA"):
-    return {"attributes": {"Unit_Nm": name, "Des_Tp": kind, "GIS_Acres": acres, "Pub_Access": access}}
+def land(name, kind="LP", acres=100, access="OA", centre=None):
+    feature = {"attributes": {"Unit_Nm": name, "Des_Tp": kind, "GIS_Acres": acres, "Pub_Access": access}}
+    if centre:
+        feature["centroid"] = {"x": centre[1], "y": centre[0]}
+    return feature
 
 
 CAPE_MAY_HISTOGRAM = histogram(counts_for(c1=650, c7=270, c4=60, c10=500, c5=12, c8=8))
@@ -34,9 +37,9 @@ ECOREGION = {"features": [{"attributes": {
     "US_L3NAME": "Atlantic Coastal Pine Barrens", "NA_L1NAME": "EASTERN TEMPERATE FORESTS",
 }}]}
 LANDS = {"features": [
-    land("Cape May National Wildlife Refuge", "NWR", 12663, "RA"),
-    land("Cape May National Wildlife Refuge", "NWR", 12659, "RA"),
-    land("Higbee Beach Wildlife Management Area", "SRMA", 1089),
+    land("Cape May National Wildlife Refuge", "NWR", 12663, "RA", centre=(39.151289, -74.803343)),
+    land("Cape May National Wildlife Refuge", "NWR", 12659, "RA", centre=(39.0, -74.9)),
+    land("Higbee Beach Wildlife Management Area", "SRMA", 1089, centre=(38.954747, -74.954744)),
 ]}
 NOMINATIM = {"name": "Cape May", "extratags": {"wikipedia": "en:Cape May, New Jersey"}}
 WIKIPEDIA = {
@@ -192,9 +195,20 @@ class PublicLandsTests(ProfileTestCase):
 
     def test_lists_each_place_once_with_its_kind(self):
         self.assertEqual(self.profile()["public_lands"], [
-            {"name": "Cape May National Wildlife Refuge", "type": "National wildlife refuge", "restricted": True},
-            {"name": "Higbee Beach Wildlife Management Area", "type": "State conservation land", "restricted": False},
+            {"name": "Cape May National Wildlife Refuge", "type": "National wildlife refuge", "restricted": True,
+             "lat": 39.15129, "lon": -74.80334},
+            {"name": "Higbee Beach Wildlife Management Area", "type": "State conservation land", "restricted": False,
+             "lat": 38.95475, "lon": -74.95474},
         ])
+
+    def test_asks_for_each_places_centre(self):
+        self.profile()
+        (_, _, params, _), = self.services.called(pp.PUBLIC_LANDS_URL)
+        self.assertEqual((params["returnCentroid"], params["outSR"]), ("true", 4326))
+
+    def test_a_place_without_a_centre_has_no_point(self):
+        place, = self.lands(land("Celery Bog", "LP", 30))
+        self.assertEqual((place["lat"], place["lon"]), (None, None))
 
     def test_searches_the_whole_radius(self):
         self.profile(radius_km=16)
