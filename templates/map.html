@@ -519,6 +519,7 @@ var locationMarker = null, radiusCircle = null;
 var seasonalCache = {};
 var currentMonth = new Date().getMonth() + 1;
 var prefetchTimer = null;
+var loadingMonths = {};
 
 // Radius buttons
 document.querySelectorAll(".rad-btn").forEach(function(btn) {
@@ -661,6 +662,7 @@ function doSearch(lat, lon, name) {
 
     // Enable slider
     seasonalCache = {};
+    loadingMonths = {};
     expandedCats = {};
     currentMonth = new Date().getMonth() + 1;
     document.getElementById("month-slider").value = currentMonth;
@@ -734,10 +736,14 @@ function loadHotspots() {
 }
 
 // ── Seasonal / migration ─────────────────────────────────────────────────────
+// The label follows the slider at once; the month's birds load once it stops,
+// not for every month dragged past
+var sliderTimer = null;
 document.getElementById("month-slider").addEventListener("input", function() {
     currentMonth = parseInt(this.value);
     updateMonthLabel(currentMonth);
-    if (searchedLat) loadSeasonalData(currentMonth);
+    clearTimeout(sliderTimer);
+    if (searchedLat) sliderTimer = setTimeout(function() { loadSeasonalData(currentMonth); }, 250);
 });
 
 function updateMonthLabel(m) {
@@ -758,18 +764,40 @@ function loadSeasonalData(month) {
         renderSeasonalPanel(seasonalCache[month], month);
         return;
     }
+    if (loadingMonths[month]) return;
+    loadingMonths[month] = true;
+    var search = searchedLat + "," + searchedLon;
     setDot(month, "loading");
     document.getElementById("loading-msg").style.display = "inline";
     fetch("/map/seasonal/?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE) + "&month=" + month)
-        .then(function(r) { return r.json(); })
+        .then(function(r) {
+            return r.json().then(function(data) {
+                if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
+                return data;
+            });
+        })
         .then(function(data) {
+            delete loadingMonths[month];
+            if (search !== searchedLat + "," + searchedLon) return;   // a newer search took over
             seasonalCache[month] = data;
             setDot(month, "loaded");
             var allLoaded = Object.keys(seasonalCache).length >= 12;
             if (allLoaded) document.getElementById("loading-msg").style.display = "none";
             if (currentMonth === month) renderSeasonalPanel(data, month);
         })
-        .catch(function() { setDot(month, ""); });
+        .catch(function() {
+            delete loadingMonths[month];
+            setDot(month, "");
+            // Not remembered, so the month is asked for again next time
+            if (search === searchedLat + "," + searchedLon && currentMonth === month) renderSeasonalError(month);
+        });
+}
+
+function renderSeasonalError(month) {
+    document.getElementById("panel-count").textContent = "";
+    document.getElementById("panel-body").innerHTML =
+        "<p class=\"muted\">Couldn't load the birds for " + MONTH_NAMES[month - 1] + " from iNaturalist. " +
+        '<button type="button" class="link-btn" id="seasonal-retry" data-month="' + month + '">Try again</button></p>';
 }
 
 function schedulePrefetch() {
@@ -782,7 +810,7 @@ function schedulePrefetch() {
         if (!seasonalCache[m]) loadSeasonalData(m);
         prefetchTimer = setTimeout(next, 3500);
     }
-    setTimeout(next, 1500);
+    prefetchTimer = setTimeout(next, 1500);
 }
 
 function renderSeasonalPanel(data, month) {
@@ -830,6 +858,13 @@ function renderSeasonalPanel(data, month) {
 // "and N more" shows the whole group and "show fewer" folds it again; both reset on a new search
 var expandedCats = {};
 document.getElementById("panel-body").addEventListener("click", function(e) {
+    var retry = e.target.closest("#seasonal-retry");
+    if (retry) {
+        retry.disabled = true;
+        retry.textContent = "Trying again…";
+        loadSeasonalData(parseInt(retry.getAttribute("data-month"), 10));
+        return;
+    }
     var more = e.target.closest("button.more");
     if (!more) return;
     var cat = more.getAttribute("data-cat");

@@ -4,6 +4,7 @@ from datetime import date
 from unittest import mock
 
 import requests
+from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
@@ -41,6 +42,10 @@ class MapPageTests(SimpleTestCase):
     def test_map_libraries_are_loaded(self):
         for lib in ("leaflet@1.9.4", "maplibre-gl@", "leaflet.markercluster@"):
             self.assertIn(lib, self.html)
+
+    def test_a_month_that_fails_to_load_offers_to_try_again(self):
+        self.assertIn("Couldn't load the birds for", self.html)
+        self.assertIn('id="seasonal-retry"', self.html)
 
     def test_script_calls_the_map_endpoints(self):
         self.assertIn(reverse("birds:hotspots_api"), self.html)
@@ -111,6 +116,14 @@ class SeasonalCountsApiTests(SimpleTestCase):
         {"count": 4, "taxon": {"name": "Empidonax sp."}},
     ]
 
+    def setUp(self):
+        # Answers are cached per place and month; don't wait between tries
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = mock.patch("birds.views.SEASONAL_RETRY_WAIT", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_rejects_missing_or_bad_parameters(self):
         for params in ({}, {"lat": "38.9"}, {"lat": "38.9", "lon": "-74.9", "month": "May"}):
             self.assertEqual(self.client.get(self.url, params).status_code, 400)
@@ -143,8 +156,32 @@ class SeasonalCountsApiTests(SimpleTestCase):
         self.assertEqual(data["month"], date.today().month)
 
     @mock.patch("birds.views.requests.get")
-    def test_upstream_error_returns_an_empty_list(self, get):
+    def test_upstream_error_is_an_error_not_an_empty_month(self, get):
+        # So the map offers to try again instead of showing "0 species"
         get.side_effect = requests.ConnectionError("iNaturalist unreachable")
-        data = self.client.get(self.url, {"lat": "38.9", "lon": "-74.9"}).json()
-        self.assertEqual(data["species"], [])
-        self.assertIn("unreachable", data["error"])
+        with self.assertLogs("birds.views", "WARNING"):
+            response = self.client.get(self.url, {"lat": "38.9", "lon": "-74.9", "month": "12"})
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json(), {"error": "Couldn't reach iNaturalist", "month": 12, "species": []})
+        self.assertEqual(get.call_count, 2)   # tried twice
+
+    @mock.patch("birds.views.requests.get")
+    def test_a_second_try_can_succeed(self, get):
+        get.side_effect = [fake_response(error=requests.HTTPError("429 Too Many Requests")),
+                           fake_response({"results": self.results})]
+        with self.assertLogs("birds.views", "WARNING"):
+            response = self.client.get(self.url, {"lat": "38.9", "lon": "-74.9", "month": "12"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["species"]), 3)
+
+    @mock.patch("birds.views.requests.get")
+    def test_answers_are_reused_but_failures_are_not(self, get):
+        params = {"lat": "38.9", "lon": "-74.9", "dist": "16", "month": "12"}
+        get.side_effect = requests.ConnectionError("down")
+        with self.assertLogs("birds.views", "WARNING"):
+            self.client.get(self.url, params)
+        get.side_effect = None
+        get.return_value = fake_response({"results": self.results})
+        first = self.client.get(self.url, params).json()
+        self.assertEqual(self.client.get(self.url, params).json(), first)
+        self.assertEqual(get.call_count, 3)   # two failed tries, then one answer reused

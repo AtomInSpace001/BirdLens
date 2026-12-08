@@ -1,3 +1,5 @@
+import logging
+import time
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
@@ -48,6 +50,8 @@ from sightings.services.local_rates import (
 )
 from sightings.services.migration import get_migration, has_migration_data
 from sightings.services.taxonomy import get_taxonomy
+
+logger = logging.getLogger(__name__)
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
 DEFAULT_RADIUS = 5                 # miles
@@ -836,8 +840,18 @@ def hotspots_api_view(request):
         return JsonResponse({"hotspots": [], "error": str(e)})
 
 
+# The map's month-by-month lists: how long a month's answer is reused, and how
+# long to wait before asking iNaturalist a second time when it fails (it
+# turns away bursts of requests now and then)
+SEASONAL_CACHE_SECONDS = 6 * 60 * 60
+SEASONAL_RETRY_WAIT = 1.5
+
+
 def seasonal_obs_view(request):
-    """Return species counts for a specific month — used by the map date slider."""
+    """Return species counts for a specific month — used by the map date slider.
+
+    When iNaturalist can't be reached this answers 502 with an error, so the
+    page can offer to try again rather than show an empty month."""
     try:
         lat = float(request.GET.get("lat"))
         lon = float(request.GET.get("lon"))
@@ -847,13 +861,16 @@ def seasonal_obs_view(request):
         return JsonResponse({"error": "invalid params"}, status=400)
 
     today = date.today()
-    five_years_ago = today.replace(year=today.year - 5)
+    key = f"seasonal:{lat:.4f}:{lon:.4f}:{dist}:{month}:{today.isoformat()}"
+    cached = cache.get(key)
+    if cached is not None:
+        return JsonResponse(cached)
 
     params = {
         "lat": lat,
         "lng": lon,
         "radius": dist,
-        "d1": five_years_ago.isoformat(),
+        "d1": today.replace(year=today.year - 5).isoformat(),
         "d2": today.isoformat(),
         "quality_grade": "research",
         "per_page": 150,
@@ -861,12 +878,19 @@ def seasonal_obs_view(request):
         "month": str(month),
     }
 
-    try:
-        resp = requests.get(INAT_SPECIES_COUNTS_URL, params=params, timeout=20)
-        resp.raise_for_status()
-        results = resp.json().get("results", [])
-    except Exception as e:
-        return JsonResponse({"error": str(e), "species": []})
+    results = None
+    for attempt in (1, 2):
+        try:
+            resp = requests.get(INAT_SPECIES_COUNTS_URL, params=params, timeout=20)
+            resp.raise_for_status()
+            results = resp.json().get("results", [])
+            break
+        except Exception as e:
+            logger.warning("iNaturalist month %s lookup failed (attempt %s): %s", month, attempt, e)
+            if attempt == 1:
+                time.sleep(SEASONAL_RETRY_WAIT)
+    if results is None:
+        return JsonResponse({"error": "Couldn't reach iNaturalist", "month": month, "species": []}, status=502)
 
     species = []
     for item in results:
@@ -879,4 +903,6 @@ def seasonal_obs_view(request):
             "category": get_species_category(common, taxon.get("name", "")),
         })
 
-    return JsonResponse({"month": month, "species": species})
+    answer = {"month": month, "species": species}
+    cache.set(key, answer, SEASONAL_CACHE_SECONDS)
+    return JsonResponse(answer)
