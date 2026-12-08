@@ -8,6 +8,8 @@ from django.core.cache import cache
 from django.http import Http404, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
+from django.views.decorators.cache import cache_control
+from django.views.decorators.gzip import gzip_page
 
 import requests
 
@@ -44,6 +46,7 @@ from sightings.services.local_rates import (
     searched_cells,
     week_window,
 )
+from sightings.services.migration import get_migration, has_migration_data
 from sightings.services.taxonomy import get_taxonomy
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
@@ -614,6 +617,8 @@ def species_detail_view(request, scientific_name):
         })
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
+    if has_migration_data(_dataset_names(scientific_name, "")):
+        context["migration_url"] = _migration_url(scientific_name, _search_from(request))
     return render(request, "species_detail.html", context)
 
 
@@ -662,6 +667,44 @@ def species_guide_view(request, scientific_name):
     guide = run_all(jobs, timeout=GUIDE_TIMEOUT)
     guide.setdefault("season", None)
     return JsonResponse(guide)
+
+
+# ── Migration map ────────────────────────────────────────────────────────────
+
+def _migration_url(scientific_name: str, search: dict | None) -> str:
+    url = reverse("birds:species_migration", args=[scientific_name])
+    return f"{url}?{_search_query(search)}" if search else url
+
+
+def species_migration_view(request, scientific_name):
+    """A bird's year across the lower 48: where it's reported week by week,
+    and which way those reports move in spring and fall. The data loads from
+    species_migration_data_view; a search in the query string is pinned on
+    the map and the week slider starts at its date."""
+    search = _search_from(request)
+    ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
+    species_url = reverse("birds:species_detail", args=[scientific_name])
+    start = search["target_date"] if search else date.today()
+    return render(request, "species_migration.html", {
+        "scientific_name": scientific_name,
+        "common_name": min(ebird_names, key=len, default=""),
+        "search": search,
+        "back_url": f"{species_url}?{_search_query(search)}" if search else species_url,
+        "page_data": {
+            "dataUrl": reverse("birds:species_migration_data", args=[scientific_name]),
+            "startWeek": min(start.isocalendar().week, 52),
+            "fromTrip": bool(search),
+            "place": {"lat": search["lat"], "lon": search["lon"], "name": search["display_name"]} if search else None,
+        },
+    })
+
+
+@gzip_page
+@cache_control(max_age=3600)
+def species_migration_data_view(request, scientific_name):
+    """JSON for the migration map: see sightings.services.migration.get_migration.
+    Looked up by the bird's own eBird names only, never a name from the query."""
+    return JsonResponse({"migration": get_migration(_dataset_names(scientific_name, ""))})
 
 
 # ── Learn ────────────────────────────────────────────────────────────────────

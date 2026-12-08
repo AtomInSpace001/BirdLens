@@ -121,6 +121,8 @@ class StubbedSourcesMixin:
     wiki_sections: dict | None = None  # get_wiki_sections' answer
     local_year: list | None = None     # get_local_year's 52 weeks; None without local data
     taxon_profile: dict | None = None  # get_taxon_profile's answer (species pages without a search)
+    migration: dict | None = None      # get_migration's answer (the migration map's data)
+    has_migration = False              # has_migration_data's answer (whether species pages link the map)
 
     def setUp(self):
         super().setUp()
@@ -141,6 +143,8 @@ class StubbedSourcesMixin:
             "get_wiki_sections": {"return_value": self.wiki_sections},
             "get_local_year": {"return_value": self.local_year},
             "get_taxon_profile": {"return_value": self.taxon_profile},
+            "get_migration": {"return_value": self.migration},
+            "has_migration_data": {"return_value": self.has_migration},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

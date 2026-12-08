@@ -111,6 +111,14 @@
 </section>
 {% endif %}
 
+{% if migration_url %}
+<section class="data-section across" aria-labelledby="across-h">
+    <h2 class="heading" id="across-h">Across the US</h2>
+    <p class="across-text">Where birders report it, week by week, across the lower 48, and which way it moves in spring and fall.</p>
+    <a class="btn btn-quiet" href="{{ migration_url }}">Open its migration map</a>
+</section>
+{% endif %}
+
 {% if ebird_sightings %}
 <section class="data-section" aria-labelledby="sightings-h">
     <h2 class="heading" id="sightings-h">Recent eBird sightings</h2>

@@ -56,9 +56,11 @@ class SeasonChartTests(SimpleTestCase):
         self.assertEqual(chart["peak"], 0.4)
 
     def test_month_labels_follow_the_weeks_thursday(self):
-        # Week 1 of 2026 starts on Monday 29 December 2025, but is January's
+        # Week 1 of 2026 starts on Monday 29 December 2025, but is January's,
+        # and is named from January 1 rather than a date in the year before
         chart = season_chart(year({}), TRIP)
-        self.assertEqual(chart["weeks"][0]["label"], "December 29")
+        self.assertEqual(chart["weeks"][0]["label"], "January 1")
+        self.assertEqual(chart["weeks"][1]["label"], "January 5")
         self.assertEqual(chart["weeks"][0]["month"], 1)
         self.assertEqual(chart["weeks"][51]["month"], 12)
 

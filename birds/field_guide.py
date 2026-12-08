@@ -69,6 +69,12 @@ def _week_start(year: int, wk: int) -> date:
     return date.fromisocalendar(year, min(wk, 52), 1)
 
 
+def _week_first_day(year: int, wk: int) -> date:
+    """The day a week is named by: its Monday, or January 1 when week 1
+    starts in late December (2026's week 1 starts December 29, 2025)."""
+    return max(_week_start(year, wk), date(year, 1, 1))
+
+
 def _day_label(d: date) -> str:
     return f"{d.strftime('%B')} {d.day}"
 
@@ -134,7 +140,7 @@ def season_chart(weeks: list[dict], target_date: date) -> dict:
         checklists = w["checklists"]
         bars.append({
             "wk": w["wk"],
-            "label": _day_label(start),
+            "label": _day_label(_week_first_day(year, w["wk"])),
             # A week belongs to the month its Thursday is in, as ISO weeks do,
             # so week 1 is always January and week 52 December.
             "month": (start + timedelta(days=3)).month,
@@ -170,7 +176,7 @@ def _summary(bars, usable, peak, year) -> str:
     strongest.sort(key=lambda run: run[0]["wk"])
     spans = []
     for run in strongest:
-        first = _week_start(year, run[0]["wk"])
+        first = _week_first_day(year, run[0]["wk"])
         end_year = year + 1 if run[-1]["wk"] < run[0]["wk"] else year  # crosses the new year
         last = _week_start(end_year, run[-1]["wk"]) + timedelta(days=6)  # that week's Sunday
         spans.append(_span_words(first, last))

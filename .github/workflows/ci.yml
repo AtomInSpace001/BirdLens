@@ -45,12 +45,14 @@ jobs:
             tests: birds.tests.test_map
           - feature: Learn
             tests: birds.tests.test_learn
+          - feature: Migration map
+            tests: birds.tests.test_migration_page sightings.tests.test_migration
           - feature: Place search
             tests: locations
           - feature: Sun and weather
             tests: birds.tests.test_conditions
           - feature: Scoring and ranking
-            tests: sightings birds.tests.test_ranking
+            tests: sightings.tests.test_local_rates sightings.tests.test_scorer sightings.tests.test_sources sightings.tests.test_taxon_profile birds.tests.test_ranking
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

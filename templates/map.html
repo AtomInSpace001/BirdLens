@@ -811,9 +811,13 @@ function renderSeasonalPanel(data, month) {
             var name = escapeHtml(b.name || b.scientific_name);
             return b.scientific_name ? '<a href="' + escapeHtml(speciesUrl(b.scientific_name)) + '">' + name + "</a>" : name;
         }).join(", ");
+        var group = escapeHtml(CAT_LABELS[cat].toLowerCase());
         if (birds.length > shown.length) {
-            html += ' <button type="button" class="more" data-cat="' + cat + '" aria-label="Show all ' + birds.length + " " +
-                    escapeHtml(CAT_LABELS[cat].toLowerCase()) + '">and ' + (birds.length - shown.length) + " more</button>";
+            html += ' <button type="button" class="more" data-cat="' + cat + '" aria-expanded="false" aria-label="Show all ' +
+                    birds.length + " " + group + '">and ' + (birds.length - shown.length) + " more</button>";
+        } else if (birds.length > 6) {
+            html += ' <button type="button" class="more" data-cat="' + cat + '" aria-expanded="true" aria-label="Show fewer ' +
+                    group + '">show fewer</button>';
         }
         html += "</span></li>";
     });
@@ -823,13 +827,17 @@ function renderSeasonalPanel(data, month) {
 
 }
 
-// "and N more" shows the whole group, until the next search
+// "and N more" shows the whole group and "show fewer" folds it again; both reset on a new search
 var expandedCats = {};
 document.getElementById("panel-body").addEventListener("click", function(e) {
     var more = e.target.closest("button.more");
     if (!more) return;
-    expandedCats[more.getAttribute("data-cat")] = true;
+    var cat = more.getAttribute("data-cat");
+    expandedCats[cat] = !expandedCats[cat];
     if (seasonalCache[currentMonth]) renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+    // the list was redrawn, so put focus back on the same group's toggle
+    var again = document.querySelector('#panel-body button.more[data-cat="' + cat + '"]');
+    if (again) again.focus();
 });
 
 // Re-render when type filter changes

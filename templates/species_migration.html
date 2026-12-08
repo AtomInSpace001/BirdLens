@@ -1,0 +1,410 @@
+{% extends "base.html" %}
+{% block title %}{{ common_name|default:scientific_name }} across the US — BirdLens{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" />
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<style>
+  .mig-head { margin-top: 24px; }
+  .mig-head .lede { margin-top: 12px; }
+  .mig-controls {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px;
+    margin: 28px 0 14px;
+  }
+  .mig-week { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; flex: 1 1 420px; }
+  .mig-week-label { min-width: 11.5em; font-size: 16px; color: var(--twilight); font-variant-numeric: tabular-nums; }
+  .mig-week input[type=range] { flex: 1 1 200px; accent-color: var(--twilight); min-height: 32px; }
+  .mig-play { min-width: 92px; }
+  .mig-jump { font-size: 14px; color: var(--slate); width: 100%; }
+  .mig-season legend { font-size: 14px; color: var(--slate); margin-bottom: 6px; }
+  .mig-season { border: none; }
+  .mig-season .chip[disabled] { opacity: .55; cursor: default; border-color: var(--hairline); }
+
+  .mig-map {
+    height: 62vh; min-height: 380px; max-height: 680px; width: 100%;
+    border-radius: var(--r-control); border: 1px solid var(--hairline); background: #f2f3ef;
+  }
+  .leaflet-container { font-family: var(--sans); }
+  .leaflet-tooltip { font-size: 13px; color: var(--twilight); }
+  .mig-pin-label.leaflet-tooltip { font-weight: 600; }
+
+  .mig-key { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; margin-top: 12px; font-size: 13px; color: var(--slate); }
+  .mig-key-title { display: block; margin-bottom: 6px; }
+  .mig-bins { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .mig-bins li { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .mig-bins i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+  .mig-arrow-key { display: inline-flex; align-items: center; gap: 8px; }
+  .mig-now { margin-top: 14px; font-size: 15px; color: var(--twilight); font-variant-numeric: tabular-nums; }
+
+  .mig-groups { display: flex; flex-wrap: wrap; gap: 8px 48px; margin-top: 4px; }
+  .mig-group { flex: 1 1 320px; max-width: 34em; }
+  .mig-group h3 { font-size: 15px; font-weight: 600; color: var(--twilight); margin-top: 14px; }
+  .mig-paths { list-style: none; margin-top: 8px; display: grid; gap: 8px; }
+  .mig-paths li { padding-left: 14px; border-left: 3px solid #b85a17; }
+  .mig-note { margin-top: 12px; max-width: 46em; }
+
+  .mig-arrowhead { pointer-events: none; }
+  @media (max-width: 640px) {
+    .mig-map { height: auto; aspect-ratio: 4 / 3; min-height: 0; }
+    .mig-week-label { min-width: 0; flex: 1 1 100%; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ back_url }}">Back to {{ common_name|default:scientific_name }}</a>
+
+<header class="mig-head">
+    <h1 class="display">{{ common_name|default:scientific_name }} across the US</h1>
+    <p class="lede">Where birders report it, week by week, from eBird checklists in the lower 48 (2013 to 2023), and which way those reports move in spring and fall.</p>
+</header>
+
+<p class="guide-status" id="mig-status" role="status">Reading 11 years of eBird checklists…</p>
+
+<div class="mig-controls" id="mig-controls" hidden>
+    <div class="mig-week">
+        <button type="button" class="btn btn-quiet mig-play" id="mig-play">Play</button>
+        <label class="mig-week-label" for="mig-week">Week of <strong id="mig-week-name"></strong></label>
+        <input type="range" id="mig-week" min="1" max="52" step="1">
+        <p class="mig-jump" id="mig-jump"></p>
+    </div>
+    <fieldset class="mig-season" id="mig-season">
+        <legend>Arrows</legend>
+        <div class="chip-group">
+            <button type="button" class="chip" data-season="spring" aria-pressed="false">Spring</button>
+            <button type="button" class="chip" data-season="fall" aria-pressed="false">Fall</button>
+        </div>
+    </fieldset>
+</div>
+
+<div class="mig-map" id="mig-map" role="region" aria-label="Map of where {{ common_name|default:scientific_name }} is reported, by week"></div>
+
+<div class="mig-key" id="mig-key" hidden>
+    <div>
+        <span class="mig-key-title">Share of checklists that reported it, per 37-mile square</span>
+        <ul class="mig-bins" id="mig-bins"></ul>
+    </div>
+    <div class="mig-arrow-key" id="mig-arrow-key">
+        <svg width="40" height="14" aria-hidden="true"><line x1="2" y1="7" x2="30" y2="7" stroke="#fff" stroke-width="7" stroke-linecap="round"/><line x1="2" y1="7" x2="30" y2="7" stroke="#b85a17" stroke-width="3.5" stroke-linecap="round"/><polygon points="28,1 39,7 28,13" fill="#b85a17" stroke="#fff" stroke-width="1.2"/></svg>
+        <span>Where its reports centre, every two weeks</span>
+    </div>
+</div>
+<p class="mig-now" id="mig-now" aria-live="polite"></p>
+
+<section class="data-section" id="mig-moves" aria-labelledby="mig-moves-h" hidden>
+    <h2 class="heading" id="mig-moves-h">Which way it moves</h2>
+    <div class="mig-groups" id="mig-paths"></div>
+    <p class="mig-note" id="mig-note" hidden></p>
+</section>
+
+<section class="data-section" aria-labelledby="mig-read-h">
+    <h2 class="heading" id="mig-read-h">Reading this map</h2>
+    <ul class="tips">
+        <li>Shading is the share of checklists in each 37-mile (60 km) square that reported the bird, not how many birds there are. A square is shaded only when it has at least 20 checklists that week and the bird is on at least 2 of them, and at least 1 in 200, so one-off strays don't show.</li>
+        <li>The data covers the lower 48 states only. Birds that winter in Mexico or further south seem to vanish in winter.</li>
+        <li>Each arrow joins the centre of its reports every two weeks, one path per flyway, so eastern and western birds aren't averaged into a place between them. Arrows follow where birders report it, not individual birds.</li>
+        <li>The flyways here are longitude bands, a rough stand-in for the Pacific, Central, Mississippi and Atlantic flyways.</li>
+        <li>Each week pools the four weeks around it, which smooths the changes.</li>
+    </ul>
+</section>
+
+{{ page_data|json_script:"mig-data" }}
+<script>
+(function() {
+    var PAGE = JSON.parse(document.getElementById("mig-data").textContent);
+    var CODES = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    // Single-hue sequential scale (light to dark dusk), checked with the dataviz palette validator
+    var BINS = [
+        { from: 0,  label: "under 2%", color: "#8fa8db" },
+        { from: 2,  label: "2–5%",     color: "#6c8acb" },
+        { from: 5,  label: "5–15%",    color: "#5072ba" },
+        { from: 15, label: "15–30%",   color: "#3d5a99" },
+        { from: 30, label: "30%+",     color: "#1f3166" },
+    ];
+    var ARROW = "#b85a17";
+    var STADIA_ATTRIBUTION =
+        '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
+        '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+    var STYLE_URL = "https://tiles.stadiamaps.com/styles/alidade_smooth.json";
+
+    var statusEl = document.getElementById("mig-status");
+    var slider = document.getElementById("mig-week");
+    var weekName = document.getElementById("mig-week-name");
+    var nowEl = document.getElementById("mig-now");
+    var playBtn = document.getElementById("mig-play");
+
+    // ── Map and base layers ─────────────────────────────────────────────────
+    var map = L.map("mig-map", { minZoom: 3, maxZoom: 9, zoomSnap: 0.25, scrollWheelZoom: false });
+    map.fitBounds([[24.5, -124.8], [49.4, -66.9]]);
+    // Range squares sit between the land and the state lines and names, so
+    // the names stay readable over the darkest squares
+    map.createPane("range").style.zIndex = 350;
+    var labelsPane = map.createPane("labels");
+    labelsPane.style.zIndex = 380;
+    labelsPane.style.pointerEvents = "none";
+    map.on("focus", function() { map.scrollWheelZoom.enable(); });
+    map.on("blur", function() { map.scrollWheelZoom.disable(); });
+
+    function webglAvailable() {
+        try {
+            var c = document.createElement("canvas");
+            return !!(c.getContext("webgl2") || c.getContext("webgl"));
+        } catch (e) { return false; }
+    }
+    function addRaster() {
+        L.tileLayer("https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png", {
+            attribution: STADIA_ATTRIBUTION, maxZoom: 20, referrerPolicy: "strict-origin-when-cross-origin",
+        }).addTo(map);
+    }
+    function onTop(layer) {
+        return /^boundary_/.test(layer.id) || (layer["source-layer"] === "place" && layer.type === "symbol");
+    }
+    function styleWith(style, keep) {
+        var copy = JSON.parse(JSON.stringify(style));
+        copy.layers = copy.layers.filter(keep);
+        return copy;
+    }
+    if (window.maplibregl && L.maplibreGL && webglAvailable()) {
+        fetch(STYLE_URL).then(function(r) {
+            if (!r.ok) throw new Error("style " + r.status);
+            return r.json();
+        }).then(function(style) {
+            // Land, water and roads below; state lines and place names above.
+            // Road names and points of interest are left out at this scale.
+            L.maplibreGL({
+                style: styleWith(style, function(l) { return l.type !== "symbol" && !onTop(l); }),
+                attribution: STADIA_ATTRIBUTION,
+            }).addTo(map);
+            L.maplibreGL({ style: styleWith(style, onTop), pane: "labels", interactive: false }).addTo(map);
+        }).catch(addRaster);
+    } else {
+        addRaster();
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
+    // A square's code: 0 = not reported, 1 = under 1%, then whole percents; the last means 60% or more
+    function percentOf(ch) {
+        var v = CODES.indexOf(ch);
+        return v <= 0 ? null : v === 1 ? 0 : v - 1;
+    }
+    function binOf(percent) {
+        if (percent === null) return -1;
+        for (var i = BINS.length - 1; i >= 0; i--) if (percent >= BINS[i].from) return i;
+        return 0;
+    }
+    function shareWords(ch) {
+        var v = CODES.indexOf(ch);
+        if (v <= 0) return null;
+        if (v === 1) return "under 1%";
+        if (v === CODES.length - 1) return "60% or more";
+        return (v - 1) + "%";
+    }
+
+    // ── Data ────────────────────────────────────────────────────────────────
+    var data, squares = [], shown = [], week = PAGE.startWeek, season = null, playing = null;
+    var seasonStarts = {};   // first week of each season's arrows
+    var pathLayers = { spring: L.layerGroup(), fall: L.layerGroup() };
+    var nowDots = [];
+
+    fetch(PAGE.dataUrl).then(function(r) {
+        if (!r.ok) throw new Error("data " + r.status);
+        return r.json();
+    }).then(function(body) {
+        if (!body.migration) {
+            statusEl.textContent = "There's no local eBird data for this bird, so there's no map to draw.";
+            return;
+        }
+        data = body.migration;
+        build();
+    }).catch(function() {
+        statusEl.textContent = "Couldn't load the map's data. Reload the page to try again.";
+    });
+
+    function build() {
+        var renderer = L.canvas({ pane: "range", padding: 0.3 });
+        data.blocks.forEach(function(c, i) {
+            var square = L.polygon([[c[1], c[0]], [c[3], c[2]], [c[5], c[4]], [c[7], c[6]]], {
+                renderer: renderer, stroke: false, fillOpacity: 0, fillColor: BINS[0].color,
+            });
+            square.bindTooltip(function() {
+                var share = shareWords(data.weeks[week - 1].charAt(i));
+                return share ? share + " of checklists reported it" : "Not reported this week";
+            }, { sticky: true, direction: "top", offset: [0, -8] });
+            square.addTo(map);
+            squares.push(square);
+            shown.push(-2);
+        });
+
+        drawPaths();
+        if (PAGE.place) pinPlace(PAGE.place);
+        document.getElementById("mig-bins").innerHTML = BINS.map(function(b) {
+            return '<li><i style="background:' + b.color + '"></i>' + b.label + "</li>";
+        }).join("");
+
+        slider.value = week;
+        statusEl.hidden = true;
+        document.getElementById("mig-controls").hidden = false;
+        document.getElementById("mig-key").hidden = false;
+        document.getElementById("mig-jump").innerHTML =
+            (PAGE.fromTrip ? "Your trip: week of " : "Today: week of ") + data.labels[PAGE.startWeek - 1] + ". " +
+            '<button type="button" class="link-btn" id="mig-back">Show that week</button>';
+        document.getElementById("mig-back").addEventListener("click", function() { stop(); setWeek(PAGE.startWeek); });
+        setWeek(week);
+    }
+
+    function setWeek(w) {
+        week = w;
+        slider.value = w;
+        var label = data.labels[w - 1];
+        weekName.textContent = label;
+        slider.setAttribute("aria-valuetext", "Week of " + label);
+        var codes = data.weeks[w - 1], reported = 0, top = null;
+        for (var i = 0; i < squares.length; i++) {
+            var p = percentOf(codes.charAt(i)), b = binOf(p);
+            if (p !== null) { reported++; if (top === null || p > top) top = p; }
+            if (b === shown[i]) continue;
+            shown[i] = b;
+            squares[i].setStyle(b < 0 ? { fillOpacity: 0 } : { fillOpacity: 0.85, fillColor: BINS[b].color });
+        }
+        nowEl.textContent = reported
+            ? "Week of " + label + ": shaded in " + reported.toLocaleString() + " of the " +
+              squares.length.toLocaleString() + " squares it uses during the year. Where it's most often reported, " +
+              shareWords(CODES.charAt(top + 1)) + " of checklists include it."
+            : "Week of " + label + ": not reported anywhere in the lower 48.";
+        document.getElementById("mig-back").hidden = w === PAGE.startWeek;
+        // The arrows follow the slider: spring's for the first half of the year, fall's for the second
+        showSeason(w <= 26 ? "spring" : "fall");
+    }
+
+    // ── Arrows ──────────────────────────────────────────────────────────────
+    function arrowhead(prev, last) {
+        // The angle on screen is the same at every zoom in Web Mercator, so work it out once
+        var a = map.project(prev, 4), b = map.project(last, 4);
+        var deg = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+        return L.marker(last, {
+            interactive: false, keyboard: false,
+            icon: L.divIcon({
+                className: "mig-arrowhead", iconSize: [22, 22], iconAnchor: [11, 11],
+                html: '<svg width="22" height="22" viewBox="0 0 22 22" style="transform:rotate(' + deg.toFixed(1) +
+                      'deg)"><polygon points="5,3 19,11 5,19" fill="' + ARROW + '" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+            }),
+        });
+    }
+
+    function drawPaths() {
+        var lists = {};
+        data.paths.forEach(function(path) {
+            var group = pathLayers[path.season];
+            var latlngs = path.points.map(function(p) { return [p[1], p[0]]; });
+            L.polyline(latlngs, { color: "#fff", weight: 8, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }).addTo(group);
+            L.polyline(latlngs, { color: ARROW, weight: 3.5, lineCap: "round", lineJoin: "round", interactive: false }).addTo(group);
+            path.points.forEach(function(p, j) {
+                if (j === path.points.length - 1) return;
+                L.circleMarker([p[1], p[0]], { radius: 3.5, color: "#fff", weight: 1.5, fillColor: ARROW, fillOpacity: 1 })
+                    .bindTooltip(path.flyway + " flyway, week of " + data.labels[p[2] - 1])
+                    .addTo(group);
+            });
+            arrowhead(latlngs[latlngs.length - 2], latlngs[latlngs.length - 1]).addTo(group);
+            var dot = L.circleMarker(latlngs[0], { radius: 7, color: "#fff", weight: 2.5, fillColor: ARROW, fillOpacity: 1, interactive: false });
+            nowDots.push({ path: path, dot: dot, group: group });
+
+            if (!lists[path.season]) {
+                var box = document.createElement("div");
+                box.className = "mig-group";
+                box.innerHTML = "<h3>" + (path.season === "spring" ? "Spring" : "Fall") + '</h3><ul class="mig-paths"></ul>';
+                document.getElementById("mig-paths").appendChild(box);
+                lists[path.season] = box.querySelector("ul");
+            }
+            var item = document.createElement("li");
+            item.textContent = path.summary;
+            lists[path.season].appendChild(item);
+        });
+        var moves = document.getElementById("mig-moves");
+        moves.hidden = false;
+        var note = document.getElementById("mig-note");
+        if (data.note) { note.textContent = data.note; note.hidden = false; }
+
+        data.paths.forEach(function(p) {
+            var first = p.points[0][2];
+            if (!seasonStarts[p.season] || first < seasonStarts[p.season]) seasonStarts[p.season] = first;
+        });
+        var group = document.getElementById("mig-season");
+        if (!data.paths.length) {
+            group.hidden = true;
+            document.getElementById("mig-arrow-key").hidden = true;
+            return;
+        }
+        // Each button jumps to the start of that season's arrows
+        group.querySelectorAll("button").forEach(function(b) {
+            var s = b.getAttribute("data-season");
+            b.textContent = s.charAt(0).toUpperCase() + s.slice(1) + (seasonStarts[s] ? "" : " (none)");
+            b.disabled = !seasonStarts[s];
+            b.addEventListener("click", function() { stop(); setWeek(seasonStarts[s]); });
+        });
+    }
+
+    function showSeason(s) {
+        if (s === season) { moveNowDots(); return; }
+        season = s;
+        Object.keys(pathLayers).forEach(function(k) {
+            if (k === s) pathLayers[k].addTo(map); else map.removeLayer(pathLayers[k]);
+        });
+        document.querySelectorAll("#mig-season button").forEach(function(b) {
+            var on = b.getAttribute("data-season") === s;
+            b.classList.toggle("is-selected", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        moveNowDots();
+    }
+
+    // A larger dot rides each shown arrow, at the slider's week
+    function moveNowDots() {
+        nowDots.forEach(function(n) {
+            var pts = n.path.points, first = pts[0][2], last = pts[pts.length - 1][2];
+            var visible = n.path.season === season && week >= first && week <= last;
+            if (!visible) { n.group.removeLayer(n.dot); return; }
+            for (var j = 0; j < pts.length - 1 && pts[j + 1][2] < week; j++);
+            var a = pts[j], b = pts[Math.min(j + 1, pts.length - 1)];
+            var t = b[2] === a[2] ? 0 : (week - a[2]) / (b[2] - a[2]);
+            n.dot.setLatLng([a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t]);
+            n.group.addLayer(n.dot);
+        });
+    }
+
+    function pinPlace(place) {
+        L.circleMarker([place.lat, place.lon], { radius: 6, color: "#fff", weight: 2.5, fillColor: "#1b2340", fillOpacity: 1 })
+            // East of the Mississippi the label goes on the pin's left, so it stays on the map
+            .bindTooltip(place.name.split(",")[0], {
+                permanent: true, direction: place.lon > -90 ? "left" : "right",
+                offset: place.lon > -90 ? [-8, 0] : [8, 0], className: "mig-pin-label",
+            })
+            .addTo(map);
+    }
+
+    // ── Controls ────────────────────────────────────────────────────────────
+    slider.addEventListener("input", function() {
+        stop();
+        setWeek(parseInt(slider.value, 10));
+    });
+    function stop() {
+        if (!playing) return;
+        clearInterval(playing);
+        playing = null;
+        playBtn.textContent = "Play";
+        nowEl.setAttribute("aria-live", "polite");
+        setWeek(week);
+    }
+    playBtn.addEventListener("click", function() {
+        if (playing) { stop(); return; }
+        playBtn.textContent = "Pause";
+        // Don't read out every week while it plays
+        nowEl.setAttribute("aria-live", "off");
+        playing = setInterval(function() { setWeek(week % 52 + 1); }, 450);
+    });
+}());
+</script>
+{% endblock %}

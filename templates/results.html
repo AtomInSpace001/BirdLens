@@ -101,7 +101,7 @@
 {% endif %}
 
 {# ── About this place: filled from /results/place/ without holding up the birds ── #}
-<section class="place" id="place-profile" aria-labelledby="place-h" aria-busy="true">
+<section class="place-section" id="place-profile" aria-labelledby="place-h" aria-busy="true">
     <h2 class="heading" id="place-h">About this place</h2>
     <p class="place-status" id="place-status">Looking up this place…</p>
     <div class="place-body" id="place-body" hidden>
@@ -294,6 +294,10 @@ document.addEventListener("DOMContentLoaded", function() {
         marker.hidden = now < start || now > end;
         marker.style.left = pct(now) + "%";
         marker.firstChild.textContent = "Now " + fmt(now);
+        // Near either end, the label hangs inward so it stays on the screen
+        var width = bar.parentNode.clientWidth, x = pct(now) / 100 * width, half = marker.firstChild.offsetWidth / 2;
+        marker.classList.toggle("edge-start", x < half);
+        marker.classList.toggle("edge-end", x > width - half);
         var msg;
         if (now < d.sr) msg = "Sunrise in " + until(d.sr, now) + ".";
         else if (now < gm) msg = "Morning golden hour now, " + until(gm, now) + " left.";
@@ -306,6 +310,7 @@ document.addEventListener("DOMContentLoaded", function() {
     // One deliberate motion: the marker settles into place on load
     requestAnimationFrame(function() { requestAnimationFrame(update); });
     setInterval(update, 60000);
+    window.addEventListener("resize", update);
 }());
 
 // ── Species list: fetch once, render in batches as the page scrolls ─────────

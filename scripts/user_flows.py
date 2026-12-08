@@ -634,8 +634,16 @@ def browser_flows():
                 hidden = int(re.search(r"\d+", more.inner_text()).group())
                 before = row.locator("a").count()
                 more.click()
+                toggle = row.locator("button.more")
                 check("[B12] 'and N more' shows the rest of the group",
-                      row.locator("a").count() == before + hidden and row.locator("button.more").count() == 0)
+                      row.locator("a").count() == before + hidden and toggle.inner_text().strip() == "show fewer"
+                      and toggle.get_attribute("aria-expanded") == "true")
+                check("[B12] the toggle keeps focus after expanding",
+                      toggle.evaluate("b => document.activeElement === b"))
+                toggle.click()
+                check("[B12] 'show fewer' folds the group back",
+                      row.locator("a").count() == before and row.locator("button.more").inner_text().startswith("and ")
+                      and row.locator("button.more").get_attribute("aria-expanded") == "false")
 
             # A bird in the panel opens its general page
             bird = page.locator("#panel-body .cat-birds a").first
@@ -711,6 +719,88 @@ def browser_flows():
             page.close()
 
         flow("[B12] links from the map and parks, score parts", b12)
+
+        # B13: the migration map, opened from a bird's page for a spring trip
+        def b13():
+            trip = dt.date(TODAY.year + 1, 5, 12)
+            search = params("Cape May", 5, trip)
+            trip_week = str(min(trip.isocalendar().week, 52))
+
+            def state(page):
+                return page.evaluate("""() => ({
+                    week: document.getElementById('mig-week').value,
+                    label: document.getElementById('mig-week-name').textContent,
+                    valuetext: document.getElementById('mig-week').getAttribute('aria-valuetext'),
+                    pressed: [...document.querySelectorAll('#mig-season button[aria-pressed=true]')]
+                        .map(b => b.dataset.season),
+                    now: document.getElementById('mig-now').textContent,
+                })""")
+
+            for width in (1400, 390):
+                tag = f"[B13 {width}px]"
+                page = new_page(width)
+                page.goto(f"{BASE}/species/Buteo%20platypterus/?{urlencode(search)}")
+                link = page.locator(".across a")
+                check(f"{tag} the bird's page links its migration map", link.count() == 1)
+                link.click()
+                page.wait_for_load_state()
+                q = {k: v[0] for k, v in parse_qs(urlsplit(page.url).query).items()}
+                check(f"{tag} ... carrying the search", urlsplit(page.url).path.endswith("/migration/")
+                      and q.get("target_date") == trip.isoformat() and q.get("lat") == str(search["lat"]), page.url)
+                page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
+                page.wait_for_timeout(1500)
+
+                s = state(page)
+                check(f"{tag} starts at the trip's week", s["week"] == trip_week, str(s))
+                check(f"{tag} ... with spring's arrows", s["pressed"] == ["spring"], str(s))
+                check(f"{tag} the slider reads its week", s["valuetext"] == "Week of " + s["label"], str(s))
+                check(f"{tag} says where it is that week", "shaded in" in s["now"], s["now"])
+                check(f"{tag} pins the trip's place", "Cape May" in page.locator(".mig-pin-label").inner_text())
+                check(f"{tag} draws arrowheads", page.locator(".mig-arrowhead").count() >= 1)
+                check(f"{tag} the names sit above the shading",
+                      page.locator(".leaflet-labels-pane canvas").count() == 1 or page.locator(".leaflet-tile").count() > 0)
+                spring = page.locator(".mig-group", has=page.locator("h3", has_text="Spring")).inner_text()
+                fall = page.locator(".mig-group", has=page.locator("h3", has_text="Fall")).inner_text()
+                check(f"{tag} spring paths head north", "flyway" in spring and " north" in spring, spring[:200])
+                check(f"{tag} fall paths head south", "flyway" in fall and " south" in fall, fall[:200])
+                check(f"{tag} no 'show that week' at the trip's week", page.locator("#mig-back").is_hidden())
+
+                # Fall jumps to the start of fall's arrows, and back again
+                page.click("#mig-season button[data-season=fall]")
+                s = state(page)
+                check(f"{tag} Fall jumps into fall", int(s["week"]) >= 27 and s["pressed"] == ["fall"], str(s))
+                page.click("#mig-back")
+                check(f"{tag} 'Show that week' returns to the trip", state(page)["week"] == trip_week)
+
+                # Play moves through the weeks; Pause stops it
+                page.click("#mig-play")
+                page.wait_for_timeout(1400)
+                page.click("#mig-play")
+                played = state(page)["week"]
+                page.wait_for_timeout(700)
+                check(f"{tag} Play moves the weeks on, Pause stops them",
+                      int(played) > int(trip_week) and state(page)["week"] == played, played)
+
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"{tag} fits the screen", over <= 1, f"{over}px too wide")
+                page.screenshot(path=f"{OUT}/b13_bwha_{width}.png", full_page=True)
+
+                page.click(".back-link")
+                page.wait_for_load_state()
+                check(f"{tag} Back returns to the bird for the same trip",
+                      "/species/Buteo%20platypterus/" in page.url and f"target_date={trip.isoformat()}" in page.url, page.url)
+                page.close()
+
+            # A resident: no arrows, and the page says why
+            page = new_page()
+            page.goto(f"{BASE}/species/Cardinalis%20cardinalis/migration/")
+            page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
+            check("[B13] a resident gets no arrows", page.locator(".mig-group").count() == 0
+                  and page.locator("#mig-season").is_hidden() and page.locator("#mig-arrow-key").is_hidden())
+            check("[B13] ... and says why", "stays in much the same places" in page.locator("#mig-note").inner_text())
+            page.close()
+
+        flow("[B13] migration map", b13)
 
         b.close()
         for miss in sorted(outside_misses):

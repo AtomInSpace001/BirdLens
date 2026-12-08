@@ -42,6 +42,8 @@
    -------------------------------------------------------------------------- */
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; padding: 0; }
+/* The hidden attribute always hides, even when a class sets display */
+[hidden] { display: none !important; }
 
 html { -webkit-text-size-adjust: 100%; }
 
@@ -274,16 +276,23 @@ button, input, select { font: inherit; color: inherit; }
 .form-status { min-height: 1.5em; margin-top: 12px; color: var(--brick); font-size: 15px; }
 #map-status:empty { display: none; }
 
-.recent { margin-top: 56px; max-width: 760px; }
-.recent-list { list-style: none; margin-top: 12px; border-top: 1px solid var(--hairline); }
-.recent-list li { border-bottom: 1px solid var(--hairline); }
-.recent-item {
-    display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
-    width: 100%; padding: 14px 4px; background: none; border: none; cursor: pointer; text-align: left;
+.recent { margin-top: 48px; max-width: 760px; }
+.recent-list {
+    list-style: none; margin-top: 12px; display: grid; gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
 }
-.recent-item .place { font-family: var(--serif); font-size: 19px; font-weight: 500; color: var(--twilight); }
-.recent-item .detail { font-size: 14px; color: var(--slate); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.recent-item:hover .place { color: var(--dusk); text-decoration: underline; text-underline-offset: .18em; }
+.recent-item {
+    display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; padding: 10px 14px;
+    background: var(--paper); border: 1px solid var(--hairline); border-radius: var(--r-control);
+    cursor: pointer; text-align: left;
+}
+.recent-item:hover { border-color: var(--dusk); }
+.recent-item .place {
+    font-family: var(--serif); font-size: 17px; font-weight: 500; line-height: 1.3; color: var(--twilight);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.recent-item .detail { font-size: 13px; color: var(--slate); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.recent-item:hover .place { color: var(--dusk); }
 
 /* --------------------------------------------------------------------------
    Results
@@ -336,6 +345,8 @@ button, input, select { font: inherit; color: inherit; }
     background: var(--twilight); color: var(--paper); font-size: 12px; font-weight: 600;
     padding: 2px 8px; border-radius: var(--r-pill); white-space: nowrap; font-variant-numeric: tabular-nums;
 }
+.ribbon-now.edge-start span { left: 0; transform: none; }
+.ribbon-now.edge-end span { left: auto; right: 0; transform: none; }
 
 .ribbon-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--slate); }
 .ribbon-key span { display: inline-flex; align-items: center; gap: 6px; }
@@ -366,7 +377,7 @@ button, input, select { font: inherit; color: inherit; }
 .tips li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 2px; background: var(--golden); }
 
 /* About this place: overview, region and terrain, land cover, parks */
-.place { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--hairline); }
+.place-section { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--hairline); }
 .place-status { margin-top: 8px; color: var(--slate); }
 .place-body {
     margin-top: 12px;
@@ -520,6 +531,8 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Field guide: loaded after the page */
 .guide-status { margin-top: 8px; color: var(--slate); }
+.across-text { margin-top: 8px; max-width: 40em; color: var(--slate); }
+.across .btn { margin-top: 14px; }
 
 /* When to see it here: one bar per week, one hue; the trip week is outlined and labelled */
 .season-summary { margin-top: 8px; font-size: 18px; font-weight: 600; max-width: 65ch; }
