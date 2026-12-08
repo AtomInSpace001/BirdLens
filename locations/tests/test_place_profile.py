@@ -6,6 +6,7 @@ from unittest import mock
 import requests
 from django.test import SimpleTestCase
 
+from core import lookups
 from locations.services import place_profile as pp
 
 CAPE_MAY = (38.935, -74.906)
@@ -88,10 +89,8 @@ class FakeServices:
 
 class ProfileTestCase(SimpleTestCase):
     def setUp(self):
-        pp._cache.clear()
-        pp._failed_at.clear()
-        self.addCleanup(pp._cache.clear)
-        self.addCleanup(pp._failed_at.clear)
+        pp._lookups.clear()
+        self.addCleanup(pp._lookups.clear)
         sleep = mock.patch.object(pp.time, "sleep")
         sleep.start()
         self.addCleanup(sleep.stop)
@@ -152,7 +151,7 @@ class TerrainTests(ProfileTestCase):
         for spread, word in [(29, "Flat"), (30, "Gently rolling"), (99, "Gently rolling"),
                              (100, "Hilly"), (299, "Hilly"), (300, "Mountainous")]:
             with self.subTest(spread=spread):
-                pp._cache.clear()
+                pp._lookups.clear()
                 self.assertEqual(self.terrain(500.0, [500.0] * 15 + [500.0 + spread])["word"], word)
 
     def test_height_above_sea_level_in_feet(self):
@@ -309,8 +308,8 @@ class FailureTests(ProfileTestCase):
 
     def test_asked_again_after_the_backoff(self):
         self.profile(ecoregion=requests.ConnectionError("down"))
-        later = pp.time.monotonic() + pp.FAILURE_BACKOFF_SECONDS + 1
-        with mock.patch.object(pp.time, "monotonic", return_value=later):
+        later = lookups.time.monotonic() + lookups.FAILURE_BACKOFF_SECONDS + 1
+        with mock.patch.object(lookups.time, "monotonic", return_value=later):
             self.assertIsNotNone(self.profile()["region"])
 
 

@@ -8,7 +8,13 @@ import duckdb
 from django.test import SimpleTestCase, override_settings
 
 from sightings.services import local_rates
-from sightings.services.local_rates import _date_to_week, _latlon_to_cell, get_local_rates, searched_cells
+from sightings.services.local_rates import (
+    _date_to_week,
+    _latlon_to_cell,
+    get_local_rates,
+    get_local_year,
+    searched_cells,
+)
 
 WEST_LAFAYETTE = (40.4259, -86.9081)
 DAY = date(2026, 5, 12)
@@ -51,7 +57,9 @@ class SearchedCellsTests(SimpleTestCase):
         self.assertEqual(searched_cells(*WEST_LAFAYETTE, 3)[0], _latlon_to_cell(*WEST_LAFAYETTE))
 
 
-class LocalRatesTests(SimpleTestCase):
+class LocalDataTestCase(SimpleTestCase):
+    """Each test writes its own small parquet files to a temporary folder."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -61,7 +69,7 @@ class LocalRatesTests(SimpleTestCase):
         self.addCleanup(settings_patch.disable)
         # The module remembers the file path and past answers; start clean.
         # Every search here is from the middle of cell (5, 7).
-        for name, value in (("_rates_path", None), ("_cache", {}), ("_species", None)):
+        for name, value in (("_rates_path", None), ("_cache", {}), ("_year_cache", {}), ("_species", None)):
             patcher = mock.patch.object(local_rates, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -79,6 +87,8 @@ class LocalRatesTests(SimpleTestCase):
         con.close()
         return path
 
+
+class LocalRatesTests(LocalDataTestCase):
     def write_sample_data(self, denom=True):
         wk = self.wk
         rates = self.write_parquet(
@@ -168,3 +178,66 @@ class LocalRatesTests(SimpleTestCase):
         self.write_sample_data()
         with mock.patch.object(local_rates, "_to_albers", side_effect=ValueError("bad point")):
             self.assertEqual(get_local_rates(*WEST_LAFAYETTE, 3, DAY), {})
+
+
+class LocalYearTests(LocalDataTestCase):
+    """get_local_year: one bird's 52 weeks in the searched cells."""
+
+    def write_year(self):
+        self.write_parquet(
+            "rates20.parquet",
+            "species VARCHAR, cx INTEGER, cy INTEGER, wk INTEGER, detections INTEGER, checklists INTEGER",
+            [
+                ("Willet", 5, 7, 20, 6, 30),
+                ("Willet", 4, 7, 20, 4, 20),             # the cell to the west
+                ("Western Willet", 5, 7, 21, 3, 30),     # an older name for the same bird
+                ("Willet", 9, 9, 20, 99, 99),            # far outside the search
+                ("Red Knot", 5, 7, 20, 2, 30),           # another bird
+                ("Rock Pigeon", 5, 7, 20, 1, 30),        # undercounted: see NOT_COVERED
+            ],
+        )
+        self.write_parquet(
+            "denom20.parquet",
+            "cx INTEGER, cy INTEGER, wk BIGINT, checklists BIGINT",
+            [(5, 7, 20, 30), (4, 7, 20, 20), (5, 7, 21, 30), (5, 7, 30, 8), (9, 9, 20, 99)],
+        )
+
+    def test_every_week_comes_back_in_order(self):
+        self.write_year()
+        year = get_local_year(*WEST_LAFAYETTE, 3, ["Willet"])
+        self.assertEqual([w["wk"] for w in year], list(range(1, 53)))
+        self.assertEqual(year[19], {"wk": 20, "checklists": 30, "detections": 6})
+        # A week nobody birded, and one with checklists but no Willets
+        self.assertEqual(year[0], {"wk": 1, "checklists": 0, "detections": 0})
+        self.assertEqual(year[29], {"wk": 30, "checklists": 8, "detections": 0})
+
+    def test_a_wider_search_adds_up_the_cells_it_reaches(self):
+        self.write_year()
+        year = get_local_year(*WEST_LAFAYETTE, 12, ["Willet"])
+        self.assertEqual(year[19], {"wk": 20, "checklists": 50, "detections": 10})
+
+    def test_older_names_are_counted_with_the_current_one(self):
+        self.write_year()
+        year = get_local_year(*WEST_LAFAYETTE, 3, ["Willet", "Western Willet"])
+        self.assertEqual(year[20], {"wk": 21, "checklists": 30, "detections": 3})
+
+    def test_birds_the_dataset_cannot_measure_return_nothing(self):
+        self.write_year()
+        self.assertIsNone(get_local_year(*WEST_LAFAYETTE, 3, ["Rock Pigeon"]))
+        self.assertIsNone(get_local_year(*WEST_LAFAYETTE, 3, []))
+
+    def test_a_place_nobody_birded_returns_nothing(self):
+        self.write_year()
+        with mock.patch.object(local_rates, "_to_albers", return_value=(100 * 20_000, 100 * 20_000)):
+            self.assertIsNone(get_local_year(*WEST_LAFAYETTE, 3, ["Willet"]))
+
+    def test_missing_files_return_nothing_and_are_not_cached(self):
+        self.assertIsNone(get_local_year(*WEST_LAFAYETTE, 3, ["Willet"]))
+        self.write_year()
+        self.assertIsNotNone(get_local_year(*WEST_LAFAYETTE, 3, ["Willet"]))
+
+    def test_answers_are_cached(self):
+        self.write_year()
+        first = get_local_year(*WEST_LAFAYETTE, 3, ["Willet"])
+        (self.data_dir / "rates20.parquet").unlink()
+        self.assertEqual(get_local_year(*WEST_LAFAYETTE, 3, ["Willet"]), first)

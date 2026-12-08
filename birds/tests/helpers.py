@@ -117,6 +117,9 @@ class StubbedSourcesMixin:
     local_checklists: int | None = None   # None: no local data files
     taxonomy: dict = {}
     has_water = True
+    sounds: dict | None = None        # get_sounds' answer
+    wiki_sections: dict | None = None  # get_wiki_sections' answer
+    local_year: list | None = None     # get_local_year's 52 weeks; None without local data
 
     def setUp(self):
         super().setUp()
@@ -133,6 +136,9 @@ class StubbedSourcesMixin:
             "get_sun_times": {"return_value": SUN_TIMES},
             "get_weather": {"return_value": WEATHER},
             "get_place_profile": {"return_value": dict(PLACE_PROFILE)},
+            "get_sounds": {"return_value": self.sounds},
+            "get_wiki_sections": {"return_value": self.wiki_sections},
+            "get_local_year": {"return_value": self.local_year},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

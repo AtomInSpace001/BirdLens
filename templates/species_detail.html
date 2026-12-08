@@ -53,6 +53,94 @@
     </div>
 </article>
 
+{# ── When to see it here: filled from the guide endpoint ─────────────────── #}
+{% if lat is not None %}
+<section class="data-section season" id="season" aria-labelledby="season-h">
+    <h2 class="heading" id="season-h">When to see it here</h2>
+    <p class="guide-status" id="season-status">Reading past years' eBird checklists…</p>
+    <div id="season-body" hidden>
+        <p class="season-summary" id="season-summary"></p>
+        <p class="season-trip" id="season-trip"></p>
+        <div class="season-chart-wrap">
+            <div class="season-chart" id="season-chart" tabindex="0" role="img" aria-describedby="season-help"></div>
+            <div class="season-months" id="season-months" aria-hidden="true"></div>
+            <div class="season-trip-row" aria-hidden="true"><span id="season-trip-mark">Your trip</span></div>
+            <div class="season-tip" id="season-tip" role="status" aria-live="polite" hidden></div>
+        </div>
+        <p class="muted small season-help" id="season-help">Share of eBird checklists within {{ radius }} miles that reported it, week by week, 2013 to 2023. Hover or use the arrow keys to read a week.</p>
+        <table class="sr-only" id="season-table">
+            <caption>Share of checklists reporting it, by week</caption>
+            <thead><tr><th scope="col">Week of</th><th scope="col">Share of checklists</th><th scope="col">Checklists</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if ebird_sightings %}
+<section class="data-section" aria-labelledby="sightings-h">
+    <h2 class="heading" id="sightings-h">Recent eBird sightings</h2>
+    <p class="muted small" style="margin-top:4px;">Reports from the last 14 days within your search area.</p>
+    <div style="overflow-x:auto;">
+        <table class="data-table">
+            <thead>
+                <tr><th scope="col">Date</th><th scope="col">Location</th><th scope="col" class="n">Birds counted</th></tr>
+            </thead>
+            <tbody>
+            {% for s in ebird_sightings %}
+                <tr>
+                    <td class="num">{{ s.obsDt|slice:":10" }}</td>
+                    <td>{{ s.locName }}</td>
+                    <td class="n">{{ s.howMany|default:"–" }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{# ── Listen ────────────────────────────────────────────────────────────────── #}
+<section class="data-section listen" id="listen" aria-labelledby="listen-h">
+    <h2 class="heading" id="listen-h">Listen</h2>
+    <p class="guide-status" id="listen-status">Finding recordings…</p>
+    <ul class="sounds" id="sounds" hidden></ul>
+    <div class="wiki-passage" id="wiki-voice" hidden></div>
+    <p class="playback-note">Learn its voice before you go: most birds are heard before they're seen. Don't play recordings to call birds in, especially in spring and summer when they're nesting.</p>
+</section>
+
+{# ── Field notes: BirdLens notes now, Wikipedia passages when they load ──── #}
+<section class="data-section field-notes" aria-labelledby="where-h">
+    <h2 class="heading" id="where-h">Where to look</h2>
+    <p class="note-text">{{ field_notes.where_to_look }}</p>
+    <div class="wiki-passage" id="wiki-habitat" hidden></div>
+</section>
+
+<section class="data-section field-notes" aria-labelledby="behavior-h">
+    <h2 class="heading" id="behavior-h">Behavior</h2>
+    <p class="note-text">{{ field_notes.watch_for }}</p>
+    <div class="wiki-passage" id="wiki-behavior" hidden></div>
+    <div class="wiki-passage" id="wiki-diet" hidden></div>
+</section>
+
+<section class="data-section field-notes" aria-labelledby="photo-h">
+    <h2 class="heading" id="photo-h">Photographing it</h2>
+    <dl class="photo-notes">
+        <dt>Best time</dt><dd>{{ field_notes.best_time }}</dd>
+        <dt>Approach</dt><dd>{{ field_notes.approach }}</dd>
+        <dt>Camera settings</dt><dd>{{ field_notes.settings }}</dd>
+        <dt>Bird first</dt><dd>{{ field_notes.ethics }}</dd>
+    </dl>
+    <p class="muted small notes-credit">BirdLens field notes for {{ field_notes.about }}: general guidance for {% if field_notes.family %}the family{% else %}birds of this kind{% endif %}, so check what you see in the field.</p>
+</section>
+
+<section class="prose-section" aria-labelledby="about-h">
+    <h2 class="heading" id="about-h">About this species</h2>
+    <div id="wiki-bio" class="prose">
+        <span class="muted">Loading a summary from Wikipedia…</span>
+    </div>
+</section>
+
 {% if score_parts %}
 <section class="data-section" aria-labelledby="parts-h">
     <h2 class="heading" id="parts-h">How the score adds up</h2>
@@ -90,36 +178,6 @@
 </section>
 {% endif %}
 
-<section class="prose-section" aria-labelledby="about-h">
-    <h2 class="heading" id="about-h">About this species</h2>
-    <div id="wiki-bio" class="prose">
-        <span class="muted">Loading a summary from Wikipedia…</span>
-    </div>
-</section>
-
-{% if ebird_sightings %}
-<section class="data-section" aria-labelledby="sightings-h">
-    <h2 class="heading" id="sightings-h">Recent eBird sightings</h2>
-    <p class="muted small" style="margin-top:4px;">Reports from the last 14 days within your search area.</p>
-    <div style="overflow-x:auto;">
-        <table class="data-table">
-            <thead>
-                <tr><th scope="col">Date</th><th scope="col">Location</th><th scope="col" class="n">Birds counted</th></tr>
-            </thead>
-            <tbody>
-            {% for s in ebird_sightings %}
-                <tr>
-                    <td class="num">{{ s.obsDt|slice:":10" }}</td>
-                    <td>{{ s.locName }}</td>
-                    <td class="n">{{ s.howMany|default:"–" }}</td>
-                </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</section>
-{% endif %}
-
 <script>
 (function() {
     var commonName = "{{ common_name|escapejs }}";
@@ -137,6 +195,182 @@
             });
         })
         .catch(function() { bioEl.textContent = "Couldn't load the Wikipedia summary. Reload the page to try again."; });
+}());
+
+// ── Field guide: when it's here, recordings, Wikipedia passages ──────────────
+(function() {
+    var commonName = "{{ common_name|escapejs }}";
+
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+    function show(id, on) { var el = document.getElementById(id); if (el) el.hidden = !on; return el; }
+    function pct(rate) {
+        if (rate == null) return "";
+        if (rate <= 0) return "0%";
+        if (rate < 0.01) return "under 1%";
+        return Math.round(rate * 100) + "%";
+    }
+
+    // ── When to see it here ──
+    function renderSeason(season) {
+        var status = document.getElementById("season-status");
+        if (!status) return;
+        if (!season) {
+            status.textContent = "No past-year eBird data to chart for this bird here. The data covers the lower 48 states only.";
+            return;
+        }
+        status.hidden = true;
+        document.getElementById("season-summary").textContent = season.summary;
+        var trip = document.getElementById("season-trip");
+        trip.textContent = season.trip_note;
+        trip.hidden = !season.trip_note;
+
+        var weeks = season.weeks, peak = season.peak || 0;
+        var chart = document.getElementById("season-chart");
+        var months = document.getElementById("season-months");
+        var tip = document.getElementById("season-tip");
+        var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        var bars = "", labels = "", rows = "", lastMonth = null, peakShown = false;
+        weeks.forEach(function(w, i) {
+            var cls = "sbar", style = "", inner = "";
+            if (w.thin) cls += " is-thin";
+            else if (peak > 0 && w.rate > 0) style = ' style="height:' + Math.max(2, w.rate / peak * 100).toFixed(1) + '%"';
+            else cls += " is-zero";
+            if (w.wk === season.trip_week) cls += " is-trip";
+            if (!peakShown && !w.thin && peak > 0 && w.rate === peak) {
+                inner = '<span class="peak-label">' + pct(peak) + "</span>";
+                peakShown = true;
+            }
+            // Labels near the ends hug the edge instead of spilling off the chart
+            var edge = i < 3 ? " lab-left" : (i > weeks.length - 4 ? " lab-right" : "");
+            bars += '<div class="scol' + edge + '" data-i="' + i + '"><div class="' + cls + '"' + style + ">" + inner + "</div></div>";
+            labels += "<span>" + (w.month !== lastMonth ? MONTHS[w.month - 1] : "") + "</span>";
+            lastMonth = w.month;
+            rows += "<tr><td>" + esc(w.label) + "</td><td>" + (w.thin ? "too few checklists" : pct(w.rate)) +
+                "</td><td>" + Number(w.checklists).toLocaleString() + "</td></tr>";
+        });
+        chart.innerHTML = bars;
+        months.innerHTML = labels;
+        document.querySelector("#season-table tbody").innerHTML = rows;
+        chart.setAttribute("aria-label", "Bar chart. " + season.summary);
+        document.getElementById("season-body").hidden = false;
+
+        // Point at the trip's week; near an edge, hang the words inward.
+        var mark = document.getElementById("season-trip-mark");
+        var rowWidth = mark.parentElement.clientWidth;
+        var at = (season.trip_week - 0.5) / weeks.length * rowWidth;
+        mark.style.left = at + "px";
+        mark.classList.toggle("at-start", at < mark.offsetWidth / 2);
+        mark.classList.toggle("at-end", rowWidth - at < mark.offsetWidth / 2);
+
+        // Hover or arrow keys read one week
+        var active = -1;
+        function describe(w) {
+            if (w.thin) return "Week of " + w.label + ": too few checklists to say (" + w.checklists + ")";
+            return "Week of " + w.label + ": reported on " + pct(w.rate) + " of " +
+                Number(w.checklists).toLocaleString() + " checklists";
+        }
+        function activate(i) {
+            if (i < 0 || i >= weeks.length) return;
+            var cols = chart.querySelectorAll(".scol");
+            if (active >= 0) cols[active].classList.remove("is-active");
+            active = i;
+            cols[i].classList.add("is-active");
+            tip.textContent = describe(weeks[i]);
+            tip.hidden = false;
+            // Centre the tip over the bar, but keep it inside the chart.
+            var width = tip.parentElement.clientWidth;
+            var half = tip.offsetWidth / 2;
+            var centre = (i + 0.5) / weeks.length * width;
+            tip.style.left = Math.min(Math.max(centre, half), width - half) + "px";
+        }
+        function clear() {
+            if (active >= 0) chart.querySelectorAll(".scol")[active].classList.remove("is-active");
+            active = -1;
+            tip.hidden = true;
+        }
+        chart.addEventListener("mousemove", function(e) {
+            var rect = chart.getBoundingClientRect();
+            activate(Math.floor((e.clientX - rect.left) / rect.width * weeks.length));
+        });
+        chart.addEventListener("mouseleave", clear);
+        chart.addEventListener("focus", function() { activate(active >= 0 ? active : season.trip_week - 1); });
+        chart.addEventListener("blur", clear);
+        chart.addEventListener("keydown", function(e) {
+            var next = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: weeks.length - 1 }[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            activate(Math.max(0, Math.min(weeks.length - 1, next)));
+        });
+    }
+
+    // ── Listen ──
+    function renderSounds(result) {
+        var status = document.getElementById("listen-status");
+        if (!result || !result.sounds.length) {
+            status.textContent = "No recordings found for this species.";
+            return;
+        }
+        var html = "";
+        result.sounds.forEach(function(s) {
+            var credit = "Recorded by " + esc(s.recordist) + (s.place ? " in " + esc(s.place) : "") + ". " +
+                '<a href="' + esc(s.page) + '" target="_blank" rel="noopener">' + esc(s.catalogue) + "</a>, " +
+                (s.licence_url ? '<a href="' + esc(s.licence_url) + '" target="_blank" rel="noopener">' + esc(s.licence) + "</a>"
+                               : esc(s.licence)) + ".";
+            html += '<li class="sound"><p class="sound-head"><span class="sound-label">' + esc(s.label) + "</span>" +
+                (s.length ? ' <span class="muted num">' + esc(s.length) + "</span>" : "") + "</p>" +
+                '<audio controls preload="none" src="' + esc(s.file) + '"></audio>' +
+                '<p class="sound-credit">' + credit + "</p></li>";
+        });
+        var list = show("sounds", true);
+        list.innerHTML = html;
+        status.textContent = "Recordings from " + result.source + ".";
+        status.classList.add("sound-source");
+    }
+
+    // ── Wikipedia passages ──
+    function passage(id, title, text, wiki) {
+        if (!text) return;
+        var el = show(id, true);
+        el.innerHTML = (title ? '<p class="passage-title">' + esc(title) + "</p>" : "") +
+            "<p>" + esc(text) + "</p>" +
+            '<p class="passage-credit">From Wikipedia\'s article <a href="' + esc(wiki.url) + '" target="_blank" rel="noopener">' +
+            esc(wiki.title) + "</a>.</p>";
+    }
+    function renderWiki(wiki) {
+        if (!wiki) return;
+        passage("wiki-habitat", "", wiki.habitat, wiki);
+        passage("wiki-behavior", "", wiki.behavior, wiki);
+        passage("wiki-diet", "What it eats", wiki.diet, wiki);
+        passage("wiki-voice", "What it sounds like", wiki.voice, wiki);
+    }
+
+    var params = new URLSearchParams({
+        common_name: commonName,
+        radius: "{{ radius }}",
+        target_date: "{{ target_date }}"
+    });
+    {% if lat is not None %}params.set("lat", "{{ lat }}"); params.set("lon", "{{ lon }}");{% endif %}
+
+    fetch("{% url 'birds:species_guide' scientific_name %}?" + params.toString())
+        .then(function(r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+        })
+        .then(function(guide) {
+            renderSeason(guide.season);
+            renderSounds(guide.sounds);
+            renderWiki(guide.wiki);
+        })
+        .catch(function(e) {
+            console.error("BirdLens guide error:", e);
+            var season = document.getElementById("season-status");
+            if (season) season.textContent = "Couldn't load past years' checklists. Reload the page to try again.";
+            document.getElementById("listen-status").textContent = "Couldn't load recordings. Reload the page to try again.";
+        });
 }());
 </script>
 {% endblock %}

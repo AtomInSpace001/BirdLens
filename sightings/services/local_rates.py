@@ -50,6 +50,8 @@ _transformer = None
 _rates_path: str | None = None
 # (cx, cy, cell radius, week) -> (total checklists, {species: detections})
 _cache: dict[tuple, tuple[int, dict[str, int]]] = {}
+# (cells, the bird's dataset names) -> its 52 weeks there (get_local_year)
+_year_cache: dict[tuple, list[dict] | None] = {}
 _species: frozenset[str] | None = None  # every species rates20 tracks
 
 
@@ -189,6 +191,64 @@ def get_local_checklists(lat: float, lon: float, radius_km: float, target_date: 
     """
     survey = _local_survey(lat, lon, radius_km, target_date)
     return survey[0] if survey else None
+
+
+def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict] | None:
+    """One bird's year near the place: for each week, how many checklists
+    were submitted in the searched cells (2013-2023) and how many reported it.
+
+    names: the bird's names in the dataset, i.e. its current eBird name and
+    any older name it has in RENAMED (the dataset predates some renames).
+    Returns 52 dicts {"wk", "checklists", "detections"} in week order, or
+    None when the files are missing or unreadable, the bird isn't covered
+    (NOT_COVERED), or nobody birded the area in any week (outside the lower
+    48, the data has no checklists at all). Failures aren't cached.
+    """
+    names = sorted({name for name in names if name and name not in NOT_COVERED})
+    if not names:
+        return None
+    try:
+        cells = searched_cells(lat, lon, radius_km)
+    except Exception:
+        return None
+    cache_key = (tuple(sorted(cells)), tuple(names))
+    if cache_key in _year_cache:
+        return _year_cache[cache_key]
+
+    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
+    each_cell = " OR ".join(["(cx = ? AND cy = ?)"] * len(cells))
+    where = f"cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND ({each_cell})"
+    bounds = [min(xs), max(xs), min(ys), max(ys), *(n for cell in cells for n in cell)]
+    try:
+        con = duckdb.connect()
+        try:
+            totals = dict(con.execute(
+                f"SELECT wk, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE {where} GROUP BY wk",
+                [_denom_file(), *bounds],
+            ).fetchall())
+            found = dict(con.execute(
+                f"""
+                SELECT wk, SUM(detections)::BIGINT
+                FROM read_parquet(?)
+                WHERE species IN ({", ".join("?" * len(names))}) AND {where}
+                GROUP BY wk
+                """,
+                [_rates_file(), *names, *bounds],
+            ).fetchall())
+        finally:
+            con.close()
+    except Exception:
+        return None
+
+    if not any(totals.values()):
+        result = None
+    else:
+        result = [
+            {"wk": wk, "checklists": int(totals.get(wk) or 0), "detections": int(found.get(wk) or 0)}
+            for wk in range(1, 53)
+        ]
+    _year_cache[cache_key] = result
+    return result
 
 
 def _tracked_species() -> frozenset[str]:

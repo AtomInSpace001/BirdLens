@@ -1,0 +1,399 @@
+{
+  "about": "BirdLens field notes: practical guidance by bird family, written for BirdLens (by Claude, for review). Families are eBird's, matching us_birds.json; groups are the fallback for families without notes. Fields: where_to_look, watch_for, best_time, approach, settings, ethics.",
+  "families": {
+    "Anatidae": {
+      "where_to_look": "Open water of lakes, ponds, marshes, bays and slow rivers. Dabbling ducks feed in the shallows; diving ducks sit farther out on deeper water. City park ponds often hold birds used to people.",
+      "watch_for": "Preening, and the wing-flap a duck makes as it rises up after bathing. Courtship displays from late winter into spring. Dabblers spring straight up to take off; divers patter along the water first.",
+      "best_time": "Late fall through spring, when males wear breeding plumage. Early morning for calm water and clean reflections.",
+      "approach": "Get low at the water's edge: sit or kneel so the lens is near water level. Ducks flush from people walking upright, so use reeds as cover, or your car on refuge auto tours.",
+      "settings": "1/1000 s for swimming birds, 1/2500 s or faster for take-offs and flight. White patches blow out easily in sun, so dial in −0.3 to −0.7 EV.",
+      "ethics": "Don't flush resting or feeding flocks: in winter every flight costs energy they need. Don't feed bread."
+    },
+    "Passerellidae": {
+      "where_to_look": "Brushy edges, hedgerows, weedy fields and brush piles. Many feed on the ground under feeders. Juncos and White-throated Sparrows favor woodland edges in winter.",
+      "watch_for": "Ground scratching (towhees hop and kick back with both feet in leaf litter), and males singing from an exposed perch at the top of a shrub in spring.",
+      "best_time": "Spring for singing males on open perches; winter mornings when flocks feed along edges.",
+      "approach": "Sit quietly beside a brushy edge or feeder. Sparrows dive into cover when you approach but usually reappear within a few minutes if you stay still.",
+      "settings": "1/1000 s. Use a single focus point so the camera doesn't lock onto twigs in front of the bird. Shoot at the bird's eye level when it's on the ground.",
+      "ethics": "Pish sparingly and stop once a bird has shown itself. Stay on trails so you don't trample the cover they live in."
+    },
+    "Picidae": {
+      "where_to_look": "Mature trees, dead snags and woodland edges. Downy and Red-bellied Woodpeckers come to suet; flickers feed on ants on lawns.",
+      "watch_for": "Listen for drumming and tapping. Woodpeckers hitch up a trunk in short hops, so frame the spot just above the bird. Fresh wood chips below a tree mean a cavity is being dug.",
+      "best_time": "Late winter and spring for drumming and nest building; any morning at suet feeders.",
+      "approach": "Find an active tree and wait at a distance rather than following the bird. They work up one trunk, then drop to the base of the next tree.",
+      "settings": "1/1000 s for climbing birds, 1/2000 s or faster to freeze flying chips. Wait for the bird to turn its head toward you for a catchlight in the eye.",
+      "ethics": "Keep well back from nest holes in spring and keep visits short. Never tap on trees or nest holes."
+    },
+    "Corvidae": {
+      "where_to_look": "Almost everywhere: woods, parks, farms and towns. Blue Jays love oaks and feeders with peanuts. Magpies and ravens favor open western country.",
+      "watch_for": "Mobbing: crows and jays loudly gang up on hawks and owls, which is a good way to find raptors. Jays caching acorns in fall, and ravens playing in the wind.",
+      "best_time": "Fall, when jays cache acorns. Crows and ravens all year.",
+      "approach": "Corvids are wary and remember faces. Use your car as a blind, or visit the same place often so they get used to you.",
+      "settings": "Black birds lose detail: expose +0.3 to +0.7 EV and shoot in soft light so the feathers show their sheen. 1/1000 s perched, 1/2500 s in flight.",
+      "ethics": "Don't feed them in parks or along roads; it teaches them to approach people and cars."
+    },
+    "Parulidae": {
+      "where_to_look": "Leafy treetops and sunny edges, especially along water during migration. A few, like Ovenbirds and waterthrushes, walk the forest floor. Edges in the morning sun warm up first, draw insects, and draw warblers.",
+      "watch_for": "Constant motion as they pick insects from leaves. In migration they travel in mixed flocks with chickadees: find the chickadees and wait.",
+      "best_time": "Spring migration (late April to May in most of the US), before the leaves fully open. Fall migration (August to October) brings duller plumages.",
+      "approach": "Stand at a sunny edge or near water and let the flock pass you. Looking straight up gives poor angles, so pick spots where the canopy is at eye level: a ravine edge, a slope or a raised boardwalk.",
+      "settings": "1/1600 to 1/2500 s, continuous AF with a single point or small zone, and burst mode. Expect many misses; that's normal with warblers.",
+      "ethics": "Migrants are refuelling. Give them space and skip playback, especially on breeding territories."
+    },
+    "Icteridae": {
+      "where_to_look": "Marshes for Red-winged and Yellow-headed Blackbirds, fence posts in open fields for meadowlarks, tall shade trees for orioles, lawns and parking lots for grackles.",
+      "watch_for": "Males display on cattails and fence posts, spreading their wings and puffing up as they sing. Orioles come to orange halves and grape jelly in spring.",
+      "best_time": "Spring, when males display and sing from open perches.",
+      "approach": "Display perches get used again and again. Pick one, set up at a distance with the light behind you, and wait for the bird to return.",
+      "settings": "1/1000 s perched, 1/2500 s for displays and flight. Black birds need +0.3 to +0.7 EV; their iridescence shows best in low, direct sun.",
+      "ethics": "Stay back from nests and colonies. A blackbird scolding or diving at you means you're too close."
+    },
+    "Fringillidae": {
+      "where_to_look": "Feeders with sunflower and nyjer seed, weedy fields with thistles and seed heads, and conifers for crossbills and siskins in the winters they come south.",
+      "watch_for": "Flocks on seed heads: goldfinches on thistles, coneflowers and sunflowers in late summer. Northern finches come south only in some winters (irruptions), so check recent sightings.",
+      "best_time": "Late summer for goldfinches on flowers; winter for feeder flocks and irruptive finches.",
+      "approach": "Put a natural perch near a feeder. Birds land on it before feeding, so you can photograph them on a branch instead of the feeder.",
+      "settings": "1/1000 to 1/1600 s. Use f/7.1 to f/8 when several birds sit together.",
+      "ethics": "If you feed birds, clean feeders every week or two; finches spread eye disease and salmonella at dirty feeders."
+    },
+    "Turdidae": {
+      "where_to_look": "Lawns and open woods for robins, fields with fence lines and nest boxes for bluebirds, the forest floor for Hermit and Wood Thrushes. Fruiting trees draw flocks in fall and winter.",
+      "watch_for": "Robins run, stop and tilt their heads on lawns. Bluebirds drop from a perch to grab insects on the ground. Forest thrushes sing at dawn and dusk.",
+      "best_time": "Spring for singing; fall and winter for flocks at fruit trees.",
+      "approach": "Bluebirds return to the same fence posts and box tops, so set up and wait. Forest thrushes are shy: sit still near a trail where you hear one.",
+      "settings": "1/800 to 1/1000 s. Forest thrushes live in deep shade, so raise ISO and accept some noise to keep the eye sharp.",
+      "ethics": "Don't flush roosting winter flocks, and keep back from nests; robins often nest at eye level near people."
+    },
+    "Paridae": {
+      "where_to_look": "Woods, parks and backyards with trees. They come readily to feeders and lead winter mixed flocks.",
+      "watch_for": "Quick trips: a chickadee takes one seed, flies to a branch to hammer it open, then comes back. Learn that branch.",
+      "best_time": "Winter, when they visit feeders all day and flocks are easy to find.",
+      "approach": "Focus ahead of time on a natural perch near the feeder and wait for a bird to land on it.",
+      "settings": "1/1600 s or faster, since they rarely sit still. Single-point AF on the eye.",
+      "ethics": "Feeders are fine. Don't use playback near nest boxes in spring."
+    },
+    "Cardinalidae": {
+      "where_to_look": "Shrubby edges and backyards for cardinals, the forest canopy for tanagers, brushy fields and roadsides for Indigo Buntings, and feeders for grosbeaks in migration.",
+      "watch_for": "Males singing from the top of a tree or a wire in spring and summer. Cardinals feed early and late in the day.",
+      "best_time": "Spring and early summer for singing males; snowy winter mornings for cardinals at feeders.",
+      "approach": "Find a song perch and wait nearby. Buntings and tanagers come back to the same exposed perches.",
+      "settings": "1/1000 s. Bright red feathers lose detail before the camera warns you: underexpose about −0.3 EV and check the histogram.",
+      "ethics": "Never trim or bend branches around a nest for a clearer view; it exposes the nest to predators."
+    },
+    "Columbidae": {
+      "where_to_look": "Lawns, fields, roadsides, wires and feeders. Mourning Doves are common in open country almost everywhere.",
+      "watch_for": "Courtship bowing and cooing in spring. Doves sit on wires and branches in the morning sun.",
+      "best_time": "Early morning, when they sun themselves.",
+      "approach": "Doves along quiet country roads often let a car stop close by.",
+      "settings": "1/500 to 1/1000 s perched; 1/2500 s for the explosive take-off.",
+      "ethics": "Dove nests are flimsy platforms that fail if a parent is flushed; keep back from nests."
+    },
+    "Tyrannidae": {
+      "where_to_look": "Exposed perches at edges: fence posts, dead branches and wires near water or fields. Phoebes nest under bridges and eaves.",
+      "watch_for": "Sally flights: the bird darts out to catch an insect and usually returns to the same perch. Phoebes pump their tails.",
+      "best_time": "Late spring and summer; mid-morning, when insects are flying.",
+      "approach": "Once you see a bird return to a perch, frame the perch and wait. You'll get many chances.",
+      "settings": "1/1000 s perched; 1/3200 s or faster for catching insects in the air, with continuous AF.",
+      "ethics": "Skip playback. Flycatchers are territorial, and it pulls them away from feeding and nesting."
+    },
+    "Ardeidae": {
+      "where_to_look": "Shallow edges of ponds, marshes, rivers and tidal flats, plus ditches and wet fields. Green Herons hide on low branches over water.",
+      "watch_for": "Slow stalking, then a lightning strike for a fish. Egrets stir the water with their feet. In spring, look for breeding plumes and bright colors at the base of the bill.",
+      "best_time": "Early morning and evening, when they feed in calm water. Spring for breeding plumes.",
+      "approach": "Herons put up with slow, steady movement but flush at sudden moves. Boardwalks and wildlife drives let a feeding bird work its way closer to you.",
+      "settings": "1/500 s for a standing bird, 1/2500 s for a strike or take-off. On egrets, expose for the white: −0.7 to −1 EV in sun.",
+      "ethics": "Stay well back from rookeries (nesting colonies). A flushed heron loses fishing time and leaves eggs exposed."
+    },
+    "Accipitridae": {
+      "where_to_look": "Poles, fence posts and tree edges along open country and roads for Red-tailed Hawks; woodland edges and backyards with feeders for Cooper's Hawks; rivers and lakes with open water in winter for Bald Eagles.",
+      "watch_for": "Soaring on rising warm air from mid-morning. Hawks usually take off into the wind; a hawk that leans forward and lifts its tail is about to fly.",
+      "best_time": "Mid-morning onward for soaring birds. In fall migration, hawk watches on ridges and coasts see the most.",
+      "approach": "Your car is the best blind: a hawk on a roadside pole often stays for a stopped car but flies when a door opens.",
+      "settings": "1/1000 s perched, 1/2500 to 1/3200 s for take-off and flight. Against bright sky add +0.7 to +1.3 EV so the underside isn't a silhouette.",
+      "ethics": "Never bait raptors with live or fake prey. Keep clear of nests, and let a perched hawk stay perched."
+    },
+    "Laridae": {
+      "where_to_look": "Beaches, harbors, lakes, rivers and parking lots for gulls; coasts and big lakes with schools of small fish for terns; sandy beaches at dusk for Black Skimmers.",
+      "watch_for": "Terns hover, then plunge-dive. Skimmers fly low with the long lower bill slicing the water. Gulls follow boats and anglers.",
+      "best_time": "Summer for terns and skimmers; winter for the widest variety of gulls.",
+      "approach": "Sit still on the beach and let them fly past. Terns patrol the same stretch of water again and again.",
+      "settings": "1/2500 to 1/4000 s for diving terns. White birds need −0.3 to −1 EV.",
+      "ethics": "Respect fenced tern and skimmer nesting areas. If terns dive at you, you're too close to nests. Don't feed gulls."
+    },
+    "Troglodytidae": {
+      "where_to_look": "Brush piles, thickets and tangles; reeds for Marsh Wrens; cactus desert for Cactus Wrens. House Wrens use nest boxes.",
+      "watch_for": "A loud song from a small bird, often on a prominent perch, with its tail cocked up. Quick runs through tangles.",
+      "best_time": "Spring and early summer, when males sing from exposed perches.",
+      "approach": "Find the singer, then wait for it to pop up on its song post rather than following it into the brush.",
+      "settings": "1/1000 to 1/1600 s with single-point AF to get past twigs. Brush is dark: raise ISO rather than slowing the shutter.",
+      "ethics": "Playback stresses territorial wrens. Let them come to the edge of cover on their own."
+    },
+    "Mimidae": {
+      "where_to_look": "Shrubby edges and thickets for catbirds and Brown Thrashers, open suburbs and hedges for Northern Mockingbirds, desert scrub for western thrashers.",
+      "watch_for": "Mockingbirds sing from rooftops and treetops, sometimes at night, and flash white wing patches. Catbirds mew from inside shrubs.",
+      "best_time": "Spring, when they sing from exposed perches.",
+      "approach": "They hold territories and use the same high song perches every day; find one and wait.",
+      "settings": "1/1000 s perched; 1/2500 s for a mockingbird's wing-flashing.",
+      "ethics": "They defend nests fiercely. If one dives at you, you're too close, so back off."
+    },
+    "Hirundinidae": {
+      "where_to_look": "Over open water, fields and marshes where insects swarm; on wires, bare branches and nest boxes. Barn and Cliff Swallows nest under bridges.",
+      "watch_for": "Rows of swallows resting on wires on cool or windy days, and birds returning to nest boxes again and again.",
+      "best_time": "Spring and summer. Cool, cloudy mornings, when insects fly low and swallows rest more.",
+      "approach": "Photograph them perched first. For flight, pick a spot where they make passes over water and focus ahead at that distance.",
+      "settings": "1/3200 to 1/4000 s for flight, continuous AF with wide tracking. Expect a low keeper rate.",
+      "ethics": "Don't linger near nest openings; parents won't come in to feed while you're there."
+    },
+    "Sittidae": {
+      "where_to_look": "Tree trunks and big branches in woods and parks. They come to suet and sunflower feeders.",
+      "watch_for": "Climbing head-first down trunks, and wedging seeds into bark to hammer them open.",
+      "best_time": "Winter at feeders; any season in mature woods.",
+      "approach": "Focus on a trunk near a feeder. Nuthatches pause in their head-down pose before dropping to the feeder.",
+      "settings": "1/1000 to 1/1600 s. Trunk shots look best when the bird lifts its head, so wait for that pose.",
+      "ethics": "Keep back from nest holes in spring."
+    },
+    "Scolopacidae": {
+      "where_to_look": "Mudflats, beaches, flooded fields and shallow pond edges. On the coast, tide matters: birds feed on falling and low tides and gather in roosts at high tide.",
+      "watch_for": "Flocks probing mud, whole flocks turning together in flight, and Sanderlings running with the waves.",
+      "best_time": "Spring (April to May) and fall (July to October) migration. On the coast, a rising tide pushes birds toward the shore.",
+      "approach": "Get low at the edge of a flat before the tide rises, then stay still and let the birds feed toward you. Never walk toward a flock.",
+      "settings": "1/1600 s for feeding birds, 1/3200 s for flight. Shooting at eye level blurs both foreground and background.",
+      "ethics": "Migrants refuel here for flights of thousands of miles. Never walk or let dogs run through flocks."
+    },
+    "Cathartidae": {
+      "where_to_look": "Soaring over open country and ridges; roosting on towers, dead trees and water towers. Black Vultures are common in the Southeast.",
+      "watch_for": "Morning roosts where birds spread their wings to warm up in the sun. Turkey Vultures soar with wings in a shallow V and rock from side to side.",
+      "best_time": "Early morning at roosts, for the spread-wing pose.",
+      "approach": "Find a known roost and watch from your car or from a distance as the birds warm up.",
+      "settings": "Dark birds against sky need about +1 EV. 1/1600 s in flight.",
+      "ethics": "Keep away from roosts and nest sites, and never feed vultures."
+    },
+    "Sturnidae": {
+      "where_to_look": "Towns, farms, lawns and parking lots. Huge winter flocks roost in marshes and city trees.",
+      "watch_for": "Murmurations: swirling flocks at dusk before they settle into a winter roost. Iridescent spotted plumage in winter.",
+      "best_time": "Winter dusk for murmurations.",
+      "approach": "Lawns and parking lots let you get low and close without much effort; good birds for practice.",
+      "settings": "Iridescence needs low, direct sun and about +0.3 EV. For murmurations, try 1/30 to 1/60 s for motion trails or 1/2000 s to freeze the flock.",
+      "ethics": "Starlings were brought to North America and take nest holes from native birds. If you put up boxes for bluebirds, use entrance holes no bigger than 1½ inches to keep starlings out."
+    },
+    "Passeridae": {
+      "where_to_look": "Towns, farms, shopping centers and feeders: almost anywhere people live.",
+      "watch_for": "Dust-bathing, squabbling groups, and males displaying with drooped wings and puffed chests.",
+      "best_time": "Spring, for displaying males.",
+      "approach": "Very used to people, which makes them a good bird for practicing settings and composition.",
+      "settings": "1/1000 s. Use them to practice eye-level shots and clean backgrounds.",
+      "ethics": "House Sparrows were brought to North America and take over boxes meant for bluebirds and swallows, so check any nest boxes you put up."
+    },
+    "Vireonidae": {
+      "where_to_look": "Leafy canopy and forest edges. Red-eyed Vireos sing all day high in broadleaf trees; White-eyed Vireos stay in thickets.",
+      "watch_for": "Slower, more deliberate than warblers: they peer under leaves before grabbing a caterpillar.",
+      "best_time": "Late spring, when they arrive and sing all day.",
+      "approach": "Their slower pace gives you time to frame. Find a singer at the canopy edge from a slope or overlook.",
+      "settings": "1/1000 s. Light under the canopy is dappled, so expose for the bird, or pick an overcast day.",
+      "ethics": "Skip playback; vireos are territorial singers."
+    },
+    "Trochilidae": {
+      "where_to_look": "Flower gardens and feeders, tubular red and orange flowers, and forest edges and canyons in the West.",
+      "watch_for": "A male guarding a feeder or flower patch from a nearby perch: find that perch. In spring, males make U-shaped courtship dives.",
+      "best_time": "Late summer, when migrants and young birds crowd feeders. Feeding peaks early and late in the day.",
+      "approach": "Sit 10 to 15 feet from a feeder or flower patch; hummingbirds quickly ignore a person who stays still. Photograph them on the guard perch or at flowers rather than the feeder.",
+      "settings": "1/4000 s or faster to freeze wings, or about 1/250 s for a natural wing blur. The throat flashes color only when the bird faces you in the light.",
+      "ethics": "At feeders, mix one part sugar to four parts water with no red dye, and change it every few days in hot weather. Don't stand at a feeder so long that birds stop feeding."
+    },
+    "Charadriidae": {
+      "where_to_look": "Open beaches, mudflats, plowed fields, golf courses and gravel parking lots (Killdeer).",
+      "watch_for": "Run, stop, peck feeding. A Killdeer dragging a 'broken' wing is leading you away from its nest.",
+      "best_time": "Migration on beaches and flats. Killdeer are around all year in much of the US.",
+      "approach": "Plovers run in short spurts. Set up low ahead of a bird's path and let it run toward you.",
+      "settings": "1/1600 s. Get down to the bird's eye level on the sand.",
+      "ethics": "Piping and Snowy Plovers nest on open beaches and are protected: stay outside fenced areas. A Killdeer's broken-wing act means you're near its nest, so back away."
+    },
+    "Phalacrocoracidae": {
+      "where_to_look": "Lakes, rivers, bays and harbors; perched on pilings, buoys and dead trees over water.",
+      "watch_for": "Wing-drying: a cormorant holds its wings open on a perch after diving. Birds surfacing with a fish.",
+      "best_time": "Morning, when birds dry their wings in the sun.",
+      "approach": "Pilings and docks let you get close from public walkways.",
+      "settings": "Dark birds need +0.3 to +0.7 EV. Side light brings out the green eye and the scaly pattern on the back.",
+      "ethics": "Stay back from nesting and roosting colonies."
+    },
+    "Regulidae": {
+      "where_to_look": "Conifers and mixed woods in winter; shrubs and low branches in migration.",
+      "watch_for": "Constant wing-flicking and hovering at branch tips. Excited Ruby-crowned males flash a red crown.",
+      "best_time": "Fall and winter, often with chickadee flocks.",
+      "approach": "Kinglets are tame. Stand still where a flock moves through low branches.",
+      "settings": "1/2000 s with continuous AF; they never sit still.",
+      "ethics": "Skip playback: waiting with a feeding flock works just as well."
+    },
+    "Podicipedidae": {
+      "where_to_look": "Lakes, ponds and calm bays. Pied-billed Grebes in reedy ponds; Western and Clark's Grebes on big western lakes.",
+      "watch_for": "Diving and coming up somewhere else, spring courtship (Western and Clark's Grebes run across the water side by side), and chicks riding on a parent's back.",
+      "best_time": "Spring, for breeding plumage and displays.",
+      "approach": "Shoot low from the shore, or from a kayak at a respectful distance. A diving grebe usually comes up ahead of where it went down.",
+      "settings": "1/1600 s; 1/3200 s for running displays. A low angle gives water-level reflections.",
+      "ethics": "Grebes nest on floating platforms. Stay away from nesting marsh edges and keep boats back."
+    },
+    "Rallidae": {
+      "where_to_look": "Dense marsh vegetation. Coots and gallinules swim in open water; rails walk the edge of the reeds and the mud at low tide.",
+      "watch_for": "Rails step out at the marsh edge, especially at dawn and dusk and on falling tides in salt marshes.",
+      "best_time": "Dawn and dusk; low tide in salt marshes.",
+      "approach": "Sit quietly at a channel edge or on a boardwalk and wait. Patience works better than searching.",
+      "settings": "Light at the marsh edge is low: raise ISO and use 1/500 to 1/1000 s, metering on the bird.",
+      "ethics": "Never use playback for rails in the breeding season or for endangered rails; wait at the marsh edge instead."
+    },
+    "Bombycillidae": {
+      "where_to_look": "Fruit trees and shrubs: crabapples, junipers, hollies and mountain ash. Flocks wander in winter, following fruit.",
+      "watch_for": "Flocks passing berries from bill to bill, and catching insects over water in summer.",
+      "best_time": "Winter and early spring, when fruit trees are full.",
+      "approach": "Find a fruiting tree with a flock and wait. Birds come down to feed, then rest in a nearby tree.",
+      "settings": "1/1000 to 1/2000 s; f/8 when several birds share the frame.",
+      "ethics": "Let feeding flocks settle; don't flush them from fruit trees again and again."
+    },
+    "Alcedinidae": {
+      "where_to_look": "Perches over clear water along streams, ponds and lake edges.",
+      "watch_for": "A loud rattling call as it flies along the bank, hovering before a dive, and returns to favorite perches.",
+      "best_time": "Mornings; spring and summer, when adults are feeding young.",
+      "approach": "Kingfishers are wary. Find a favorite perch and set up well back, hidden, before the bird returns.",
+      "settings": "1/2000 s for a perched bird that may dive, 1/4000 s for the dive itself.",
+      "ethics": "They nest in burrows in stream banks. Keep away from banks with burrows in spring."
+    },
+    "Falconidae": {
+      "where_to_look": "Wires and poles in open country for American Kestrels; coasts, cities and cliffs for Peregrine Falcons; farmland in winter for Merlins chasing flocks.",
+      "watch_for": "Kestrels hovering over fields; Peregrines diving on pigeons and shorebirds; Crested Caracaras walking on the ground in Florida and Texas.",
+      "best_time": "Fall migration on the coasts; winter in open farmland.",
+      "approach": "Kestrels on roadside wires often stay put for a car that stops slowly.",
+      "settings": "1/2000 s for a perched bird that may fly; 1/4000 s for dives.",
+      "ethics": "Peregrines nest on cliffs and buildings. Keep well back from nests and follow cliff closures."
+    },
+    "Pandionidae": {
+      "where_to_look": "Coasts, rivers, lakes and reservoirs. Nests sit on platforms, towers and dead trees near water.",
+      "watch_for": "Hovering over water before a feet-first dive, and flying off with a fish held head-forward.",
+      "best_time": "Spring through summer; mornings, when they fish.",
+      "approach": "Find where they fish, such as the shallows below dams or coastal channels, and wait with the sun behind you.",
+      "settings": "1/3200 s for dives and splashes, continuous AF tracking. Add +0.3 to +0.7 EV against sky.",
+      "ethics": "If an Osprey on its nest calls, circles or stands up, you're too close. Photograph nests from a distance."
+    },
+    "Pelecanidae": {
+      "where_to_look": "Coasts and piers for Brown Pelicans; large inland lakes and reservoirs for American White Pelicans.",
+      "watch_for": "Brown Pelicans plunge-dive from the air; White Pelicans fish in groups, herding fish together.",
+      "best_time": "Mornings on piers and harbors; spring for breeding colors.",
+      "approach": "Pelicans on piers and in harbors are used to people. Frame them against water rather than sky.",
+      "settings": "1/2000 s for dives. White Pelicans need −0.7 EV in sun.",
+      "ethics": "Keep away from nesting islands. Never feed pelicans or leave fishing line behind."
+    },
+    "Threskiornithidae": {
+      "where_to_look": "Shallow marshes, mudflats and flooded fields in the Southeast and along the Gulf Coast; White-faced Ibises in the West.",
+      "watch_for": "Roseate Spoonbills sweeping their bills side to side through shallow water, and flocks flying to roosts at dusk.",
+      "best_time": "Morning and evening; winter and spring in Florida for spoonbills.",
+      "approach": "Wildlife drives and boardwalks give close views without walking toward the birds.",
+      "settings": "1/1000 s feeding, 1/2500 s in flight. Pink spoonbills lose detail easily in sun: −0.3 EV.",
+      "ethics": "Watch nesting colonies only from a distance."
+    },
+    "Strigidae": {
+      "where_to_look": "Daytime roosts in dense conifers, tree cavities and barns. Great Horned Owls in big trees at woodland edges; Burrowing Owls in open, dry country.",
+      "watch_for": "Crows and jays mobbing, and whitewash and pellets under a roost tree. Hooting at dusk and before dawn.",
+      "best_time": "Dusk and dawn for activity; winter for owls roosting in conifers.",
+      "approach": "Owls rarely move by day. View from a distance, take a few frames and leave. Don't try to get closer or wake a sleeping bird.",
+      "settings": "Low light: high ISO, wide aperture and 1/250 to 1/500 s for a still owl, with the camera braced or on a support.",
+      "ethics": "Never bait owls or use playback, and don't share roost locations publicly. Keep visits short. If an owl opens its eyes and watches you, you're too close."
+    },
+    "Tytonidae": {
+      "where_to_look": "Barns, silos, old buildings and hollow trees next to open grassland and farmland.",
+      "watch_for": "Hunting low over fields at dusk.",
+      "best_time": "Dusk.",
+      "approach": "Watch from a road or field edge at dusk. Never enter barns or buildings to find roosts.",
+      "settings": "Very low light: the highest ISO that still looks clean, the widest aperture, and 1/1000 s if you can get it for flight.",
+      "ethics": "Never bait owls or use playback, and don't share roost or nest locations publicly. Skip flash."
+    },
+    "Gaviidae": {
+      "where_to_look": "Large clear lakes in the north in summer; coasts, bays and big reservoirs in winter.",
+      "watch_for": "Long dives, wing-flaps after preening, and in summer, chicks riding on a parent's back.",
+      "best_time": "Summer on northern lakes at dawn, for mist and calm water.",
+      "approach": "From a kayak or canoe, stay well away and let the loon come closer on its own, or shoot from shore at narrow points.",
+      "settings": "Black-and-white plumage: expose for the white (about −0.3 EV) and check that the black keeps its detail. 1/1600 s.",
+      "ethics": "Stay at least 150 feet from loons, especially with chicks. A loon giving a tremolo call or rearing up on the water is alarmed."
+    },
+    "Gruidae": {
+      "where_to_look": "Fields, wet meadows and marshes. Huge gatherings roost on rivers (the Platte River in Nebraska in March) and on wildlife refuges in winter.",
+      "watch_for": "Dancing, with jumps and bows, in late winter and spring; flights out of roosts at sunrise and back at sunset.",
+      "best_time": "Sunrise and sunset at roosts; late winter and spring migration.",
+      "approach": "Use public viewing blinds and refuge roads, and stay in your car in fields.",
+      "settings": "For sunrise silhouettes, underexpose about −1 EV to keep the color. 1/2000 s for flights.",
+      "ethics": "Flushing a roost costs the whole flock a night's rest. Whooping Cranes are endangered: watch only from the places set aside for it."
+    },
+    "Recurvirostridae": {
+      "where_to_look": "Shallow lakes, salt ponds and mudflats, mostly in the West and along the coasts.",
+      "watch_for": "American Avocets sweeping their upturned bills through the water; Black-necked Stilts' long pink legs reflected in calm water.",
+      "best_time": "Spring, for breeding plumage (avocets' rusty heads).",
+      "approach": "Sit low at the edge and let birds feed toward you.",
+      "settings": "1/1600 s. A low angle gives reflections; −0.3 EV for white plumage.",
+      "ethics": "They nest in loose colonies and scold intruders loudly. If they call and circle you, back off."
+    },
+    "Phasianidae": {
+      "where_to_look": "Woodland edges and fields for Wild Turkeys, sagebrush for sage-grouse, forests for Ruffed Grouse, grassland for prairie-chickens.",
+      "watch_for": "Strutting turkeys and grouse displaying on their dancing grounds (leks) at dawn in spring; Ruffed Grouse drumming on logs.",
+      "best_time": "Dawn in spring, for displays.",
+      "approach": "At leks, arrive before first light and stay in a blind or your car until the birds leave.",
+      "settings": "Low dawn light: high ISO and 1/500 to 1/1000 s.",
+      "ethics": "Leks are easily disturbed and some grouse are declining. Follow any lek-viewing rules, and never walk onto a lek."
+    }
+  },
+  "groups": {
+    "raptor": {
+      "where_to_look": "Open country with perches (poles, fence posts, lone trees), woodland edges, and water for fish-eaters. Owls roost by day in dense trees.",
+      "watch_for": "Soaring on warm air from mid-morning, perched birds scanning the ground, and crows mobbing a hawk or owl.",
+      "best_time": "Mid-morning onward for soaring hawks; dawn and dusk for owls. Fall migration brings the most birds to ridges and coasts.",
+      "approach": "Use your car as a blind and stay inside. Let perched birds stay perched rather than walking toward them.",
+      "settings": "1/1000 s perched, 1/2500 s or faster in flight. Add +0.7 to +1.3 EV against bright sky.",
+      "ethics": "Never bait birds of prey or use playback for owls. Keep clear of nests, and don't share owl roost locations publicly."
+    },
+    "waterbird": {
+      "where_to_look": "Lakes, ponds, marshes, rivers and coasts. Shallow edges for wading birds, open water for diving birds.",
+      "watch_for": "Feeding: strikes, dives, and birds surfacing with fish. Wing-flaps after preening, and courtship displays in spring.",
+      "best_time": "Early morning for calm water and soft light; spring for breeding plumage.",
+      "approach": "Get low at the water's edge and move slowly. Boardwalks, piers and refuge drives let birds come to you.",
+      "settings": "1/1000 s for birds on the water, 1/2500 s for action. Expose for white feathers (−0.3 to −1 EV in sun).",
+      "ethics": "Stay well back from nesting colonies, and don't flush resting flocks."
+    },
+    "shorebird": {
+      "where_to_look": "Mudflats, beaches, flooded fields and shallow pond edges. On the coast, check the tide: birds feed as it falls and roost at high tide.",
+      "watch_for": "Feeding flocks probing the mud, and flocks wheeling together in flight.",
+      "best_time": "Spring (April to May) and fall (July to October) migration.",
+      "approach": "Get low at the edge before the tide pushes birds in, then stay still. Never walk toward a flock.",
+      "settings": "1/1600 s feeding, 1/3200 s in flight. Shoot at the bird's eye level.",
+      "ethics": "Migrants are refuelling for long flights. Never walk or let dogs run through flocks, and stay outside fenced nesting areas."
+    },
+    "warbler": {
+      "where_to_look": "Leafy treetops and sunny edges, especially near water during migration.",
+      "watch_for": "Constant motion as they pick insects from leaves, often in mixed flocks with chickadees.",
+      "best_time": "Spring migration (late April to May) and fall migration (August to October).",
+      "approach": "Stand at a sunny edge where the canopy is at eye level, such as a slope or raised boardwalk, and let the flock pass you.",
+      "settings": "1/1600 to 1/2500 s, continuous AF with a single point or small zone, burst mode.",
+      "ethics": "Skip playback; migrants are refuelling and breeding birds are defending territories."
+    },
+    "hummingbird": {
+      "where_to_look": "Flower gardens and feeders with tubular red and orange flowers.",
+      "watch_for": "A male guarding a feeder or flower patch from a nearby perch.",
+      "best_time": "Late summer, when migrants and young birds crowd feeders.",
+      "approach": "Sit still 10 to 15 feet from a feeder or flowers and wait.",
+      "settings": "1/4000 s or faster to freeze wings, or about 1/250 s for wing blur.",
+      "ethics": "Keep feeders clean (one part sugar to four parts water, no red dye) and don't crowd a feeder so long that birds stop feeding."
+    },
+    "songbird": {
+      "where_to_look": "Edges where two habitats meet (woods and field, shrubs and lawn), near water, and around feeders.",
+      "watch_for": "Singing males on exposed perches in spring, and birds that come back to the same perch.",
+      "best_time": "The first two hours after sunrise, when birds are most active and the light is warm.",
+      "approach": "Find a perch the bird uses, set up at a distance with the light behind you, and wait instead of following it.",
+      "settings": "1/1000 to 1/1600 s, single-point AF on the eye, and burst mode for small, quick birds.",
+      "ethics": "Keep back from nests, and skip playback in the breeding season."
+    },
+    "other": {
+      "where_to_look": "Check the habitat notes from Wikipedia below, and the recent sightings for where it's been seen lately.",
+      "watch_for": "Feeding, preening and display behavior; patient watching shows you where the bird goes next.",
+      "best_time": "Early morning and late afternoon, for both activity and soft light.",
+      "approach": "Move slowly, keep low and let the bird get used to you before moving closer.",
+      "settings": "1/1000 s for a still bird, 1/2500 s or faster for action.",
+      "ethics": "If the bird changes what it's doing because of you, you're too close; back off."
+    }
+  }
+}

@@ -498,6 +498,66 @@ def browser_flows():
 
         flow("[B9] about this place", b9)
 
+        # B10: species field guide: season chart, sounds, field notes
+        def b10():
+            birds = [
+                ("Junco hyemalis", "Dark-eyed Junco", "Purdue", 2),
+                ("Buteo platypterus", "Broad-winged Hawk", "Cape May", 5),
+            ]
+            for width in (1400, 390):
+                for sci, common, place, radius in birds:
+                    tag = f"[B10] {common} at {place}, {width}px"
+                    page = new_page(width)
+                    page.goto(f"{BASE}/species/{sci}/?{urlencode(params(place, radius, TODAY))}")
+                    page.wait_for_function(
+                        "document.querySelector('#listen-status').textContent.indexOf('Finding') < 0"
+                        " && document.querySelector('#season-status').hidden",
+                        timeout=60000,
+                    )
+                    check(f"{tag}: season chart shown", page.locator("#season-body").is_visible())
+                    summary = page.locator("#season-summary").inner_text()
+                    check(f"{tag}: season summary", summary.startswith(("Best here", "Here all year")), summary)
+                    log("INFO", f"{tag}: season", summary)
+                    check(f"{tag}: 52 weeks", page.locator("#season-chart .scol").count() == 52)
+                    mark = page.locator("#season-trip-mark").bounding_box()
+                    check(f"{tag}: trip marker on screen", mark and mark["x"] >= 0 and mark["x"] + mark["width"] <= width,
+                          str(mark))
+                    chart = page.locator("#season-chart")
+                    chart.scroll_into_view_if_needed()
+                    box = chart.bounding_box()
+                    page.mouse.move(box["x"] + box["width"] * 0.98, box["y"] + box["height"] * 0.9)
+                    tip = page.locator("#season-tip")
+                    tip_box = tip.bounding_box()
+                    check(f"{tag}: hovering a week explains it", tip.inner_text().startswith("Week of"), tip.inner_text())
+                    check(f"{tag}: week tip stays on screen",
+                          tip_box and tip_box["x"] >= 0 and tip_box["x"] + tip_box["width"] <= width, str(tip_box))
+                    sources = page.eval_on_selector_all("#sounds audio", "els => els.map(e => e.getAttribute('src'))")
+                    check(f"{tag}: recordings to play", 1 <= len(sources) <= 3 and all(sources), str(sources))
+                    check(f"{tag}: playback note", page.locator(".playback-note").is_visible())
+                    check(f"{tag}: where to look", len(page.locator("#where-h ~ .note-text").first.inner_text()) > 40)
+                    check(f"{tag}: photo notes", page.locator(".photo-notes dd").count() == 4)
+                    over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                    check(f"{tag}: fits the screen", over <= 1, f"{over}px too wide")
+                    page.screenshot(path=f"{OUT}/uf_species_{sci.split()[0].lower()}_{width}.png", full_page=True)
+                    page.close()
+
+            # Outside the lower 48: no chart, but sounds and notes still load
+            page = new_page()
+            page.goto(f"{BASE}/species/Corvus corax/?{urlencode(params('Anchorage', 10, TODAY))}")
+            page.wait_for_function("document.querySelector('#listen-status').textContent.indexOf('Finding') < 0",
+                                   timeout=60000)
+            page.wait_for_function("document.querySelector('#season-status').textContent.indexOf('Reading') < 0",
+                                   timeout=60000)
+            check("[B10] Alaska explains there's no chart",
+                  "lower 48" in page.locator("#season-status").inner_text() and page.locator("#season-body").is_hidden())
+            check("[B10] Alaska still has recordings", page.locator("#sounds audio").count() >= 1)
+
+            r = requests.get(f"{BASE}/species/Junco hyemalis/guide/",
+                             params={"common_name": "Dark-eyed Junco", "lat": "north", "lon": "-86"}, timeout=60)
+            check("[B10] guide ignores a bad place", r.status_code == 200 and r.json()["season"] is None)
+
+        flow("[B10] species field guide", b10)
+
         b.close()
         for miss in sorted(outside_misses):
             log("INFO", "[browser] another site didn't serve a file (photos, map tiles)", miss[:200])

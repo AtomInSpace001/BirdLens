@@ -40,7 +40,7 @@ jobs:
           - feature: Results and species API
             tests: birds.tests.test_results
           - feature: Species detail
-            tests: birds.tests.test_species_detail
+            tests: birds.tests.test_species_detail birds.tests.test_field_guide birds.tests.test_sounds birds.tests.test_wiki_sections
           - feature: Hotspot map
             tests: birds.tests.test_map
           - feature: Place search

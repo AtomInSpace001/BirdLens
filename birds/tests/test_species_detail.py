@@ -256,3 +256,122 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.mocks["fetch_species_counts"].side_effect = None
         self.assertEqual(self.page(HAWK[0]).context["taxon_id"], 5108)
         self.assertEqual(self.mocks["fetch_species_counts"].call_count, 2)
+
+
+def guide_url(sci):
+    return reverse("birds:species_guide", args=[sci])
+
+
+SOUNDS = {"source": "xeno-canto", "sounds": [{
+    "label": "Song", "file": "https://xeno-canto.org/1/download", "page": "https://xeno-canto.org/1",
+    "recordist": "Ann Recordist", "place": "Cape May, United States", "catalogue": "XC1",
+    "licence": "CC BY-NC-SA 4.0", "licence_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    "length": "0:30",
+}]}
+WIKI = {"title": "Cooper's hawk", "url": "https://en.wikipedia.org/wiki/Cooper%27s_hawk",
+        "habitat": "Woodland.", "behavior": "Ambush hunter.", "diet": "Birds.", "voice": None}
+# A bird around in autumn: 30 of 100 checklists in weeks 36-44
+YEAR = [{"wk": wk, "checklists": 100, "detections": 30 if 36 <= wk <= 44 else 1} for wk in range(1, 53)]
+
+
+class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
+    sounds = SOUNDS
+    wiki_sections = WIKI
+    local_year = YEAR
+    taxonomy = {"Cooper's Hawk": HAWK[0]}
+
+    def guide(self, sci=HAWK[0], **params):
+        query = {"common_name": HAWK[1], "radius": "10", "target_date": "2026-09-14",
+                 "lat": "38.935", "lon": "-74.906", **params}
+        response = self.client.get(guide_url(sci), {k: v for k, v in query.items() if v is not None})
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_answers_with_season_sounds_and_wikipedia(self):
+        guide = self.guide()
+        self.assertEqual(guide["sounds"], SOUNDS)
+        self.assertEqual(guide["wiki"], WIKI)
+        season = guide["season"]
+        self.assertEqual(len(season["weeks"]), 52)
+        self.assertEqual(season["trip_week"], 38)
+        self.assertEqual(season["peak"], 0.3)
+        self.assertTrue(season["summary"].startswith("Best here from"), season["summary"])
+        self.assertTrue(season["trip_note"].startswith("Your trip is in its best season here"))
+
+    def test_lookups_use_the_search_and_the_birds_names(self):
+        self.guide()
+        self.mocks["get_sounds"].assert_called_once_with(HAWK[0])
+        self.mocks["get_wiki_sections"].assert_called_once_with(HAWK[1], HAWK[0])
+        lat, lon, radius_km, names = self.mocks["get_local_year"].call_args.args
+        self.assertEqual((lat, lon, radius_km), (38.935, -74.906, 16))
+        self.assertEqual(names, {"Cooper's Hawk"})
+
+    def test_older_dataset_names_are_looked_up_too(self):
+        # The dataset predates the split that made Willet "Saltmarsh Willet"
+        self.client.get(guide_url("Tringa semipalmata"), {"common_name": "Saltmarsh Willet", "lat": "39", "lon": "-74"})
+        self.assertEqual(self.mocks["get_local_year"].call_args.args[3], {"Saltmarsh Willet", "Willet"})
+
+    def test_without_a_place_there_is_no_season(self):
+        guide = self.guide(lat=None, lon=None)
+        self.assertIsNone(guide["season"])
+        self.mocks["get_local_year"].assert_not_called()
+        self.assertEqual(guide["sounds"], SOUNDS)
+
+    def test_a_bad_place_is_ignored(self):
+        self.assertIsNone(self.guide(lat="north", lon="-74")["season"])
+        self.assertIsNone(self.guide(lat="95", lon="-74")["season"])
+        self.mocks["get_local_year"].assert_not_called()
+
+    def test_outside_the_local_data_there_is_no_season(self):
+        self.mocks["get_local_year"].return_value = None
+        guide = self.guide()
+        self.assertIsNone(guide["season"])
+        self.assertEqual(guide["wiki"], WIKI)
+
+    def test_each_part_fails_on_its_own(self):
+        for name, part in (("get_sounds", "sounds"), ("get_wiki_sections", "wiki"), ("get_local_year", "season")):
+            with self.subTest(part):
+                self.mocks[name].side_effect = RuntimeError(f"{part} broke")
+                guide = self.guide()
+                self.assertIsNone(guide[part])
+                others = {"sounds", "wiki", "season"} - {part}
+                self.assertTrue(all(guide[other] for other in others), guide)
+                self.mocks[name].side_effect = None
+
+
+class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
+    inat_all = [inat_result(*HAWK, count=90, taxon_id=5108)]
+
+    def test_sections_appear_in_trip_planning_order(self):
+        html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
+        order = ["When to see it here", "Listen", "Where to look", "Behavior", "Photographing it",
+                 "About this species"]
+        positions = [html.index(f">{heading}</h2>") for heading in order]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_family_notes_are_shown(self):
+        response = self.client.get(species_url(HAWK[0]), SEARCH)
+        notes = response.context["field_notes"]
+        self.assertEqual(notes["family"], "Accipitridae")
+        self.assertContains(response, notes["approach"])
+        self.assertContains(response, "BirdLens field notes for Hawks, Eagles, and Kites: general guidance for the family")
+
+    def test_birds_without_family_notes_get_their_groups(self):
+        response = self.client.get(species_url("Coccyzus americanus"), SEARCH)
+        self.assertIsNone(response.context["field_notes"]["family"])
+        self.assertContains(response, "general guidance for birds of this kind")
+
+    def test_every_sound_player_carries_the_playback_note(self):
+        self.assertContains(self.client.get(species_url(HAWK[0]), SEARCH),
+                            "Don't play recordings to call birds in")
+
+    def test_without_a_place_there_is_no_season_section(self):
+        response = self.client.get(species_url(HAWK[0]))
+        self.assertNotContains(response, ">When to see it here</h2>")
+        self.assertContains(response, "Photographing it")
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_page_asks_for_its_guide_with_the_search(self):
+        html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
+        self.assertIn(guide_url(HAWK[0]), html)
+        self.assertIn('params.set("lat", "38.935")', html)

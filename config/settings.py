@@ -175,6 +175,9 @@ if not DEBUG:
 
 # BirdLens data sources
 EBIRD_API_KEY = os.environ.get("EBIRD_API_KEY", "")
+# Bird sounds on species pages (https://xeno-canto.org/account). Without it,
+# recordings come from iNaturalist instead.
+XENO_CANTO_API_KEY = os.environ.get("XENO_CANTO_API_KEY", "")
 
 # Folder holding rates20.parquet and denom20.parquet (local eBird encounter
 # rates). When either file is missing, scoring falls back to iNaturalist and

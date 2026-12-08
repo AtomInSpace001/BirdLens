@@ -9,12 +9,12 @@ import json
 import math
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date
 from urllib.parse import quote
 
 import requests
 
+from core.lookups import LookupCache, run_all
 from locations.services.geocoder import HEADERS as NOMINATIM_HEADERS
 
 LAND_COVER_URL = (
@@ -38,7 +38,6 @@ WIKIPEDIA_SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/"
 HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 TIMEOUT = (4, 10)          # seconds to connect, seconds to answer
 OVERALL_TIMEOUT = 14       # longest the whole profile waits for its parts
-FAILURE_BACKOFF_SECONDS = 10 * 60
 KM_PER_DEGREE = 111.32
 M_TO_FT = 3.28084
 
@@ -131,8 +130,8 @@ SKIP_NAME_WORDS = re.compile(
 OPEN_ACCESS = {"OA", "RA"}  # open, restricted; not closed (XA) or unknown (UK)
 MAX_LANDS = 6
 
-_cache: dict[tuple, object] = {}
-_failed_at: dict[tuple, float] = {}
+# Each part's answers by (part, place), with a pause after a failure
+_lookups = LookupCache()
 
 
 class SourceError(Exception):
@@ -352,44 +351,19 @@ def _overview(lat, lon):
     }
 
 
-def _lookup(source, key, fn, *args):
-    """Run one lookup with its own cache and failure backoff.
-    Returns its answer, or None if it failed."""
-    cache_key = (source, key)
-    if cache_key in _cache:
-        return _cache[cache_key]
-    failed = _failed_at.get(cache_key)
-    if failed is not None and time.monotonic() - failed < FAILURE_BACKOFF_SECONDS:
-        return None
-    try:
-        result = fn(*args)
-    except Exception:
-        _failed_at[cache_key] = time.monotonic()
-        return None
-    _cache[cache_key] = result
-    _failed_at.pop(cache_key, None)
-    return result
-
-
 def get_place_profile(lat: float, lon: float, radius_km: int) -> dict:
     """Everything the results page says about a place. Parts that could not
     be looked up are None (public_lands is an empty list when there are none)."""
     point = (round(lat, 3), round(lon, 3))
     circle = point + (radius_km,)
-    jobs = {
-        "land_cover": ("land_cover", circle, _land_cover, lat, lon, radius_km),
-        "terrain": ("terrain", circle, _terrain, lat, lon, radius_km),
-        "region": ("region", point, _region, lat, lon),
-        "public_lands": ("public_lands", circle, _public_lands, lat, lon, radius_km),
-        "overview": ("overview", point, _overview, lat, lon),
-    }
-    pool = ThreadPoolExecutor(max_workers=len(jobs))
-    try:
-        futures = {name: pool.submit(_lookup, *job) for name, job in jobs.items()}
-        wait(futures.values(), timeout=OVERALL_TIMEOUT)
-        return {
-            name: future.result() if future.done() else None
-            for name, future in futures.items()
-        }
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+
+    def job(source, key, fn, *args):
+        return lambda: _lookups.lookup((source, key), fn, *args)
+
+    return run_all({
+        "land_cover": job("land_cover", circle, _land_cover, lat, lon, radius_km),
+        "terrain": job("terrain", circle, _terrain, lat, lon, radius_km),
+        "region": job("region", point, _region, lat, lon),
+        "public_lands": job("public_lands", circle, _public_lands, lat, lon, radius_km),
+        "overview": job("overview", point, _overview, lat, lon),
+    }, timeout=OVERALL_TIMEOUT)

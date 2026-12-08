@@ -11,13 +11,16 @@ from django.urls import reverse
 
 import requests
 
+from birds.field_guide import get_field_notes, season_chart
 from birds.services.solar import get_sun_times
+from birds.services.sounds import get_sounds
 from birds.services.weather import (
     FORECAST_DAYS,
     get_light_suggestions,
     get_shoot_suggestions,
     get_weather,
 )
+from birds.services.wiki_sections import get_wiki_sections
 from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_species_category, get_photo_appeal
 from locations.services.habitat import check_water_habitat
 from locations.services.place_profile import get_place_profile
@@ -30,10 +33,12 @@ from sightings.services.inaturalist import (
     season_for_date,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
+from core.lookups import run_all
 from sightings.services.local_rates import (
     RENAMED,
     get_local_checklists,
     get_local_rates,
+    get_local_year,
     searched_cells,
     week_window,
 )
@@ -583,7 +588,55 @@ def species_detail_view(request, scientific_name):
             "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
 
+    context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
     return render(request, "species_detail.html", context)
+
+
+# Longest a species page's guide waits for its sounds, Wikipedia and local data
+GUIDE_TIMEOUT = 15
+
+
+def _dataset_names(scientific_name: str, common_name: str) -> set[str]:
+    """The bird's names in the local eBird data: its current eBird name, any
+    older name it had (RENAMED), and the name the page shows."""
+    names = {common for common, sci in get_taxonomy().items() if sci == scientific_name}
+    names |= {old for old, sci in RENAMED.items() if sci == scientific_name}
+    if common_name:
+        names.add(common_name)
+    return names
+
+
+def _season(lat, lon, radius_km, scientific_name, common_name, target_date):
+    weeks = get_local_year(lat, lon, radius_km, _dataset_names(scientific_name, common_name))
+    return season_chart(weeks, target_date) if weeks else None
+
+
+def species_guide_view(request, scientific_name):
+    """JSON for the species page's field guide, loaded after the page:
+    the bird's year at the searched place (when there is one), recordings,
+    and Wikipedia passages. Each part is null when it can't be had, without
+    holding up the others."""
+    common_name = request.GET.get("common_name", "")[:100]
+    radius = _parse_radius(request.GET.get("radius", ""))
+    target_date = _parse_target_date(request.GET.get("target_date", ""))
+    try:
+        lat = float(request.GET.get("lat", ""))
+        lon = float(request.GET.get("lon", ""))
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            lat = lon = None
+    except ValueError:
+        lat = lon = None
+
+    jobs = {
+        "sounds": lambda: get_sounds(scientific_name),
+        "wiki": lambda: get_wiki_sections(common_name, scientific_name),
+    }
+    if lat is not None:
+        radius_km = round(radius * KM_PER_MILE)
+        jobs["season"] = lambda: _season(lat, lon, radius_km, scientific_name, common_name, target_date)
+    guide = run_all(jobs, timeout=GUIDE_TIMEOUT)
+    guide.setdefault("season", None)
+    return JsonResponse(guide)
 
 
 # ── Map page ─────────────────────────────────────────────────────────────────
