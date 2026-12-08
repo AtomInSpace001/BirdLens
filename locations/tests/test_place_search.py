@@ -60,6 +60,7 @@ class PlaceSearchTests(TestCase):
         self.assertEqual(kwargs["params"]["limit"], 5)
         # Nominatim's usage policy requires an identifying User-Agent
         self.assertTrue(kwargs["headers"]["User-Agent"].startswith("BirdLens/"))
+        self.assertNotIn("@", kwargs["headers"]["User-Agent"])
 
     def test_best_match_is_cached(self):
         self.search("Cape May")

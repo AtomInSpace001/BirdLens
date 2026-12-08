@@ -2,8 +2,10 @@ import requests
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 
+# Nominatim asks for an identifying User-Agent; the project page names
+# BirdLens without putting anyone's email in the code.
 HEADERS = {
-    "User-Agent": "BirdLens/1.0 (eashanraju@outlook.com)"
+    "User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"
 }
 
 
