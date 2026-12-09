@@ -1,9 +1,11 @@
 """Hotspot map: the page, the eBird hotspot proxy and the month-by-month species counts."""
 import re
 from datetime import date
+from pathlib import Path
 from unittest import mock
 
 import requests
+from django.contrib.staticfiles import finders
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
@@ -40,7 +42,7 @@ class MapPageTests(SimpleTestCase):
         self.assertIn('aria-current="page">Hotspot map<', self.html)
 
     def test_map_libraries_are_loaded(self):
-        for lib in ("leaflet@1.9.4", "maplibre-gl@", "leaflet.markercluster@"):
+        for lib in ("leaflet-1.9.4/leaflet.js", "maplibre-gl-5.24.1/", "leaflet.markercluster-1.5.3/"):
             self.assertIn(lib, self.html)
 
     def test_a_month_that_fails_to_load_offers_to_try_again(self):
@@ -66,6 +68,33 @@ class MapPageTests(SimpleTestCase):
     def test_birds_link_to_their_pages(self):
         self.assertIn(f'var SPECIES_URL = "{reverse("birds:species_detail", args=["SCI"])}";', self.html)
         self.assertIn("speciesUrl(b.scientific_name)", self.html)
+
+
+class MapLibrariesTests(SimpleTestCase):
+    """The map libraries are served by BirdLens itself, so the maps don't
+    depend on a public package site being up."""
+
+    def assets(self, html):
+        return re.findall(r'<(?:script|link)[^>]+(?:src|href)="([^"]+\.(?:js|css))"', html)
+
+    def test_both_map_pages_load_their_libraries_from_birdlens(self):
+        pages = {
+            "hotspot map": reverse("birds:map"),
+            "migration map": reverse("birds:species_migration", args=["Buteo platypterus"]),
+        }
+        for name, url in pages.items():
+            with self.subTest(name), mock.patch("birds.views.get_taxonomy", return_value={}):
+                assets = self.assets(self.client.get(url).content.decode())
+                libraries = [a for a in assets if "/vendor/" in a]
+                self.assertGreaterEqual(len(libraries), 4, assets)
+                for asset in assets:
+                    self.assertTrue(asset.startswith("/static/"), f"{name} loads {asset} from another site")
+                    self.assertIsNotNone(finders.find(asset.removeprefix("/static/")), f"{asset} is missing")
+
+    def test_each_library_ships_with_its_licence(self):
+        vendor = Path(finders.find("vendor/leaflet-1.9.4/leaflet.js")).parents[1]
+        for folder in vendor.iterdir():
+            self.assertTrue(any("LICEN" in f.name.upper() for f in folder.iterdir()), folder.name)
 
 
 @override_settings(EBIRD_API_KEY="test-key")

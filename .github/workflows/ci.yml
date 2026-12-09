@@ -156,6 +156,11 @@ jobs:
           test -n "$css"
           curl -fsS -o /dev/null "http://127.0.0.1:8000$css"
           echo "$css -> 200"
+          # The map libraries are served by BirdLens, not a public package site
+          leaflet=$(curl -fsS http://127.0.0.1:8000/map/ | grep -oE '/static/vendor/leaflet-[0-9.]+/leaflet\.[0-9a-f]+\.js' | head -n 1)
+          test -n "$leaflet"
+          curl -fsS -o /dev/null "http://127.0.0.1:8000$leaflet"
+          echo "$leaflet -> 200"
       - name: Gunicorn log
         if: always()
         run: |
