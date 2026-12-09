@@ -53,6 +53,7 @@ _cache: dict[tuple, tuple[int, dict[str, int]]] = {}
 # (cells, the bird's dataset names) -> its 52 weeks there (get_local_year)
 _year_cache: dict[tuple, list[dict] | None] = {}
 _species: frozenset[str] | None = None  # every species rates20 tracks
+_national: dict[str, float] | None = None  # get_national_shares, read once
 
 
 def _get_transformer():
@@ -262,6 +263,40 @@ def _tracked_species() -> frozenset[str]:
             con.close()
         _species = frozenset(species for (species,) in rows if species)
     return _species
+
+
+def get_national_shares() -> dict[str, float]:
+    """How commonly each bird is reported across the lower 48: the share of
+    all checklists in the data (every cell and week, 2013-2023) that report it.
+
+    Keyed by the dataset's common names (see RENAMED); birds in NOT_COVERED
+    are left out. Read once per process; {} when the files are missing or
+    unreadable, which isn't cached.
+    """
+    global _national
+    if _national is None:
+        try:
+            con = duckdb.connect()
+            try:
+                total = con.execute(
+                    "SELECT COALESCE(SUM(checklists), 0)::BIGINT FROM read_parquet(?)", [_denom_file()],
+                ).fetchone()[0]
+                rows = con.execute(
+                    "SELECT species, SUM(detections)::BIGINT FROM read_parquet(?) GROUP BY species",
+                    [_rates_file()],
+                ).fetchall()
+            finally:
+                con.close()
+        except Exception:
+            return {}
+        if not total:
+            return {}
+        _national = {
+            species: min(det / total, 1.0)
+            for species, det in rows
+            if species and det and species not in NOT_COVERED
+        }
+    return _national
 
 
 def get_local_rates(

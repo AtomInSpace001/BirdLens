@@ -123,6 +123,8 @@ class StubbedSourcesMixin:
     taxon_profile: dict | None = None  # get_taxon_profile's answer (species pages without a search)
     migration: dict | None = None      # get_migration's answer (the migration map's data)
     has_migration = False              # has_migration_data's answer (whether species pages link the map)
+    national_shares: dict = {}         # get_national_shares' answer; {} without local data
+    all_paths: dict | None = None      # get_all_paths' answer (the Migration page's birds)
 
     def setUp(self):
         super().setUp()
@@ -145,6 +147,8 @@ class StubbedSourcesMixin:
             "get_taxon_profile": {"return_value": self.taxon_profile},
             "get_migration": {"return_value": self.migration},
             "has_migration_data": {"return_value": self.has_migration},
+            "get_national_shares": {"return_value": dict(self.national_shares)},
+            "get_all_paths": {"return_value": self.all_paths},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

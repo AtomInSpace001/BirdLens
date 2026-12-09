@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Birds — BirdLens{% endblock %}
+
+{% block content %}
+<header class="birds-hero">
+    <h1 class="display">Birds</h1>
+    <p class="lede">Look up any of the {{ bird_count }} birds on the US list for its field guide, sounds and migration map.</p>
+</header>
+
+<form class="bird-search" id="bird-search" method="get" action="{% url 'birds:bird_index' %}" role="search"
+      data-group="{{ group }}">
+    <label class="field-label" for="bird-q">Search for a bird</label>
+    <div class="search-row">
+        <input class="text-input" type="search" id="bird-q" name="q" value="{{ query }}"
+               placeholder="A name, like Red-tailed Hawk, owl or Buteo" autocomplete="off" spellcheck="false">
+        {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+        <button class="btn btn-primary" type="submit">Search</button>
+    </div>
+</form>
+
+<div class="bird-results" id="bird-results" aria-busy="false">
+    {% include "partials/bird_results.html" %}
+</div>
+<p class="sr-only" id="bird-announce" aria-live="polite"></p>
+
+{% if has_data %}
+<p class="muted small bird-note">How often it's reported: the share of all eBird checklists in the lower 48 states, 2013 to 2023, that list the bird. A bird with a small range can still be easy to find in the right place, even when few checklists across the country report it.</p>
+{% endif %}
+
+<script>
+(function() {
+    var form = document.getElementById("bird-search");
+    var input = document.getElementById("bird-q");
+    var results = document.getElementById("bird-results");
+    var announce = document.getElementById("bird-announce");
+    var state = { q: input.value.trim(), group: form.dataset.group || "", all: /[?&]all=1(&|$)/.test(location.search) };
+    var timer = null, request = 0;
+
+    function query(partial) {
+        var params = new URLSearchParams();
+        if (state.q) params.set("q", state.q);
+        if (state.group) params.set("group", state.group);
+        if (state.all) params.set("all", "1");
+        if (partial) params.set("partial", "1");
+        var text = params.toString();
+        return form.action + (text ? "?" + text : "");
+    }
+
+    // Swap in the results for the current search; `focus` names the control
+    // to put focus back on, as the old one is replaced
+    function load(focus) {
+        var mine = ++request;
+        results.setAttribute("aria-busy", "true");
+        fetch(query(true), { headers: { "Accept": "text/html" } })
+            .then(function(r) {
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                return r.text();
+            })
+            .then(function(html) {
+                if (mine !== request) return;   // a newer search has gone out
+                results.innerHTML = html;
+                results.setAttribute("aria-busy", "false");
+                history.replaceState(null, "", query(false));
+                var status = document.getElementById("bird-status");
+                announce.textContent = status ? status.textContent.replace(/\s+/g, " ").trim() : "";
+                var target = focus && results.querySelector(focus);
+                if (target) {
+                    target.focus();
+                    target.scrollIntoView({ block: "nearest" });
+                }
+            })
+            .catch(function() {
+                // Fall back to loading the page itself
+                if (mine === request) location.href = query(false);
+            });
+    }
+
+    input.addEventListener("input", function() {
+        clearTimeout(timer);
+        timer = setTimeout(function() {
+            var q = input.value.trim();
+            if (q === state.q) return;
+            state.q = q;
+            state.all = false;
+            load();
+        }, 200);
+    });
+
+    form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        clearTimeout(timer);
+        state.q = input.value.trim();
+        state.all = false;
+        load();
+    });
+
+    results.addEventListener("click", function(e) {
+        var chip = e.target.closest("a.chip[data-group]");
+        var more = e.target.closest("a.bird-more");
+        if (chip) {
+            e.preventDefault();
+            state.group = chip.dataset.group;
+            state.all = false;
+            load('a.chip[data-group="' + state.group + '"]');
+        } else if (more) {
+            e.preventDefault();
+            state.all = more.dataset.more === "all";
+            load("a.bird-more");
+        } else if (e.target.closest("#bird-status a")) {
+            // "See all matches": every group
+            e.preventDefault();
+            state.group = "";
+            state.all = false;
+            load('a.chip[data-group=""]');
+        }
+    });
+})();
+</script>
+{% endblock %}

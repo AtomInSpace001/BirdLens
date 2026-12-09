@@ -1,0 +1,29 @@
+<div class="chip-group bird-groups" role="group" aria-label="Show a group of birds">
+    {% for g in groups %}
+    <a class="chip" href="{{ g.url }}" data-group="{{ g.key }}"{% if g.key == group %} aria-current="true"{% endif %}>{{ g.name }} <span class="chip-count">{{ g.count }}</span></a>
+    {% endfor %}
+</div>
+
+<p class="bird-status" id="bird-status">{{ status }}{% if status_link %} <a href="{{ status_link.url }}">{{ status_link.text }}</a>.{% endif %}</p>
+
+{% if rows %}
+<ol class="bird-list">
+    {% for row in rows %}
+    <li class="bird-row">
+        <div class="bird-row-names">
+            <a class="bird-row-name" href="{{ row.detail_url }}">{{ row.bird.common_name }}</a>
+            <span class="sci">{{ row.bird.scientific_name }}</span>
+        </div>
+        <div class="bird-row-family">{{ row.bird.family }}{% if row.bird.old_names %}. Formerly {{ row.bird.old_names|join:", " }}{% endif %}</div>
+        <div class="bird-row-share">{{ row.share_text }}</div>
+        <div class="bird-row-map">{% if row.map_url %}<a href="{{ row.map_url }}">Migration map</a>{% endif %}</div>
+    </li>
+    {% endfor %}
+</ol>
+{% endif %}
+
+{% if more %}
+<a class="btn btn-quiet bird-more" href="{{ show_all_url }}" data-more="all">Show all {{ total }}</a>
+{% elif show_fewer_url %}
+<a class="btn btn-quiet bird-more" href="{{ show_fewer_url }}" data-more="fewer">Show fewer</a>
+{% endif %}

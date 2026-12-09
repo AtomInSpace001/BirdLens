@@ -1,0 +1,378 @@
+{% extends "base.html" %}
+
+{% block title %}Migration — BirdLens{% endblock %}
+
+{% block content %}
+<header class="birds-hero">
+    <h1 class="display">Migration</h1>
+    <p class="lede">Which birds are on the move across the lower 48, week by week, from 11 years of eBird checklists, and a map of where each one goes.</p>
+</header>
+
+<form class="bird-search" id="map-find" method="get" action="{% url 'birds:migration' %}" role="search">
+    <label class="field-label" for="map-find-q">Find a bird's migration map</label>
+    <div class="search-row">
+        <input class="text-input" type="search" id="map-find-q" name="q" value="{{ query }}"
+               placeholder="A name, like Sandhill Crane or warbler" autocomplete="off" spellcheck="false">
+        <button class="btn btn-primary" type="submit">Search</button>
+    </div>
+</form>
+<div class="map-find-results" id="map-find-results">{% include "partials/migration_search.html" %}</div>
+<p class="sr-only" id="map-find-announce" aria-live="polite"></p>
+
+<section class="data-section moving" aria-labelledby="moving-h">
+    <h2 class="heading" id="moving-h">On the move</h2>
+    <p class="guide-status" id="moving-status" role="status">Working out which birds are on the move…</p>
+    <div id="moving-body" hidden>
+        <div class="moving-week">
+            <button type="button" class="btn btn-quiet moving-step" id="moving-prev"><span aria-hidden="true">‹</span><span class="sr-only">Week before</span></button>
+            <p class="moving-week-name">Week of <strong id="moving-week-name"></strong></p>
+            <button type="button" class="btn btn-quiet moving-step" id="moving-next"><span aria-hidden="true">›</span><span class="sr-only">Week after</span></button>
+            <button type="button" class="link-btn moving-today" id="moving-today" hidden>Back to this week</button>
+        </div>
+        <div class="moving-filters">
+            <label class="moving-where" for="moving-where">Where
+                <select class="select" id="moving-where">
+                    <option value="">Anywhere in the lower 48</option>
+                </select>
+            </label>
+            <div class="chip-group moving-groups" id="moving-groups" role="group" aria-label="Show a group of birds"></div>
+        </div>
+        <div class="move-chart-wrap">
+            <div class="move-chart" id="move-chart" tabindex="0" role="slider" aria-label="Week"
+                 aria-valuemin="1" aria-valuemax="52" aria-describedby="move-help"></div>
+            <div class="move-months" id="move-months" aria-hidden="true"></div>
+            <div class="move-pick-row" aria-hidden="true"><span id="move-pick"></span></div>
+            <div class="move-tip" id="move-tip" hidden></div>
+        </div>
+        <p class="muted small move-help" id="move-help">Each bar counts the birds on the move that week. Click a bar, or use the arrow keys, to pick a week.</p>
+
+        <h3 class="subheading moving-count" id="moving-count" tabindex="-1" aria-live="polite"></h3>
+        <ol class="move-list" id="move-list"></ol>
+        <div class="moving-empty" id="moving-empty" hidden>
+            <p id="moving-empty-text"></p>
+            <button type="button" class="btn btn-quiet" id="moving-ahead">Go to the next week with birds on the move</button>
+        </div>
+        <button type="button" class="btn btn-quiet move-more" id="move-more" hidden></button>
+    </div>
+</section>
+
+<section class="data-section moving-notes" aria-labelledby="moving-how-h">
+    <h2 class="heading" id="moving-how-h">How BirdLens works it out</h2>
+    <ul class="tips">
+        <li>A bird is on the move when the middle of its eBird reports in a flyway shifts more than 250 km (155 miles) in spring, from late February to mid-June, or in fall, from late July to early December. Its migration map draws those shifts as arrows.</li>
+        <li>The flyways are longitude bands, a rough stand-in for the Pacific, Central, Mississippi and Atlantic flyways. The Far West is everything west of 112°W, the line through Salt Lake City and Phoenix. The Rockies and Great Plains run east to 95°W, just west of Kansas City, and the Midwest and Mississippi Valley east to 84°W, just east of Cincinnati and Atlanta. The East is the rest.</li>
+        <li>The data covers the lower 48 states, from 2013 to 2023. Distances are within the lower 48: birds that go on to Canada or South America fly much further.</li>
+        <li>Birds that move short distances, or whose reports stay spread across the country all year, aren't listed, though many of them move too. Their maps still show where they're reported each week.</li>
+        <li>The most reported birds come first, so the ones you're likeliest to find lead each list.</li>
+    </ul>
+</section>
+
+{{ page_data|json_script:"migration-data" }}
+<script>
+(function() {
+    var PAGE = JSON.parse(document.getElementById("migration-data").textContent);
+    var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
+                  "September", "October", "November", "December"];
+    var DAY = 86400000;
+    var birds = [], week = PAGE.week, group = PAGE.group, where = PAGE.where, expanded = false, counts = [];
+
+    function esc(s) {
+        return String(s).replace(/[&<>"']/g, function(c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+    function el(id) { return document.getElementById(id); }
+
+    // ── Weeks: each is named by its Monday, or January 1 (as on each bird's map) ──
+    function weekStart(wk) {
+        var jan4 = Date.UTC(PAGE.year, 0, 4);
+        var monday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY + (wk - 1) * 7 * DAY;
+        return new Date(Math.max(monday, Date.UTC(PAGE.year, 0, 1)));
+    }
+    function weekLabel(wk) {
+        var d = weekStart(wk);
+        return MONTHS[d.getUTCMonth()] + " " + d.getUTCDate();
+    }
+    function weekWords(wk) {
+        var d = weekStart(wk), day = d.getUTCDate(), month = MONTHS[d.getUTCMonth()];
+        return day <= 10 ? "early " + month : day <= 20 ? "mid-" + month : "late " + month;
+    }
+    function countOf(n, key) {
+        var nouns = PAGE.nouns[key || ""];
+        return n.toLocaleString() + " " + (n === 1 ? nouns[0] : nouns[1]);
+    }
+
+    // ── Who's moving ──
+    function pathsIn(bird, wk) {
+        return bird.paths.filter(function(p) { return p.from <= wk && wk <= p.to && (!where || p.flyway === where); });
+    }
+    function moversIn(wk, key) {
+        return birds.filter(function(b) { return (!key || b.group === key) && pathsIn(b, wk).length; });
+    }
+    function weekCounts(key) {
+        var c = [];
+        for (var wk = 1; wk <= 52; wk++) c.push(moversIn(wk, key).length);
+        return c;
+    }
+    function andList(items) {
+        return items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+    }
+    // "Heading north through the Atlantic and Mississippi flyways · up to 900 miles · early April to late May";
+    // with a region picked, just its own flyway: "Heading north · about 900 miles · ..."
+    function describe(bird, wk) {
+        var paths = pathsIn(bird, wk), directions = [], flyways = [];
+        paths.forEach(function(p) {
+            if (directions.indexOf(p.direction) < 0) directions.push(p.direction);
+            flyways.push(p.flyway);
+        });
+        var text = "Heading " + andList(directions);
+        if (!where) {
+            text += flyways.length === 4 ? " through all four flyways" :
+                " through the " + andList(flyways) + " flyway" + (flyways.length > 1 ? "s" : "");
+        }
+        var from = Math.min.apply(null, paths.map(function(p) { return p.from; }));
+        var to = Math.max.apply(null, paths.map(function(p) { return p.to; }));
+        var miles = Math.max.apply(null, paths.map(function(p) { return p.miles; }));
+        return text + " · " + (paths.length > 1 ? "up to " : "about ") + miles.toLocaleString() + " miles · " +
+            weekWords(from) + " to " + weekWords(to);
+    }
+    function inWhere() {
+        return where ? " in " + PAGE.regions[where] : "";
+    }
+
+    // ── Drawing ──
+    function renderChart() {
+        var chart = el("move-chart"), peak = Math.max.apply(null, counts), bars = "", months = "", lastMonth = -1;
+        var peakShown = false;
+        counts.forEach(function(n, i) {
+            var cls = "mbar" + (n ? "" : " is-zero") + (i + 1 === week ? " is-picked" : "");
+            var style = n ? ' style="height:' + Math.max(2, n / peak * 100).toFixed(1) + '%"' : "";
+            var inner = "";
+            if (!peakShown && n && n === peak) {
+                inner = '<span class="move-peak">' + n + "</span>";
+                peakShown = true;
+            }
+            var edge = i < 3 ? " move-at-start" : (i > 48 ? " move-at-end" : "");
+            bars += '<div class="mcol' + edge + (i + 1 === week ? " is-picked" : "") + '" data-week="' + (i + 1) + '">' +
+                '<div class="' + cls + '"' + style + ">" + inner + "</div></div>";
+            var month = weekStart(i + 1).getUTCMonth();
+            months += "<span>" + (month !== lastMonth ? MONTHS[month].slice(0, 3) : "") + "</span>";
+            lastMonth = month;
+        });
+        chart.innerHTML = bars;
+        el("move-months").innerHTML = months;
+        chart.setAttribute("aria-valuenow", week);
+        // The count is read out by the list's heading, which follows
+        chart.setAttribute("aria-valuetext", "Week of " + weekLabel(week));
+
+        // Point at the picked week; near an edge, hang the words inward
+        var mark = el("move-pick");
+        mark.textContent = weekLabel(week);
+        var rowWidth = mark.parentElement.clientWidth;
+        var at = (week - 0.5) / 52 * rowWidth;
+        mark.style.left = at + "px";
+        mark.classList.toggle("at-start", at < mark.offsetWidth / 2);
+        mark.classList.toggle("at-end", rowWidth - at < mark.offsetWidth / 2);
+    }
+
+    function renderGroups(movers) {
+        var byGroup = {};
+        movers.forEach(function(b) { byGroup[b.group] = (byGroup[b.group] || 0) + 1; });
+        var chips = [["", "All", movers.length]].concat(PAGE.groups.map(function(g) {
+            return [g[0], g[1], byGroup[g[0]] || 0];
+        }));
+        el("moving-groups").innerHTML = chips.map(function(c) {
+            var on = c[0] === group;
+            return '<button type="button" class="chip' + (on ? " is-selected" : "") + '" data-group="' + c[0] +
+                '" aria-pressed="' + on + '">' + esc(c[1]) + ' <span class="chip-count">' + c[2] + "</span></button>";
+        }).join("");
+    }
+
+    function renderList() {
+        var movers = moversIn(week, ""), shown = moversIn(week, group);
+        renderGroups(movers);
+        var list = el("move-list"), more = el("move-more"), empty = el("moving-empty");
+        if (shown.length) {
+            el("moving-count").textContent = countOf(shown.length, group) + " on the move" + inWhere() +
+                " the week of " + weekLabel(week);
+            var rows = expanded ? shown : shown.slice(0, PAGE.shown);
+            list.innerHTML = rows.map(function(b) {
+                return '<li class="move-row"><a class="move-row-name" href="' + esc(b.url) + "?week=" + week + '">' +
+                    esc(b.name) + '</a><span class="move-row-detail">' + esc(describe(b, week)) + "</span></li>";
+            }).join("");
+            list.hidden = false;
+            empty.hidden = true;
+        } else {
+            el("moving-count").textContent = "No " + PAGE.nouns[group || ""][1] + " on the move" + inWhere() +
+                " the week of " + weekLabel(week);
+            list.innerHTML = "";
+            list.hidden = true;
+            el("moving-empty-text").textContent = "BirdLens finds no " + PAGE.nouns[group || ""][1] + " moving far " +
+                (where ? "through " + PAGE.regions[where] : "across the lower 48") + " this week. " +
+                "Spring migration runs from late February to mid-June, and fall migration from late July to early December.";
+            empty.hidden = false;
+            el("moving-ahead").hidden = !counts.some(function(n) { return n > 0; });
+        }
+        more.hidden = shown.length <= PAGE.shown;
+        more.textContent = expanded ? "Show fewer" : "Show all " + shown.length.toLocaleString();
+        more.setAttribute("aria-expanded", String(expanded));
+    }
+
+    function render() {
+        counts = weekCounts(group);
+        el("moving-week-name").textContent = weekLabel(week);
+        el("moving-prev").disabled = week <= 1;
+        el("moving-next").disabled = week >= 52;
+        el("moving-today").hidden = week === PAGE.thisWeek;
+        renderChart();
+        renderList();
+        // Maps found by the search open at the week picked here
+        document.querySelectorAll("#map-find-results a.map-find-hit").forEach(function(a) {
+            a.href = a.href.split("?")[0] + "?week=" + week;
+        });
+        syncUrl();
+    }
+
+    function setWeek(wk) {
+        wk = Math.max(1, Math.min(52, wk));
+        if (wk === week) return;
+        week = wk;
+        expanded = false;
+        render();
+    }
+
+    function syncUrl() {
+        var params = new URLSearchParams();
+        var q = el("map-find-q").value.trim();
+        if (q) params.set("q", q);
+        if (week !== PAGE.thisWeek) params.set("week", week);
+        if (group) params.set("group", group);
+        if (where) params.set("where", where);
+        var text = params.toString();
+        history.replaceState(null, "", location.pathname + (text ? "?" + text : ""));
+    }
+
+    // ── Controls ──
+    el("moving-prev").addEventListener("click", function() { setWeek(week - 1); });
+    el("moving-next").addEventListener("click", function() { setWeek(week + 1); });
+    el("moving-today").addEventListener("click", function() { setWeek(PAGE.thisWeek); });
+    el("moving-ahead").addEventListener("click", function() {
+        for (var step = 1; step < 52; step++) {
+            var wk = (week - 1 + step) % 52 + 1;
+            if (counts[wk - 1]) { setWeek(wk); break; }
+        }
+        el("moving-count").focus();
+    });
+    var whereSelect = el("moving-where");
+    Object.keys(PAGE.regions).forEach(function(flyway) {
+        var region = PAGE.regions[flyway];
+        whereSelect.add(new Option(region.charAt(0).toUpperCase() + region.slice(1) + " (" + flyway + " flyway)", flyway));
+    });
+    whereSelect.value = where;
+    whereSelect.addEventListener("change", function() {
+        where = whereSelect.value;
+        expanded = false;
+        render();
+    });
+    el("moving-groups").addEventListener("click", function(e) {
+        var chip = e.target.closest("button[data-group]");
+        if (!chip) return;
+        group = chip.dataset.group;
+        expanded = false;
+        render();
+        var again = el("moving-groups").querySelector('button[data-group="' + group + '"]');
+        if (again) again.focus();
+    });
+    el("move-more").addEventListener("click", function() {
+        expanded = !expanded;
+        renderList();
+        if (!expanded) el("move-more").scrollIntoView({ block: "nearest" });
+    });
+
+    var chart = el("move-chart"), tip = el("move-tip");
+    chart.addEventListener("click", function(e) {
+        var col = e.target.closest(".mcol");
+        if (col) setWeek(Number(col.dataset.week));
+    });
+    chart.addEventListener("mousemove", function(e) {
+        var col = e.target.closest(".mcol");
+        if (!col) return;
+        var wk = Number(col.dataset.week);
+        tip.textContent = "Week of " + weekLabel(wk) + ": " + countOf(counts[wk - 1], group) + " on the move";
+        tip.hidden = false;
+        var width = tip.parentElement.clientWidth, half = tip.offsetWidth / 2;
+        tip.style.left = Math.min(Math.max((wk - 0.5) / 52 * width, half), width - half) + "px";
+    });
+    chart.addEventListener("mouseleave", function() { tip.hidden = true; });
+    chart.addEventListener("keydown", function(e) {
+        var next = {
+            ArrowLeft: week - 1, ArrowDown: week - 1, ArrowRight: week + 1, ArrowUp: week + 1,
+            PageDown: week - 4, PageUp: week + 4, Home: 1, End: 52,
+        }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        setWeek(next);
+    });
+    window.addEventListener("resize", function() { if (birds.length) renderChart(); });
+
+    // ── Load ──
+    var status = el("moving-status");
+    var slow = setTimeout(function() {
+        status.textContent = "Working out which birds are on the move. The first time takes up to 20 seconds…";
+    }, 3000);
+    fetch(PAGE.dataUrl)
+        .then(function(r) {
+            return r.json().then(function(data) { return { ok: r.ok, code: r.status, data: data }; });
+        })
+        .then(function(res) {
+            clearTimeout(slow);
+            if (res.code === 503) {
+                status.textContent = "This page needs BirdLens's local eBird data, which isn't installed here.";
+                return;
+            }
+            if (!res.ok) throw new Error("HTTP " + res.code);
+            birds = res.data.birds;
+            status.hidden = true;
+            el("moving-body").hidden = false;
+            render();
+        })
+        .catch(function() {
+            clearTimeout(slow);
+            status.textContent = "Couldn't work out which birds are on the move. Reload the page to try again.";
+        });
+
+    // ── Search for a bird's map, as you type ──
+    var form = el("map-find"), input = el("map-find-q"), results = el("map-find-results"), announce = el("map-find-announce");
+    var timer = null, request = 0, searched = input.value.trim();
+    function search() {
+        var mine = ++request, q = input.value.trim();
+        searched = q;
+        var params = new URLSearchParams({ q: q, week: week, partial: "1" });
+        fetch(form.action + "?" + params.toString())
+            .then(function(r) {
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                return r.text();
+            })
+            .then(function(html) {
+                if (mine !== request) return;
+                results.innerHTML = html;
+                var line = el("map-find-status");
+                announce.textContent = line ? line.textContent.trim() : "";
+                syncUrl();
+            })
+            .catch(function() {
+                if (mine === request) form.submit();
+            });
+    }
+    input.addEventListener("input", function() {
+        clearTimeout(timer);
+        timer = setTimeout(function() { if (input.value.trim() !== searched) search(); }, 200);
+    });
+    form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        clearTimeout(timer);
+        search();
+    });
+})();
+</script>
+{% endblock %}

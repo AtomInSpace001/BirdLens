@@ -10,7 +10,7 @@ from django.test import SimpleTestCase, override_settings
 
 from sightings.services import local_rates, migration
 from sightings.services.local_rates import _latlon_to_cell
-from sightings.services.migration import CODES, get_migration, has_migration_data
+from sightings.services.migration import CODES, get_all_paths, get_migration, has_migration_data
 
 CHECKLISTS = 100        # every cell-week in these files has this many checklists
 EAST, WEST, MIDDLE = -78.0, -120.0, -100.0   # Atlantic, Pacific and Central flyway longitudes
@@ -43,7 +43,9 @@ class MigrationTestCase(SimpleTestCase):
         self.addCleanup(settings_patch.disable)
         # Both modules remember their files and answers; start clean
         for module, name, value in ((local_rates, "_rates_path", None), (local_rates, "_species", None),
-                                    (migration, "_block_totals", None), (migration, "_cache", {})):
+                                    (local_rates, "_national", None), (migration, "_block_totals", None),
+                                    (migration, "_cache", {}), (migration, "_all_sums", None),
+                                    (migration, "_all_paths", {})):
             patcher = mock.patch.object(module, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -269,3 +271,88 @@ class LookupTests(MigrationTestCase):
         with mock.patch.object(migration, "_reports_by_block") as reread:
             self.assertIs(get_migration(["Broad-winged Hawk"]), first)
         reread.assert_not_called()
+
+
+class MapWorthLinkingTests(MigrationTestCase):
+    def test_a_stray_has_no_map_worth_linking(self):
+        self.migrant("Broad-winged Hawk", EAST)
+        self.report("Crane Hawk", 30.0, -97.0, 40, 2, spread=0)
+        self.denom[(0, 0, 1)] = 1_000_000     # a country's worth of checklists
+        self.write()
+        self.assertTrue(has_migration_data(["Broad-winged Hawk"]))
+        # 2 reports in over a million checklists: under MIN_MAP_SHARE
+        self.assertFalse(has_migration_data(["Crane Hawk"]))
+        self.assertIsNotNone(get_migration(["Crane Hawk"]))   # the map itself still opens
+
+
+class EveryBirdTests(MigrationTestCase):
+    """get_all_paths: every bird's paths at once, for the Migration page."""
+
+    def setUp(self):
+        super().setUp()
+        self.migrant("Broad-winged Hawk", EAST)
+        self.migrant("Swainson's Thrush", EAST)
+        self.migrant("Swainson's Thrush", WEST)
+        for wk in range(1, 53):
+            self.report("Northern Cardinal", 38.0, EAST, wk, 50)
+        self.report("Rock Pigeon", 40.0, -90.0, 10, 30)
+        self.write()
+
+    def kept(self):
+        return sorted(self.data_dir.glob("migration-sums-*"))
+
+    def forget(self):
+        """What a new process starts with."""
+        migration._all_sums = None
+        migration._block_totals = None
+        migration._all_paths.clear()
+
+    def test_each_bird_gets_the_paths_its_own_map_draws(self):
+        every = get_all_paths(2026)
+        for name in ("Broad-winged Hawk", "Swainson's Thrush", "Northern Cardinal"):
+            with self.subTest(name):
+                self.assertEqual(every[name], get_migration([name], year=2026)["paths"])
+        self.assertEqual(len(every["Swainson's Thrush"]), 4)    # spring and fall, east and west
+        self.assertEqual(every["Northern Cardinal"], [])
+
+    def test_undercounted_birds_are_left_out(self):
+        self.assertNotIn("Rock Pigeon", get_all_paths(2026))
+
+    def test_the_sums_are_kept_beside_the_data_for_next_time(self):
+        first = get_all_paths(2026)
+        self.assertEqual(len(self.kept()), 1)
+        self.forget()
+        with mock.patch.object(migration, "_work_out_sums") as work_out:
+            self.assertEqual(get_all_paths(2026), first)
+        work_out.assert_not_called()
+
+    def test_new_data_starts_afresh(self):
+        get_all_paths(2026)
+        old = self.kept()
+        self.migrant("Blackpoll Warbler", MIDDLE)
+        self.write()
+        self.forget()
+        self.assertIn("Blackpoll Warbler", get_all_paths(2026))
+        self.assertEqual(len(self.kept()), 1)
+        self.assertNotEqual(self.kept(), old)
+
+    def test_a_folder_it_cannot_write_to_still_gets_its_paths(self):
+        with mock.patch.object(migration.os, "replace", side_effect=PermissionError("read-only")):
+            every = get_all_paths(2026)
+        self.assertTrue(every["Broad-winged Hawk"])
+        self.assertEqual(self.kept(), [])     # nothing half-written left behind
+
+    def test_answers_are_remembered_for_the_year(self):
+        first = get_all_paths(2026)
+        with mock.patch.object(migration, "_sums_for_every_bird") as reread:
+            self.assertIs(get_all_paths(2026), first)
+            self.assertEqual(get_all_paths(2027).keys(), first.keys())   # paths again, from the same sums
+        reread.assert_not_called()
+
+
+class EveryBirdWithoutDataTests(MigrationTestCase):
+    def test_missing_files_give_nothing_and_are_not_remembered(self):
+        self.assertIsNone(get_all_paths(2026))
+        self.migrant("Broad-winged Hawk", EAST)
+        self.write()
+        self.assertTrue(get_all_paths(2026)["Broad-winged Hawk"])

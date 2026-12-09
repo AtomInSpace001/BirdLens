@@ -11,6 +11,7 @@
 <style>
   .mig-head { margin-top: 24px; }
   .mig-head .lede { margin-top: 12px; }
+  .mig-guide { margin-top: 10px; font-size: 15px; }
   .mig-controls {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px;
     margin: 28px 0 14px;
@@ -56,11 +57,12 @@
 {% endblock %}
 
 {% block content %}
-<a class="back-link" href="{{ back_url }}">Back to {{ common_name|default:scientific_name }}</a>
+<a class="back-link" href="{{ back_url }}">{{ back_text }}</a>
 
 <header class="mig-head">
     <h1 class="display">{{ common_name|default:scientific_name }} across the US</h1>
     <p class="lede">Where birders report it, week by week, from eBird checklists in the lower 48 (2013 to 2023), and which way those reports move in spring and fall.</p>
+    {% if field_guide_url %}<p class="mig-guide"><a href="{{ field_guide_url }}">Its field guide: photos, sounds and where to look</a></p>{% endif %}
 </header>
 
 <p class="guide-status" id="mig-status" role="status">Reading 11 years of eBird checklists…</p>
@@ -251,7 +253,8 @@
         document.getElementById("mig-controls").hidden = false;
         document.getElementById("mig-key").hidden = false;
         document.getElementById("mig-jump").innerHTML =
-            (PAGE.fromTrip ? "Your trip: week of " : "Today: week of ") + data.labels[PAGE.startWeek - 1] + ". " +
+            ({ trip: "Your trip: week of ", picked: "You picked the week of " }[PAGE.startFrom] || "Today: week of ") +
+            data.labels[PAGE.startWeek - 1] + ". " +
             '<button type="button" class="link-btn" id="mig-back">Show that week</button>';
         document.getElementById("mig-back").addEventListener("click", function() { stop(); setWeek(PAGE.startWeek); });
         setWeek(week);

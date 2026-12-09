@@ -37,6 +37,8 @@ window.addEventListener("pageshow", function(e) {
         <ul class="site-links">
             <li><a href="{% url 'birds:home' %}"{% if url_name == 'home' %} aria-current="page"{% endif %}>Plan a shoot</a></li>
             <li><a href="{% url 'birds:map' %}"{% if url_name == 'map' %} aria-current="page"{% endif %}>Hotspot map</a></li>
+            <li><a href="{% url 'birds:bird_index' %}"{% if url_name == 'bird_index' %} aria-current="page"{% endif %}>Birds</a></li>
+            <li><a href="{% url 'birds:migration' %}"{% if url_name == 'migration' %} aria-current="page"{% endif %}>Migration</a></li>
             <li><a href="{% url 'birds:learn' %}"{% if url_name == 'learn' or url_name == 'learn_article' or url_name == 'ear_training' %} aria-current="page"{% endif %}>Learn</a></li>
         </ul>
     </nav>

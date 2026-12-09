@@ -11,6 +11,7 @@ after big changes, with the dev server running:
     pip install playwright            # uses your installed Google Chrome
     python manage.py runserver
     python scripts/user_flows.py [output folder]     # default: user_flow_output
+    python scripts/user_flows.py out B14 B15         # only these browser flows
 
 Prints PASS / FAIL lines, then REVIEW lines (top birds per search) that need
 a person to judge: are these the birds you'd expect there, then?
@@ -26,9 +27,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import requests
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "user_flow_output"
+ONLY = sys.argv[2:]   # names of browser flows to run alone, e.g. B14
 BASE = "http://127.0.0.1:8000"
 TODAY = dt.date.today()
 CATS = {"raptor", "waterbird", "warbler", "songbird", "shorebird", "hummingbird", "other"}
@@ -222,6 +225,8 @@ def browser_flows():
             return page
 
         def flow(name, fn):
+            if ONLY and not any(name.startswith(f"[{only}]") or name.startswith(f"[{only} ") for only in ONLY):
+                return
             try:
                 fn()
             except Exception as e:
@@ -757,8 +762,15 @@ def browser_flows():
                 check(f"{tag} says where it is that week", "shaded in" in s["now"], s["now"])
                 check(f"{tag} pins the trip's place", "Cape May" in page.locator(".mig-pin-label").inner_text())
                 check(f"{tag} draws arrowheads", page.locator(".mig-arrowhead").count() >= 1)
-                check(f"{tag} the names sit above the shading",
-                      page.locator(".leaflet-labels-pane canvas").count() == 1 or page.locator(".leaflet-tile").count() > 0)
+                # The base map comes from Stadia Maps, so give it time to arrive
+                base_map = ("document.querySelectorAll('.leaflet-labels-pane canvas').length === 1"
+                            " || document.querySelectorAll('.leaflet-tile').length > 0")
+                try:
+                    page.wait_for_function(base_map, timeout=20000)
+                except PlaywrightTimeoutError:
+                    pass
+                check(f"{tag} the names sit above the shading", page.evaluate(base_map),
+                      "no base map after 20 s: is Stadia Maps reachable?")
                 spring = page.locator(".mig-group", has=page.locator("h3", has_text="Spring")).inner_text()
                 fall = page.locator(".mig-group", has=page.locator("h3", has_text="Fall")).inner_text()
                 check(f"{tag} spring paths head north", "flyway" in spring and " north" in spring, spring[:200])
@@ -802,6 +814,194 @@ def browser_flows():
 
         flow("[B13] migration map", b13)
 
+        # B14: the Birds page: search as you type, groups, show all and fewer
+        def b14():
+            for width in (1400, 390):
+                tag = f"[B14 {width}px]"
+                page = new_page(width)
+                page.goto(f"{BASE}/birds/")
+                rows = page.locator(".bird-row")
+                status = page.locator("#bird-status")
+
+                def typed(text, wait_for):
+                    page.fill("#bird-q", text)
+                    page.wait_for_function("t => document.getElementById('bird-status').textContent.includes(t)",
+                                           arg=wait_for, timeout=10000)
+                    return status.inner_text()
+
+                check(f"{tag} Birds is the page the menu marks",
+                      page.locator('.site-links a[aria-current="page"]').inner_text() == "Birds")
+                check(f"{tag} lists the most reported birds first",
+                      rows.count() == 30 and "most reported first" in status.inner_text(), status.inner_text())
+                first = rows.first.locator(".bird-row-name").inner_text()
+                check(f"{tag} ... starting with a common bird",
+                      first in ("Northern Cardinal", "American Robin", "Mourning Dove", "American Crow"), first)
+
+                said = typed("owl", "owl")
+                names = page.locator(".bird-row-name").all_inner_texts()
+                # Northern Boobook is an owl without the word in its name
+                check(f"{tag} typing 'owl' finds owls", " match “owl”" in said
+                      and all("Owl" in n or n == "Northern Boobook" for n in names), f"{said} {names}")
+                check(f"{tag} ... the commonest first", names[:1] == ["Great Horned Owl"], str(names[:3]))
+                check(f"{tag} ... and the address keeps the search", "q=owl" in page.url, page.url)
+                chips = page.locator(".bird-groups .chip").all_inner_texts()
+                check(f"{tag} ... offering only the groups with owls", len(chips) == 2, str(chips))
+
+                said = typed("cardnal", "cardnal")
+                check(f"{tag} a misspelling finds the bird", "“cardinal”" in said
+                      and page.locator(".bird-row-name").first.inner_text() == "Northern Cardinal", said)
+                said = typed("zzzz", "zzzz")
+                check(f"{tag} nothing found says what to try", "No birds match" in said and rows.count() == 0, said)
+
+                said = typed("", "most reported first")
+                page.click('.bird-groups .chip[data-group="warbler"]')
+                page.wait_for_function("document.getElementById('bird-status').textContent.includes('warblers')")
+                chip = page.locator('.bird-groups .chip[aria-current="true"]')
+                check(f"{tag} a group shows only its birds",
+                      chip.get_attribute("data-group") == "warbler" and rows.count() == 30, status.inner_text())
+                check(f"{tag} ... and keeps focus on its button",
+                      page.evaluate("document.activeElement.dataset.group") == "warbler")
+                total = int(status.inner_text().split()[0].replace(",", ""))
+                page.click(".bird-more")
+                page.wait_for_function("n => document.querySelectorAll('.bird-row').length === n", arg=total)
+                more = page.locator(".bird-more")
+                check(f"{tag} 'Show all' shows every warbler", rows.count() == total and more.inner_text() == "Show fewer",
+                      f"{rows.count()} of {total}")
+                check(f"{tag} ... with focus on 'Show fewer'",
+                      page.evaluate("document.activeElement.textContent.trim()") == "Show fewer")
+                more.click()
+                page.wait_for_function("document.querySelectorAll('.bird-row').length === 30")
+                check(f"{tag} 'Show fewer' folds the list back", more.inner_text().startswith("Show all"))
+
+                # A search keeps the group, and offers the rest when the group has none
+                said = typed("sandhill crane", "sandhill crane")
+                check(f"{tag} a search in a group says when the group has none",
+                      said.startswith("None of the warblers match") and rows.count() == 0, said)
+                page.click("#bird-status a")
+                page.wait_for_function("document.querySelectorAll('.bird-row').length > 0")
+                check(f"{tag} ... and its link shows every group",
+                      page.locator('.bird-groups .chip[aria-current="true"]').get_attribute("data-group") == "")
+                page.locator(".bird-row-name").first.click()
+                page.wait_for_load_state()
+                check(f"{tag} a bird opens its own page", "/species/Antigone%20canadensis/" in page.url
+                      and page.locator("h1").inner_text().strip() == "Sandhill Crane", page.url)
+                page.go_back()
+                page.wait_for_load_state()
+                check(f"{tag} Back returns to the search", page.input_value("#bird-q") == "sandhill crane"
+                      and page.locator(".bird-row-name").first.inner_text() == "Sandhill Crane", page.url)
+                page.locator(".bird-row-map a").first.click()
+                page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
+                check(f"{tag} its migration map opens", "/species/Antigone%20canadensis/migration/" in page.url, page.url)
+                page.go_back()
+                page.wait_for_load_state()
+
+                typed("rock pigeon", "rock pigeon")
+                check(f"{tag} a bird the data can't measure says so",
+                      "domestic" in page.locator(".bird-row-share").first.inner_text()
+                      and page.locator(".bird-row-map a").count() == 0)
+                typed("great gray owl", "great gray owl")
+                check(f"{tag} a bird eBird hides says so",
+                      "Hidden by eBird" in page.locator(".bird-row-share").first.inner_text())
+
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"{tag} fits the screen", over <= 1, f"{over}px too wide")
+                typed("", "most reported first")
+                page.screenshot(path=f"{OUT}/b14_birds_{width}.png", full_page=True)
+                page.close()
+
+        flow("[B14] birds page", b14)
+
+        # B15: the Migration page: who's on the move, by week, region and group
+        def b15():
+            this_week = min(TODAY.isocalendar().week, 52)
+
+            def state(page):
+                return page.evaluate("""() => ({
+                    week: Number(document.getElementById('move-chart').getAttribute('aria-valuenow')),
+                    label: document.getElementById('moving-week-name').textContent,
+                    heading: document.getElementById('moving-count').textContent,
+                    rows: document.querySelectorAll('#move-list .move-row').length,
+                    empty: !document.getElementById('moving-empty').hidden,
+                    search: location.search,
+                })""")
+
+            for width in (1400, 390):
+                tag = f"[B15 {width}px]"
+                page = new_page(width)
+                page.goto(f"{BASE}/migration/")
+                page.wait_for_selector("#moving-body:not([hidden])", timeout=120000)
+                check(f"{tag} Migration is the page the menu marks",
+                      page.locator('.site-links a[aria-current="page"]').inner_text() == "Migration")
+                s = state(page)
+                check(f"{tag} starts at this week", s["week"] == this_week, str(s))
+                if s["empty"]:
+                    check(f"{tag} a quiet week says so", s["heading"].startswith("No birds on the move"), s["heading"])
+                    page.click("#moving-ahead")
+                    s = state(page)
+                    check(f"{tag} ... and goes on to the next week with birds moving", s["rows"] > 0, str(s))
+                else:
+                    check(f"{tag} lists the birds on the move", s["rows"] > 0, str(s))
+
+                page.click('#move-chart .mcol[data-week="19"]')
+                s = state(page)
+                check(f"{tag} a bar picks its week", s["week"] == 19 and "the week of May" in s["heading"]
+                      and "week=19" in s["search"], str(s))
+                moving = int(s["heading"].split()[0].replace(",", ""))
+                details = page.locator(".move-row-detail").all_inner_texts()
+                check(f"{tag} ... with up to 30 birds heading north", s["rows"] == min(moving, 30)
+                      and sum("Heading north" in d for d in details) > len(details) / 2, str(details[:3]))
+                page.focus("#move-chart")
+                page.keyboard.press("ArrowRight")
+                s = state(page)
+                check(f"{tag} the arrow keys move a week", s["week"] == 20, str(s))
+
+                page.select_option("#moving-where", "Atlantic")
+                s = state(page)
+                check(f"{tag} a region narrows the list", "in the East" in s["heading"]
+                      and "where=Atlantic" in s["search"], str(s))
+                page.click('#moving-groups button[data-group="warbler"]')
+                s = state(page)
+                check(f"{tag} a group narrows it again", " warblers on the move in the East" in s["heading"], s["heading"])
+                check(f"{tag} ... and keeps focus on its button",
+                      page.evaluate("document.activeElement.dataset.group") == "warbler")
+
+                page.click('#moving-groups button[data-group=""]')
+                total = int(state(page)["heading"].split()[0].replace(",", ""))
+                more = page.locator("#move-more")
+                if check(f"{tag} more than 30 birds to show", total > 30 and more.is_visible(), str(total)):
+                    more.click()
+                    check(f"{tag} 'Show all' shows them all", state(page)["rows"] == total
+                          and more.inner_text() == "Show fewer" and more.get_attribute("aria-expanded") == "true")
+                    more.click()
+                    check(f"{tag} 'Show fewer' folds them back", state(page)["rows"] == 30)
+
+                link = page.locator(".move-row-name").first
+                name = link.inner_text()
+                check(f"{tag} a bird's map opens at the week picked", link.get_attribute("href").endswith("?week=20"))
+                link.click()
+                page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
+                check(f"{tag} ... on its map", page.locator("#mig-week").input_value() == "20"
+                      and "You picked the week of" in page.locator("#mig-jump").inner_text()
+                      and name in page.locator("h1").inner_text(), page.url)
+                check(f"{tag} ... whose back link returns to Migration",
+                      page.locator(".back-link").inner_text() == "Back to Migration")
+                page.click(".back-link")
+                page.wait_for_selector("#moving-body:not([hidden])", timeout=60000)
+                check(f"{tag} ... at the same week", state(page)["week"] == 20, page.url)
+
+                page.fill("#map-find-q", "crane")
+                page.wait_for_selector("#map-find-results .map-find-hit", timeout=10000)
+                hits = page.locator(".map-find-hit")
+                check(f"{tag} the search finds migration maps", "Sandhill Crane" in hits.all_inner_texts()
+                      and hits.first.get_attribute("href").endswith("?week=20"), str(hits.all_inner_texts()))
+
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"{tag} fits the screen", over <= 1, f"{over}px too wide")
+                page.screenshot(path=f"{OUT}/b15_migration_{width}.png", full_page=True)
+                page.close()
+
+        flow("[B15] migration page", b15)
+
         b.close()
         for miss in sorted(outside_misses):
             log("INFO", "[browser] another site didn't serve a file (photos, map tiles)", miss[:200])
@@ -815,7 +1015,7 @@ def browser_flows():
 if __name__ == "__main__":
     Path(OUT).mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
-    for place, radius, day, label in SCENARIOS:
+    for place, radius, day, label in ([] if ONLY else SCENARIOS):
         try:
             run_search(place, radius, day, label)
         except Exception as e:

@@ -13,6 +13,7 @@ from sightings.services.local_rates import (
     _latlon_to_cell,
     get_local_rates,
     get_local_year,
+    get_national_shares,
     searched_cells,
 )
 
@@ -69,7 +70,8 @@ class LocalDataTestCase(SimpleTestCase):
         self.addCleanup(settings_patch.disable)
         # The module remembers the file path and past answers; start clean.
         # Every search here is from the middle of cell (5, 7).
-        for name, value in (("_rates_path", None), ("_cache", {}), ("_year_cache", {}), ("_species", None)):
+        for name, value in (("_rates_path", None), ("_cache", {}), ("_year_cache", {}), ("_species", None),
+                            ("_national", None)):
             patcher = mock.patch.object(local_rates, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -241,3 +243,46 @@ class LocalYearTests(LocalDataTestCase):
         first = get_local_year(*WEST_LAFAYETTE, 3, ["Willet"])
         (self.data_dir / "rates20.parquet").unlink()
         self.assertEqual(get_local_year(*WEST_LAFAYETTE, 3, ["Willet"]), first)
+
+
+class NationalSharesTests(LocalDataTestCase):
+    """How commonly each bird is reported across the whole country (the Birds page)."""
+
+    def write_files(self):
+        self.write_parquet(
+            "rates20.parquet",
+            "species VARCHAR, cx INTEGER, cy INTEGER, wk INTEGER, detections INTEGER, checklists INTEGER",
+            [
+                ("American Robin", 5, 7, 10, 30, 100),
+                ("American Robin", 40, 2, 30, 10, 100),     # far away, another week
+                ("Snowy Owl", 5, 7, 10, 1, 100),
+                ("Rock Pigeon", 5, 7, 10, 5, 100),           # undercounted: see NOT_COVERED
+            ],
+        )
+        self.write_parquet(
+            "denom20.parquet",
+            "cx INTEGER, cy INTEGER, wk BIGINT, checklists BIGINT",
+            [(5, 7, 10, 100), (40, 2, 30, 100), (9, 9, 20, 200)],   # nobody saw these birds in the last
+        )
+
+    def test_a_share_counts_every_checklist_in_the_country(self):
+        self.write_files()
+        shares = get_national_shares()
+        self.assertEqual(shares["American Robin"], 40 / 400)
+        self.assertEqual(shares["Snowy Owl"], 1 / 400)
+
+    def test_birds_the_dataset_cannot_measure_are_left_out(self):
+        self.write_files()
+        self.assertNotIn("Rock Pigeon", get_national_shares())
+
+    def test_missing_files_give_nothing_and_are_not_remembered(self):
+        self.assertEqual(get_national_shares(), {})
+        self.write_files()
+        self.assertIn("American Robin", get_national_shares())
+
+    def test_shares_are_read_once(self):
+        self.write_files()
+        first = get_national_shares()
+        with mock.patch.object(local_rates.duckdb, "connect") as connect:
+            self.assertIs(get_national_shares(), first)
+        connect.assert_not_called()

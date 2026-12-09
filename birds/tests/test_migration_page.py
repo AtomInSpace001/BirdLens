@@ -53,7 +53,7 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
         data = self.page_data(response)
         self.assertEqual(data["dataUrl"], data_url())
         self.assertIsNone(data["place"])
-        self.assertFalse(data["fromTrip"])
+        self.assertEqual(data["startFrom"], "today")
 
     def test_without_a_search_it_starts_at_this_week_and_goes_back_to_the_bird(self):
         response = self.client.get(migration_url())
@@ -65,12 +65,38 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
         response = self.client.get(migration_url(), SEARCH)
         data = self.page_data(response)
         self.assertEqual(data["startWeek"], 20)          # May 12, 2026 is in ISO week 20
-        self.assertTrue(data["fromTrip"])
+        self.assertEqual(data["startFrom"], "trip")
         self.assertEqual(data["place"], {"lat": 38.935, "lon": -74.906, "name": "Cape May, New Jersey"})
         # Back to the bird's page for the same search
         back = response.content.decode().split('class="back-link" href="')[1].split('"')[0].replace("&amp;", "&")
         self.assertEqual(urlsplit(back).path, reverse("birds:species_detail", args=[HAWK[0]]))
         self.assertEqual({k: v[0] for k, v in parse_qs(urlsplit(back).query).items()}, SEARCH)
+
+    def test_a_week_from_the_migration_page_starts_there_and_goes_back_to_it(self):
+        response = self.client.get(migration_url(), {"week": "17"})
+        data = self.page_data(response)
+        self.assertEqual((data["startWeek"], data["startFrom"]), (17, "picked"))
+        self.assertContains(response, f'<a class="back-link" href="{reverse("birds:migration")}?week=17">'
+                                      "Back to Migration</a>", html=True)
+        # ... and the bird's own page is a link away
+        self.assertContains(response, f'<a href="{reverse("birds:species_detail", args=[HAWK[0]])}">'
+                                      "Its field guide: photos, sounds and where to look</a>", html=True)
+
+    def test_only_a_map_opened_from_the_migration_page_adds_the_field_guide_link(self):
+        for params in ({}, SEARCH):
+            with self.subTest(params=bool(params)):
+                self.assertNotContains(self.client.get(migration_url(), params), "Its field guide")
+
+    def test_a_week_out_of_range_starts_at_this_week(self):
+        for week in ("0", "53", "spring"):
+            with self.subTest(week=week):
+                data = self.page_data(self.client.get(migration_url(), {"week": week}))
+                self.assertEqual(data["startWeek"], min(date.today().isocalendar().week, 52))
+                self.assertEqual(data["startFrom"], "today")
+
+    def test_a_trip_outranks_a_picked_week(self):
+        data = self.page_data(self.client.get(migration_url(), {**SEARCH, "week": "40"}))
+        self.assertEqual((data["startWeek"], data["startFrom"]), (20, "trip"))
 
     def test_a_week_53_trip_starts_at_week_52(self):
         data = self.page_data(self.client.get(migration_url(), {**SEARCH, "target_date": "2026-12-31"}))

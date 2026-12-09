@@ -19,9 +19,13 @@ The arrows follow where birders report the bird, not individual birds,
 and the data covers the lower 48 states only: birds that winter further
 south seem to vanish in winter.
 """
+import hashlib
 import math
+import os
 import string
+import threading
 from datetime import date
+from pathlib import Path
 
 import duckdb
 
@@ -44,6 +48,13 @@ FLYWAYS = (
     ("Mississippi", -95.0, -84.0),
     ("Atlantic", -84.0, 0.0),
 )
+# The part of the country each flyway band covers, as the Migration page names it
+FLYWAY_REGIONS = {
+    "Pacific": "the Far West",
+    "Central": "the Rockies and Great Plains",
+    "Mississippi": "the Midwest and Mississippi Valley",
+    "Atlantic": "the East",
+}
 SEASONS = (
     ("spring", range(8, 25, 2)),      # late February to mid-June, every two weeks
     ("fall", range(30, 49, 2)),       # late July to early December
@@ -62,6 +73,10 @@ TRIM_KM = 50
 KM_PER_MILE = 1.60934
 # Present this many weeks of the year, and no arrows: it stays put
 RESIDENT_WEEKS = 40
+# Birds on fewer checklists than this across the lower 48 (1 in 50,000) are
+# strays with a report or two, whose maps would be all but empty. Every bird
+# above it has squares to show.
+MIN_MAP_SHARE = 0.00002
 
 COMPASS = ("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
 
@@ -75,6 +90,11 @@ _inverse = None
 _block_totals = None
 _cache: dict = {}
 _CACHE_SIZE = 32
+# Every bird's flyway sums (see _flyway_sums), read once per process, and
+# the paths drawn from them for the last year asked about
+_all_sums: dict | None = None
+_all_paths: dict = {}
+_all_lock = threading.Lock()
 
 
 def _to_lonlat(x: float, y: float) -> tuple[float, float]:
@@ -174,7 +194,7 @@ def _build(reports: dict, checklists: dict, year: int) -> dict:
         if 1 <= wk <= 52:
             weeks[wk - 1][index[(bx, by)]] = _code(share)
 
-    paths = _paths(shares, centres, year)
+    paths = _paths_from_sums(_flyway_sums(shares, centres), year)
     weeks_present = sum(1 for row in weeks if len(row) - row.count(CODES[0]) >= MIN_POINT_BLOCKS)
     if paths:
         note = ""
@@ -217,8 +237,10 @@ def _flyway(lon: float) -> str:
     return next(name for name, west, east in FLYWAYS if west <= lon < east)
 
 
-def _paths(shares: dict, centres: dict, year: int) -> list[dict]:
-    # Each flyway's weighted centre per week; weight = share of checklists
+def _flyway_sums(shares: dict, centres: dict) -> dict:
+    """What each flyway's weighted centre per week is worked out from:
+    {(flyway, wk): [sum of share * x, sum of share * y, sum of shares, blocks]},
+    where share is a block's share of checklists reporting the bird."""
     sums: dict = {}
     for (wk, bx, by), share in shares.items():
         x, y, lon, _ = centres[(bx, by)]
@@ -227,6 +249,10 @@ def _paths(shares: dict, centres: dict, year: int) -> list[dict]:
         s[1] += share * y
         s[2] += share
         s[3] += 1
+    return sums
+
+
+def _paths_from_sums(sums: dict, year: int) -> list[dict]:
     peaks = {name: max((s[2] for (fly, _), s in sums.items() if fly == name), default=0.0)
              for name, _, _ in FLYWAYS}
     top = max(peaks.values(), default=0.0)
@@ -312,10 +338,118 @@ def _week_words(year: int, wk: int) -> str:
     return f"mid-{month}" if part == "mid-" else f"{part} {month}"
 
 
-def has_migration_data(names) -> bool:
-    """Whether the local data has the bird at all (so a map is worth linking)."""
+def _sums_file() -> Path:
+    """Where every bird's flyway sums are kept between runs: beside the data,
+    named for the data files and the settings that shape the sums, so new
+    data or a change here starts afresh."""
+    sources = [Path(local_rates._rates_file()), Path(local_rates._denom_file())]
+    key = repr((
+        [(f.stat().st_size, f.stat().st_mtime_ns) for f in sources],
+        BLOCK_CELLS, MIN_BLOCK_CHECKLISTS, MIN_BLOCK_REPORTS, MIN_BLOCK_SHARE, FLYWAYS,
+    ))
+    return sources[0].with_name(f"migration-sums-{hashlib.sha1(key.encode()).hexdigest()[:12]}.parquet")
+
+
+def _sums_for_every_bird() -> dict:
+    """{dataset name: its flyway sums}, for every bird in the data at once.
+
+    The same blocks, filters and sums as one bird's map (_build and
+    _flyway_sums), worked out by DuckDB in one pass over the files rather
+    than a query per bird. That pass takes 10 to 20 seconds, so its result
+    is kept in a file beside the data (_sums_file) and read from there
+    afterwards; where the folder can't be written to, it's worked out again
+    in each new process."""
+    saved = _sums_file()
+    con = duckdb.connect()
     try:
-        tracked = local_rates._tracked_species()
+        if saved.exists():
+            found = con.execute("SELECT * FROM read_parquet(?)", [str(saved)]).fetchall()
+        else:
+            found = _work_out_sums(con, saved)
+    finally:
+        con.close()
+    sums: dict = {}
+    for species, flyway, wk, sx, sy, total, count in found:
+        if species and species not in NOT_COVERED:
+            sums.setdefault(species, {})[(flyway, wk)] = [sx, sy, total, count]
+    return sums
+
+
+def _work_out_sums(con, saved: Path) -> list[tuple]:
+    blocks = sorted({(bx, by) for _, bx, by in _checklists_by_block()})
+    # Each block's flyway, by the longitude of its middle; the values are
+    # numbers and flyway names made here, so they're written into the SQL
+    rows = ", ".join(f"({bx}, {by}, '{_flyway(_block_centre(bx, by)[2])}')" for bx, by in blocks)
+    con.execute(f"CREATE TEMP TABLE blocks AS SELECT * FROM (VALUES {rows}) b(bx, by_, flyway)")
+    con.execute(
+        f"""
+        CREATE TEMP TABLE sums AS
+            WITH reports AS (
+                SELECT species, wk, floor(cx / {BLOCK_CELLS})::INT AS bx, floor(cy / {BLOCK_CELLS})::INT AS by_,
+                       SUM(detections)::BIGINT AS n
+                FROM read_parquet(?) GROUP BY ALL
+            ), totals AS (
+                SELECT wk, floor(cx / {BLOCK_CELLS})::INT AS bx, floor(cy / {BLOCK_CELLS})::INT AS by_,
+                       SUM(checklists)::BIGINT AS total
+                FROM read_parquet(?) GROUP BY ALL
+            ), shares AS (
+                SELECT species, wk, bx, by_, n::DOUBLE / total AS share
+                FROM reports JOIN totals USING (wk, bx, by_)
+                WHERE n >= {MIN_BLOCK_REPORTS} AND total >= {MIN_BLOCK_CHECKLISTS}
+                  AND n::DOUBLE / total >= {MIN_BLOCK_SHARE}
+            )
+            SELECT species, flyway, wk,
+                   SUM(share * ((bx + 0.5) * {BLOCK_M})) AS sx, SUM(share * ((by_ + 0.5) * {BLOCK_M})) AS sy,
+                   SUM(share) AS total, COUNT(*) AS n_blocks
+            FROM shares JOIN blocks USING (bx, by_)
+            GROUP BY ALL
+        """,
+        [local_rates._rates_file(), local_rates._denom_file()],
+    )
+    # Keep it for next time, replacing sums from older data or settings.
+    # Written under a name of its own first, so a reader never sees half a file.
+    part = saved.with_name(f"{saved.stem}-{os.getpid()}-{threading.get_ident()}.part")
+    try:
+        quoted = part.as_posix().replace("'", "''")
+        con.execute(f"COPY sums TO '{quoted}' (FORMAT PARQUET)")
+        os.replace(part, saved)
+        for old in saved.parent.glob("migration-sums-*.parquet"):
+            if old != saved:
+                old.unlink(missing_ok=True)
     except Exception:
-        return False
-    return any(n in tracked for n in names if n not in NOT_COVERED)
+        part.unlink(missing_ok=True)
+    return con.execute("SELECT * FROM sums").fetchall()
+
+
+def get_all_paths(year: int | None = None) -> dict[str, list[dict]] | None:
+    """{dataset name: its spring and fall paths} for every bird in the data,
+    the same paths its own map draws (get_migration). Birds that don't move
+    far enough get an empty list. None when the data files are missing or
+    unreadable, which isn't cached.
+
+    The first call ever reads the whole dataset, which takes 10 to 20
+    seconds (see _sums_for_every_bird); callers wait on one another rather
+    than read it twice. Each
+    name in the data is one bird: the data predates the renames in
+    local_rates.RENAMED, so no bird is in it under two names."""
+    year = year or date.today().year
+    global _all_sums
+    with _all_lock:
+        if year in _all_paths:
+            return _all_paths[year]
+        if _all_sums is None:
+            try:
+                _all_sums = _sums_for_every_bird()
+            except Exception:
+                return None
+        paths = {species: _paths_from_sums(sums, year) for species, sums in _all_sums.items()}
+        _all_paths.clear()
+        _all_paths[year] = paths
+        return paths
+
+
+def has_migration_data(names) -> bool:
+    """Whether the local data has enough of the bird to map, so a map is
+    worth linking: see MIN_MAP_SHARE."""
+    shares = local_rates.get_national_shares()
+    return sum(shares.get(n, 0.0) for n in set(names) if n not in NOT_COVERED) >= MIN_MAP_SHARE

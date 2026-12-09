@@ -47,6 +47,10 @@ jobs:
             tests: birds.tests.test_learn
           - feature: Migration map
             tests: birds.tests.test_migration_page sightings.tests.test_migration
+          - feature: Birds page
+            tests: birds.tests.test_birds_page birds.tests.test_directory
+          - feature: Migration page
+            tests: birds.tests.test_migration_overview
           - feature: Place search
             tests: locations
           - feature: Sun and weather

@@ -734,6 +734,113 @@ button, input, select { font: inherit; color: inherit; }
 .tag-missed { background: var(--brick-tint); color: var(--brick); font-family: var(--sans); vertical-align: middle; }
 
 /* --------------------------------------------------------------------------
+   Birds and Migration: search the US list, birds on the move
+   -------------------------------------------------------------------------- */
+.birds-hero { max-width: 760px; padding-top: 8px; }
+.birds-hero .lede { margin-top: 12px; }
+.bird-search { margin-top: 32px; max-width: 760px; }
+.bird-results { margin-top: 28px; }
+.chip-count { color: var(--slate); font-weight: 400; }
+.chip.is-selected .chip-count, .chip[aria-current="true"] .chip-count { color: #c9d0e3; }
+.bird-status { margin-top: 16px; color: var(--slate); max-width: 65ch; }
+
+/* One row per bird: names, family, how often reported, migration map */
+.bird-list { list-style: none; margin-top: 12px; border-top: 1px solid var(--hairline); max-width: 1040px; }
+.bird-row {
+    display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 1fr) 120px;
+    gap: 2px 20px; align-items: baseline; padding: 10px 4px; border-bottom: 1px solid var(--hairline);
+}
+.bird-row-name {
+    font-family: var(--serif); font-size: 18px; font-weight: 600; color: var(--twilight);
+    text-decoration: none; margin-right: 8px;
+}
+.bird-row-name:hover { color: var(--dusk); text-decoration: underline; }
+.bird-row .sci { font-size: 15px; color: var(--slate); }
+.bird-row-family, .bird-row-share { font-size: 14px; color: var(--slate); }
+.bird-row-share { font-variant-numeric: tabular-nums; }
+.bird-row-map { font-size: 14px; text-align: right; white-space: nowrap; }
+.bird-more, .move-more { margin-top: 16px; }
+.bird-note { margin-top: 24px; max-width: 65ch; }
+
+/* The Migration page's search for a bird's map */
+.map-find-results { max-width: 760px; }
+.map-find-status { margin-top: 14px; color: var(--slate); }
+.map-find-hits { list-style: none; margin-top: 8px; border-top: 1px solid var(--hairline); }
+.map-find-hits li {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
+    padding: 8px 4px; border-bottom: 1px solid var(--hairline);
+}
+.map-find-hit { font-family: var(--serif); font-size: 18px; font-weight: 600; }
+.map-find-hits .sci { font-size: 15px; color: var(--slate); }
+.map-find-share { margin-left: auto; font-size: 14px; color: var(--slate); font-variant-numeric: tabular-nums; }
+.map-find-more { margin-top: 10px; font-size: 15px; }
+
+/* On the move: a week picker, a bar per week, and the birds moving that week */
+.moving-week { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
+.moving-step { min-width: 44px; padding: 0 12px; font-size: 22px; line-height: 1; }
+.moving-step[disabled] { opacity: .4; cursor: default; }
+.moving-week-name { font-size: 18px; min-width: 11.5em; text-align: center; white-space: nowrap; }
+.moving-today { font-size: 15px; }
+.move-chart-wrap { position: relative; margin-top: 40px; max-width: 820px; }
+.move-chart {
+    display: grid; grid-template-columns: repeat(52, minmax(0, 1fr)); gap: 2px;
+    height: 120px; align-items: end; border-bottom: 1px solid var(--slate); cursor: pointer; border-radius: 2px;
+}
+.move-chart:focus-visible { outline: 2px solid var(--dusk); outline-offset: 6px; }
+.mcol { position: relative; height: 100%; display: flex; align-items: flex-end; }
+.mcol:hover { background: var(--dusk-tint); }
+.mbar { position: relative; width: 100%; background: var(--dusk); border-radius: 2px 2px 0 0; }
+.mbar.is-zero { height: 0; }
+.mcol:hover .mbar { background: var(--twilight); }
+.mbar.is-picked { outline: 2px solid var(--twilight); outline-offset: 1px; }
+.move-peak {
+    position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+    font-size: 12px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
+    color: var(--slate); pointer-events: none;
+}
+.move-at-start .move-peak { left: 0; transform: none; }
+.move-at-end .move-peak { left: auto; right: 0; transform: none; }
+.move-months { display: grid; grid-template-columns: repeat(52, minmax(0, 1fr)); gap: 2px; margin-top: 6px; }
+.move-months span { font-size: 12px; color: var(--slate); white-space: nowrap; overflow: visible; }
+.move-pick-row { position: relative; height: 22px; margin-top: 4px; }
+.move-pick-row span {
+    position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap;
+    font-size: 12px; font-weight: 600; color: var(--twilight);
+}
+.move-pick-row span::before {
+    content: ""; display: block; width: 0; height: 0; margin: 0 auto 2px;
+    border: 5px solid transparent; border-bottom-color: var(--twilight); border-top: 0;
+}
+.move-pick-row span.at-start { transform: none; }
+.move-pick-row span.at-start::before { margin-left: -5px; }
+.move-pick-row span.at-end { transform: translateX(-100%); }
+.move-pick-row span.at-end::before { margin-right: -5px; }
+.move-tip {
+    position: absolute; top: -10px; transform: translate(-50%, -100%); z-index: 2;
+    background: var(--twilight); color: #fff; font-size: 13px; padding: 6px 10px;
+    border-radius: 6px; white-space: nowrap; pointer-events: none; max-width: 100%;
+}
+.move-help { margin-top: 16px; max-width: 65ch; }
+.moving-filters { margin-top: 20px; display: grid; gap: 14px; }
+.moving-where { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
+.moving-where .select { font-weight: 400; max-width: 100%; }
+.moving-notes .tips { max-width: 75ch; }
+.moving-count { margin-top: 24px; text-wrap: balance; }
+.moving-count:focus { outline: none; }
+.move-list { list-style: none; margin-top: 12px; border-top: 1px solid var(--hairline); max-width: 1040px; }
+.move-row {
+    display: grid; grid-template-columns: minmax(0, 17em) minmax(0, 1fr); gap: 2px 20px;
+    align-items: baseline; padding: 10px 4px; border-bottom: 1px solid var(--hairline);
+}
+.move-row-name {
+    font-family: var(--serif); font-size: 18px; font-weight: 600; color: var(--twilight); text-decoration: none;
+}
+.move-row-name:hover { color: var(--dusk); text-decoration: underline; }
+.move-row-detail { font-size: 14px; color: var(--slate); }
+.moving-empty { margin-top: 12px; max-width: 65ch; color: var(--slate); }
+.moving-empty .btn { margin-top: 14px; }
+
+/* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
 @media (max-width: 900px) {
@@ -746,9 +853,34 @@ button, input, select { font: inherit; color: inherit; }
     .page { padding-top: 28px; }
     .display { font-size: 36px; }
     .title { font-size: 28px; }
-    .site-links { gap: 18px; }
-    .site-links a { font-size: 14px; }
+    /* Wordmark above, the links in a row beneath it that scrolls if it must */
+    .site-nav-inner { height: auto; flex-wrap: wrap; gap: 0; padding-top: 10px; }
+    .site-links {
+        gap: 18px; overflow-x: auto; scrollbar-width: none;
+        margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); width: calc(100% + 2 * var(--gutter));
+    }
+    .site-links::-webkit-scrollbar { display: none; }
+    .site-links a { font-size: 14px; padding: 10px 0 10px; white-space: nowrap; }
     .wordmark { font-size: 21px; }
+    .bird-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
+    .bird-row-names, .bird-row-family { grid-column: 1 / -1; }
+    .bird-row-map { grid-column: 2; }
+    .map-find-share { margin-left: 0; flex-basis: 100%; }
+    .move-chart, .move-months { gap: 1px; }
+    .move-chart { height: 110px; }
+    .move-tip { white-space: normal; width: max-content; }
+    .move-row { grid-template-columns: 1fr; padding: 10px 0; }
+    .moving-week-name { min-width: 0; flex: 1; }
+    .moving-today { flex-basis: 100%; text-align: left; }
+    /* Group filters scroll sideways in one row instead of stacking */
+    .bird-groups, .moving-groups {
+        flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+        margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter);
+    }
+    .bird-groups::-webkit-scrollbar, .moving-groups::-webkit-scrollbar { display: none; }
+    .bird-groups .chip, .moving-groups .chip { flex-shrink: 0; }
+    .moving-where { flex-wrap: wrap; }
+    .moving-where .select { width: 100%; }
     .search-row { flex-direction: column; }
     .results-head { flex-direction: column; gap: 4px; }
     .results-head .new-search { margin-top: 0; }

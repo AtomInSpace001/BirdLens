@@ -1,5 +1,6 @@
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
@@ -16,6 +17,18 @@ from django.views.decorators.gzip import gzip_page
 import requests
 
 from birds import learn
+from birds.directory import (
+    GROUP_NOUNS,
+    GROUPS,
+    GROUP_NAMES,
+    all_birds,
+    count_of,
+    has_map,
+    most_reported,
+    national_share,
+    search,
+    share_text,
+)
 from birds.field_guide import get_field_notes, season_chart
 from birds.services.solar import get_sun_times
 from birds.services.sounds import get_sounds
@@ -45,10 +58,11 @@ from sightings.services.local_rates import (
     get_local_checklists,
     get_local_rates,
     get_local_year,
+    get_national_shares,
     searched_cells,
     week_window,
 )
-from sightings.services.migration import get_migration, has_migration_data
+from sightings.services.migration import FLYWAY_REGIONS, get_all_paths, get_migration, has_migration_data
 from sightings.services.taxonomy import get_taxonomy
 
 logger = logging.getLogger(__name__)
@@ -680,24 +694,50 @@ def _migration_url(scientific_name: str, search: dict | None) -> str:
     return f"{url}?{_search_query(search)}" if search else url
 
 
+def _parse_week(raw) -> int | None:
+    try:
+        week = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return week if 1 <= week <= 52 else None
+
+
+def _this_week() -> int:
+    return min(date.today().isocalendar().week, 52)
+
+
 def species_migration_view(request, scientific_name):
     """A bird's year across the lower 48: where it's reported week by week,
     and which way those reports move in spring and fall. The data loads from
-    species_migration_data_view; a search in the query string is pinned on
-    the map and the week slider starts at its date."""
+    species_migration_data_view. A search in the query string is pinned on
+    the map and the week slider starts at its date; a week (from the
+    Migration page) starts it there instead, with the way back to that week."""
     search = _search_from(request)
+    week = _parse_week(request.GET.get("week"))
     ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
+    common_name = min(ebird_names, key=len, default="")
     species_url = reverse("birds:species_detail", args=[scientific_name])
-    start = search["target_date"] if search else date.today()
+    if search:
+        start, start_from = min(search["target_date"].isocalendar().week, 52), "trip"
+        back_url, back_text = f"{species_url}?{_search_query(search)}", f"Back to {common_name or scientific_name}"
+    elif week:
+        start, start_from = week, "picked"
+        back_url, back_text = f"{reverse('birds:migration')}?week={week}", "Back to Migration"
+    else:
+        start, start_from = _this_week(), "today"
+        back_url, back_text = species_url, f"Back to {common_name or scientific_name}"
     return render(request, "species_migration.html", {
         "scientific_name": scientific_name,
-        "common_name": min(ebird_names, key=len, default=""),
+        "common_name": common_name,
         "search": search,
-        "back_url": f"{species_url}?{_search_query(search)}" if search else species_url,
+        "back_url": back_url,
+        "back_text": back_text,
+        # Opened from the Migration page, the back link doesn't lead to the bird
+        "field_guide_url": species_url if start_from == "picked" else "",
         "page_data": {
             "dataUrl": reverse("birds:species_migration_data", args=[scientific_name]),
-            "startWeek": min(start.isocalendar().week, 52),
-            "fromTrip": bool(search),
+            "startWeek": start,
+            "startFrom": start_from,
             "place": {"lat": search["lat"], "lon": search["lon"], "name": search["display_name"]} if search else None,
         },
     })
@@ -709,6 +749,168 @@ def species_migration_data_view(request, scientific_name):
     """JSON for the migration map: see sightings.services.migration.get_migration.
     Looked up by the bird's own eBird names only, never a name from the query."""
     return JsonResponse({"migration": get_migration(_dataset_names(scientific_name, ""))})
+
+
+# ── Birds and Migration pages ────────────────────────────────────────────────
+
+BIRDS_SHOWN = 30          # birds a list shows before "Show all"
+MAP_SEARCH_SHOWN = 8      # birds the Migration page's search lists
+
+
+def _bird_rows(birds, shares: dict, week: int | None = None) -> list[dict]:
+    """What a list row shows for each bird: its names, family and group,
+    how commonly it's reported, and links to its page and migration map."""
+    rows = []
+    for bird in birds:
+        share = national_share(bird, shares)
+        map_url = ""
+        if has_map(share):
+            map_url = reverse("birds:species_migration", args=[bird.scientific_name])
+            if week:
+                map_url += f"?week={week}"
+        rows.append({
+            "bird": bird,
+            # Without the local data, every bird would read "not in the data"
+            "share_text": share_text(bird, share) if shares else "",
+            "detail_url": reverse("birds:species_detail", args=[bird.scientific_name]),
+            "map_url": map_url,
+        })
+    return rows
+
+
+def _birds_url(query: str, group: str, show_all: bool = False) -> str:
+    params = {key: value for key, value in (("q", query), ("group", group), ("all", "1" if show_all else "")) if value}
+    return f"{reverse('birds:bird_index')}?{urlencode(params)}" if params else reverse("birds:bird_index")
+
+
+def _bird_status(query: str, corrected: str, group: str, matches: int, total: int, has_data: bool):
+    """The sentence above the Birds page's list, and a link to go with it
+    (or None)."""
+    if not query:
+        return f"{count_of(total, group)}, {'the most reported first' if has_data else 'A to Z'}.", None
+    if not matches:
+        return (f"No birds match “{query}”. Try part of a name, like “hawk” or “red tail”, "
+                "or a scientific name such as “Buteo”."), None
+    searched = corrected or query
+    if not total:
+        return (f"None of the {GROUP_NOUNS[group][1]} match “{searched}”.",
+                {"url": _birds_url(query, ""), "text": f"See all {count_of(matches)} that do"})
+    verb = "matches" if total == 1 else "match"
+    if corrected:
+        return f"No birds match “{query}”. Showing {count_of(total, group)} that {verb} “{corrected}”.", None
+    return f"{count_of(total, group)} {verb} “{query}”.", None
+
+
+# The full list runs to 650 KB of HTML; these pages hold no secrets, so
+# compressing them is safe
+@gzip_page
+def bird_index_view(request):
+    """The Birds page: search every bird on the US list by name, or browse
+    it by group, the most commonly reported first. With partial=1, only the
+    results, for the page to swap in as you type."""
+    query = request.GET.get("q", "").strip()[:100]
+    group = request.GET.get("group", "")
+    group = group if group in GROUP_NAMES else ""
+    show_all = request.GET.get("all") == "1"
+    shares = get_national_shares()
+    corrected = ""
+    if query:
+        found = search(query, shares)
+        matches, corrected = found.birds, found.corrected
+    else:
+        matches = most_reported(shares)
+    counts = Counter(bird.group for bird in matches)
+    in_group = [bird for bird in matches if not group or bird.group == group]
+    shown = in_group if show_all else in_group[:BIRDS_SHOWN]
+    status, status_link = _bird_status(query, corrected, group, len(matches), len(in_group), bool(shares))
+    context = {
+        "query": query,
+        "group": group,
+        "status": status,
+        "status_link": status_link,
+        # During a search, only the groups with matches (and the one chosen)
+        "groups": [
+            {"key": key, "name": name, "count": f"{len(matches) if not key else counts.get(key, 0):,}",
+             "url": _birds_url(query, key)}
+            for key, name in (("", "All"), *GROUPS)
+            if not query or not key or key == group or counts.get(key)
+        ],
+        "rows": _bird_rows(shown, shares),
+        "total": f"{len(in_group):,}",
+        "more": len(in_group) - len(shown),
+        "show_all_url": _birds_url(query, group, show_all=True),
+        "show_fewer_url": _birds_url(query, group) if show_all and len(in_group) > BIRDS_SHOWN else "",
+        "bird_count": f"{len(all_birds()):,}",
+        "has_data": bool(shares),
+    }
+    template = "partials/bird_results.html" if request.GET.get("partial") == "1" else "birds.html"
+    return render(request, template, context)
+
+
+@gzip_page
+def migration_view(request):
+    """The Migration page: which birds are on the move across the lower 48
+    in a chosen week (loaded from migration_moving_view), and a search for
+    any bird's migration map. With partial=1, only the search's results."""
+    query = request.GET.get("q", "").strip()[:100]
+    week = _parse_week(request.GET.get("week"))
+    group = request.GET.get("group", "")
+    where = request.GET.get("where", "")
+    shares = get_national_shares()
+    rows, corrected, more = [], "", 0
+    if query:
+        found = search(query, shares, keep=lambda bird: has_map(national_share(bird, shares)))
+        rows = _bird_rows(found.birds[:MAP_SEARCH_SHOWN], shares, week)
+        corrected, more = found.corrected, max(len(found.birds) - MAP_SEARCH_SHOWN, 0)
+    search_context = {
+        "query": query, "corrected": corrected, "rows": rows, "more": more,
+        "more_url": _birds_url(query, ""), "has_data": bool(shares),
+    }
+    if request.GET.get("partial") == "1":
+        return render(request, "partials/migration_search.html", search_context)
+    return render(request, "migration.html", {
+        **search_context,
+        "page_data": {
+            "dataUrl": reverse("birds:migration_moving"),
+            "thisWeek": _this_week(),
+            "week": week or _this_week(),
+            "year": date.today().year,
+            "group": group if group in GROUP_NAMES else "",
+            "groups": GROUPS,
+            "nouns": GROUP_NOUNS,
+            "where": where if where in FLYWAY_REGIONS else "",
+            "regions": FLYWAY_REGIONS,
+            "shown": BIRDS_SHOWN,
+        },
+    })
+
+
+@gzip_page
+@cache_control(max_age=3600)
+def migration_moving_view(request):
+    """JSON for the Migration page: every bird whose reports move far in
+    spring or fall, the most commonly reported first, with the weeks each of
+    its paths covers (the same paths its own map draws)."""
+    paths = get_all_paths()
+    if paths is None:
+        return JsonResponse({"error": "The migration data isn't available here", "birds": []}, status=503)
+    shares = get_national_shares()
+    birds = []
+    for bird in most_reported(shares):
+        found = next((paths[name] for name in bird.dataset_names if paths.get(name)), None)
+        if not found:
+            continue
+        birds.append({
+            "name": bird.common_name,
+            "group": bird.group,
+            "url": reverse("birds:species_migration", args=[bird.scientific_name]),
+            "paths": [
+                {"flyway": p["flyway"], "season": p["season"], "direction": p["direction"],
+                 "miles": p["miles"], "from": p["points"][0][2], "to": p["points"][-1][2]}
+                for p in found
+            ],
+        })
+    return JsonResponse({"birds": birds})
 
 
 # ── Learn ────────────────────────────────────────────────────────────────────
