@@ -103,7 +103,11 @@
 
 {# ── About this place: filled from /results/place/ without holding up the birds ── #}
 <section class="place-section card" id="place-profile" aria-labelledby="place-h" aria-busy="true">
-    <h2 class="heading" id="place-h">About this place</h2>
+    <div class="place-head">
+        <h2 class="heading" id="place-h">About this place</h2>
+        {# A pin on the search's own centre, the point the radius is measured from #}
+        <a class="place-map-link" href="https://www.google.com/maps/search/?api=1&amp;query={{ lat }}%2C{{ lon }}" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 14.5s4.75-4.2 4.75-8a4.75 4.75 0 0 0-9.5 0c0 3.8 4.75 8 4.75 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>Open in Google Maps<span class="sr-only"> (opens in a new tab)</span></a>
+    </div>
     <p class="place-status" id="place-status">Looking up this place…</p>
     <div class="place-body" id="place-body" hidden>
         <div class="place-main" id="place-main"></div>

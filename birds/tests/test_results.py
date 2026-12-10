@@ -163,6 +163,12 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         self.mocks["get_place_profile"].assert_not_called()
 
 
+    def test_about_this_place_links_to_it_on_google_maps(self):
+        self.assertContains(
+            self.get(),
+            '<a class="place-map-link" href="https://www.google.com/maps/search/?api=1&amp;query=38.935%2C-74.906"'
+            ' target="_blank" rel="noopener">')
+
 class PlaceProfileApiTests(StubbedSourcesMixin, TestCase):
     url = reverse("birds:place_profile")
 
