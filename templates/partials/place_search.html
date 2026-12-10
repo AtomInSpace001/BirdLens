@@ -1,0 +1,221 @@
+{% comment %}
+Place search shared by Plan a shoot and the Hotspot map, like a search engine's box:
+an empty box offers the places searched most, typing shows matching past searches
+at once and then matching places from the place search. Past searches are kept
+in this browser only, and both pages read and add to the same list.
+{% endcomment %}
+<script>
+window.BirdLensPlaces = (function () {
+    var KEY = "birdlens_places";
+    var OLD_KEY = "birdlens_searches";   // the planner's own list, before the map shared it
+    var MAX = 30;
+    var HERE = "My location";            // its coordinates go stale, so it's never suggested
+    var GEOCODE_URL = "{% url 'locations:geocode' %}";
+
+    function read(key) {
+        try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { return null; }
+    }
+    function write(list) {
+        try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+    }
+    function valid(p) {
+        return !!p && typeof p.name === "string" && p.name !== "" &&
+            isFinite(parseFloat(p.lat)) && isFinite(parseFloat(p.lon));
+    }
+
+    function load() {
+        var list = read(KEY);
+        if (!Array.isArray(list)) {
+            // First visit since the list was shared: bring the planner's recent places along
+            var old = read(OLD_KEY), now = Date.now();
+            list = (Array.isArray(old) ? old : []).filter(valid).map(function (h, i) {
+                return {name: h.name, lat: Number(h.lat), lon: Number(h.lon),
+                        radius: h.radius, date: h.date, count: 1, last: now - i};
+            });
+            if (write(list)) {
+                try { localStorage.removeItem(OLD_KEY); } catch (e) { /* storage blocked */ }
+            }
+        }
+        return list.filter(valid);
+    }
+
+    function latest(a, b) { return b.last - a.last; }
+    function mostUsed(a, b) { return (b.count - a.count) || latest(a, b); }
+
+    // The ten latest always stay; past those, the places searched most
+    function trim(list) {
+        var byLast = list.slice().sort(latest);
+        return byLast.slice(0, 10).concat(byLast.slice(10).sort(mostUsed)).slice(0, MAX);
+    }
+
+    // place: {name, lat, lon}, plus radius and date from the planner
+    function record(place) {
+        if (!valid(place)) return;
+        var old = null;
+        var list = load().filter(function (p) {
+            if (p.name !== place.name) return true;
+            old = p;
+            return false;
+        });
+        var entry = {name: place.name, lat: Number(place.lat), lon: Number(place.lon),
+                     count: (old ? old.count || 1 : 0) + 1, last: Date.now()};
+        // Only the planner picks a radius and a day: a map search keeps the planner's
+        var radius = place.radius || (old && old.radius);
+        var date = place.date || (old && old.date);
+        if (radius) entry.radius = radius;
+        if (date) entry.date = date;
+        list.push(entry);
+        write(trim(list));
+    }
+
+    function fold(s) {
+        return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+    }
+    function words(s) { return fold(s).split(/[\s,]+/).filter(Boolean); }
+    function suggestible(p) { return p.name !== HERE; }
+
+    // For the recent places lists: latest first
+    function recent(n) { return load().sort(latest).slice(0, n); }
+
+    // For an empty box: most searched first
+    function mostSearched(n) { return load().filter(suggestible).sort(mostUsed).slice(0, n); }
+
+    // Past searches where each typed word starts a word of the name, in any order.
+    // The place already in the box isn't offered again.
+    function matching(q, n) {
+        var typed = words(q), whole = fold(q);
+        if (!typed.length) return [];
+        return load().filter(function (p) {
+            if (!suggestible(p) || fold(p.name) === whole) return false;
+            var name = words(p.name);
+            return typed.every(function (t) {
+                return name.some(function (w) { return w.indexOf(t) === 0; });
+            });
+        }).sort(function (a, b) {
+            var sa = fold(a.name).indexOf(whole) === 0 ? 1 : 0;
+            var sb = fold(b.name).indexOf(whole) === 0 ? 1 : 0;
+            return (sb - sa) || mostUsed(a, b);
+        }).slice(0, n);
+    }
+
+    // A past search with exactly this name, so it needn't be looked up again
+    function find(name) {
+        var want = fold(name);
+        return load().filter(function (p) { return suggestible(p) && fold(p.name) === want; })[0] || null;
+    }
+
+    var CLOCK = '<svg class="sugg-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+        '<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
+        '<path d="M8 4.75V8l2.25 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    var PIN = '<svg class="sugg-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+        '<path d="M8 14.5s4.75-4.2 4.75-8a4.75 4.75 0 0 0-9.5 0c0 3.8 4.75 8 4.75 8z" fill="none" ' +
+        'stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
+        '<circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>';
+
+    // Fill a suggestion list under a place box. onPick gets {name, lat, lon}.
+    function attach(opts) {
+        var input = opts.input, list = opts.list, onPick = opts.onPick;
+        var box = input.closest(".combo") || input.parentNode;
+        var timer, seq = 0;
+
+        function isOpen() { return list.style.display === "block"; }
+        function show() {
+            var any = !!list.firstChild;
+            list.style.display = any ? "block" : "none";
+            input.setAttribute("aria-expanded", any ? "true" : "false");
+        }
+        function close() {
+            clearTimeout(timer);
+            seq++;   // a place search still on its way is ignored
+            list.style.display = "none";
+            input.setAttribute("aria-expanded", "false");
+        }
+        function add(place, past) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "suggestion" + (past ? " is-past" : "");
+            b.setAttribute("role", "option");
+            b.setAttribute("data-name", place.name);
+            b.innerHTML = past ? CLOCK + '<span class="sr-only">Searched before: </span>' : PIN;
+            var name = document.createElement("span");
+            name.className = "sugg-name";
+            name.textContent = place.name.replace(/, United States$/, "");   // every place is in the US
+            b.appendChild(name);
+            b.addEventListener("click", function () {
+                input.value = place.name;
+                close();
+                onPick({name: place.name, lat: Number(place.lat), lon: Number(place.lon)});
+            });
+            list.appendChild(b);
+        }
+        // Past searches only: instant, nothing sent anywhere
+        function showPast() {
+            var q = input.value.trim();
+            list.innerHTML = "";
+            (q ? matching(q, 4) : mostSearched(5)).forEach(function (p) { add(p, true); });
+            show();
+        }
+        // Then places from the place search, below the past ones
+        function addPlaces(q, mine) {
+            fetch(GEOCODE_URL + "?q=" + encodeURIComponent(q))
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (mine !== seq) return;
+                    var shown = {};
+                    list.querySelectorAll(".suggestion").forEach(function (el) { shown[fold(el.getAttribute("data-name"))] = true; });
+                    (data.results || []).forEach(function (r) {
+                        if (list.children.length < 8 && !shown[fold(r.display_name)]) {
+                            add({name: r.display_name, lat: r.lat, lon: r.lon}, false);
+                        }
+                    });
+                    show();
+                })
+                .catch(function () { /* the past searches stay */ });
+        }
+
+        input.setAttribute("role", "combobox");
+        input.setAttribute("aria-autocomplete", "list");
+        input.setAttribute("aria-controls", list.id);
+        input.setAttribute("aria-expanded", "false");
+
+        input.addEventListener("input", function () {
+            clearTimeout(timer);
+            var mine = ++seq;
+            showPast();
+            var q = input.value.trim();
+            if (q.length >= 3) timer = setTimeout(function () { addPlaces(q, mine); }, 300);
+        });
+        function open() { if (!isOpen()) showPast(); }
+        input.addEventListener("focus", open);
+        input.addEventListener("click", open);
+        input.addEventListener("keydown", function (e) {
+            if (e.key === "Escape") close();
+            if (e.key === "ArrowDown") {
+                open();
+                var first = list.querySelector(".suggestion");
+                if (first) { e.preventDefault(); first.focus(); }
+            }
+        });
+        list.addEventListener("keydown", function (e) {
+            var items = Array.prototype.slice.call(list.querySelectorAll(".suggestion"));
+            var i = items.indexOf(document.activeElement);
+            if (e.key === "ArrowDown" && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+            if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? items[i - 1] : input).focus(); }
+            if (e.key === "Escape") { input.focus(); close(); }
+        });
+        // Picking with the mouse leaves the focus in the box, so moving the
+        // focus anywhere else can close the list
+        list.addEventListener("mousedown", function (e) { e.preventDefault(); });
+        box.addEventListener("focusout", function (e) {
+            if (!box.contains(e.relatedTarget)) close();
+        });
+        document.addEventListener("click", function (e) {
+            if (!box.contains(e.target)) close();
+        });
+        return {close: close};
+    }
+
+    return {record: record, recent: recent, mostSearched: mostSearched, matching: matching,
+            find: find, attach: attach};
+}());
+</script>

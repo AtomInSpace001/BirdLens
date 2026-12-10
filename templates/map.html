@@ -13,46 +13,64 @@
 
 <style>
   /* ── Page chrome ─────────────────────────────────────────────────────── */
-  .map-head .lede { margin-top: 12px; }
+  .map-head { max-width: 820px; padding-top: 16px; }
+  .map-head .lede { margin-top: 18px; }
   .map-controls {
     display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
-    margin: 28px 0 16px;
+    margin: 32px 0 16px;
   }
   .map-controls .combo { position: relative; flex: 1 1 300px; min-width: 0; }
-  .map-controls fieldset { border: none; display: flex; align-items: center; gap: 10px; }
+  .map-controls fieldset { border: none; display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+  .map-controls .chip { min-width: 44px; justify-content: center; padding: 0 12px; }
   .map-actions { display: flex; gap: 10px; }
+  .map-recent { display: flex; align-items: center; gap: 10px; margin: -4px 0 16px; }
+  .map-recent[hidden] { display: none; }
+  .map-recent-label { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+  .map-recent-list { list-style: none; min-width: 0; }
+  .map-recent .chip { max-width: 16em; }
+  .map-recent .chip span { overflow: hidden; text-overflow: ellipsis; }
 
+  /* The basemap stays light, so parks, water and trails read clearly */
   #map {
+    isolation: isolate;   /* keeps the map's own controls under the place suggestions */
     height: 64vh; min-height: 420px; width: 100%;
-    border-radius: var(--r-control); border: 1px solid var(--hairline); background: var(--midday);
+    border-radius: var(--r-card); background: var(--day);
   }
   .leaflet-container { font-family: var(--sans); }
-  .leaflet-control-zoom a { color: var(--twilight); }
+  .leaflet-bar { border: none !important; box-shadow: 0 4px 14px rgba(10, 20, 18, .35) !important; border-radius: 14px !important; overflow: hidden; }
+  .leaflet-bar a, .leaflet-bar a:hover {
+    width: 34px !important; height: 34px !important; line-height: 34px !important;
+    background: var(--surface); color: var(--ink); border-bottom-color: var(--line);
+  }
+  .leaflet-bar a:hover, .leaflet-bar a:focus { background: var(--surface-2); color: var(--ink); }
+  /* Leaflet greys these out in light colours; keep them dark, just dimmed */
+  .leaflet-bar a.leaflet-disabled, .leaflet-bar a.leaflet-disabled:hover { background: var(--surface); color: var(--ink-2); opacity: .5; }
 
   .map-below {
-    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px;
-    margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--hairline);
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px;
+    margin-top: 24px; align-items: start;
   }
   .map-below[hidden] { display: none; }
   .season-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .season-head .muted { font-size: 14px; }
+  .season-head .muted { font-family: var(--mono); font-size: 13px; }
 
-  #month-slider { width: 100%; margin-top: 16px; accent-color: var(--dusk); cursor: pointer; }
+  #month-slider { width: 100%; margin-top: 18px; accent-color: var(--accent); cursor: pointer; }
   .month-names {
     display: flex; justify-content: space-between; margin-top: 2px;
-    font-size: 12px; color: var(--slate);
+    font-size: 12px; color: var(--ink-2);
   }
-  .month-dots { display: flex; gap: 4px; margin-top: 6px; }
-  .month-dot { flex: 1; height: 3px; border-radius: 2px; background: var(--hairline); transition: background .3s; }
-  .month-dot.loaded { background: var(--dusk); }
-  .month-dot.loading { background: var(--golden); }
-  .loading-msg { font-size: 13px; color: var(--slate); }
+  .month-dots { display: flex; gap: 4px; margin-top: 8px; }
+  .month-dot { flex: 1; height: 3px; border-radius: 2px; background: var(--line); transition: background .3s; }
+  .month-dot.loaded { background: var(--moss); }
+  .month-dot.loading { background: var(--accent); }
+  .loading-msg { font-size: 13px; color: var(--ink-2); }
 
-  .cat-list { list-style: none; margin-top: 14px; display: grid; gap: 12px; }
-  .cat-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; font-size: 15px; }
+  .cat-list { list-style: none; margin-top: 14px; display: grid; }
+  .cat-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; font-size: 15px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .cat-row:last-child { border-bottom: none; }
   .cat-name { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
   .cat-name i { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; transform: translateY(-1px); }
-  .cat-birds { color: var(--twilight); }
+  .cat-birds { color: var(--ink); line-height: 1.55; }
 
   /* ── Hotspot count badges ───────────────────────────────────────────── */
   .hs-icon { background: none; border: none; }
@@ -63,87 +81,99 @@
     color: #fff; font-weight: 700; letter-spacing: -.02em;
     font-variant-numeric: tabular-nums; line-height: 1;
     text-shadow: 0 1px 1px rgba(0,0,0,.35);
-    box-shadow: 0 2px 6px rgba(27,35,64,.35), 0 0 0 1px rgba(27,35,64,.15);
+    box-shadow: 0 2px 6px rgba(10,20,18,.35), 0 0 0 1px rgba(10,20,18,.15);
     transition: transform .12s ease, box-shadow .12s ease;
     cursor: pointer;
   }
   .hs-icon:hover .hs-badge {
     transform: scale(1.15);
-    box-shadow: 0 4px 12px rgba(27,35,64,.45), 0 0 0 1px rgba(27,35,64,.2);
+    box-shadow: 0 4px 12px rgba(10,20,18,.45), 0 0 0 1px rgba(10,20,18,.2);
   }
 
   /* Cluster: badge of the richest hotspot inside, stacked look, "+N" chip for the rest */
   .hs-cluster { position: relative; width: 100%; height: 100%; }
   .hs-cluster .hs-badge {
-    box-shadow: 3px 3px 0 -1px #fff, 3px 3px 0 0 rgba(27,35,64,.25), 0 3px 8px rgba(27,35,64,.35);
+    box-shadow: 3px 3px 0 -1px #fff, 3px 3px 0 0 rgba(10,20,18,.25), 0 3px 8px rgba(10,20,18,.35);
   }
   .hs-more {
     position: absolute; top: -6px; right: -12px;
-    background: var(--twilight); color: #fff; border: 2px solid #fff; border-radius: 999px;
+    background: var(--night); color: #fff; border: 2px solid #fff; border-radius: 999px;
     padding: 1px 5px; font-size: 10px; font-weight: 700; line-height: 1.2; white-space: nowrap;
     box-shadow: 0 1px 3px rgba(0,0,0,.3);
   }
   .hs-icon:hover .hs-cluster .hs-badge { transform: scale(1.1); }
 
-  /* Searched-location pin — twilight, since warm colors belong to the count scale */
+  /* Searched-location pin: night green, since warm colors belong to the count scale */
   .loc-pin {
     width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
-    background: var(--twilight); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.45);
+    background: var(--night); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.45);
   }
   .famous-dot {
-    width: 10px; height: 10px; border-radius: 50%; background: var(--slate);
+    width: 10px; height: 10px; border-radius: 50%; background: #52615d;
     border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4);
   }
 
   /* On-map legend */
   .hs-legend {
-    background: rgba(255,255,255,.95); padding: 10px 12px; border-radius: var(--r-control);
-    box-shadow: 0 1px 6px rgba(27,35,64,.18); font-size: 12px; color: var(--slate); line-height: 1.5;
+    background: rgba(28, 48, 45, .92); padding: 10px 14px; border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(10, 20, 18, .35); font-size: 12px; color: var(--ink-2); line-height: 1.5;
   }
-  .hs-legend strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--twilight); }
+  .hs-legend strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--ink); }
   .hs-legend-row { display: flex; align-items: center; gap: 6px; }
-  .hs-legend-bar { width: 170px; height: 10px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(27,35,64,.12); }
+  .hs-legend-bar { width: 170px; height: 10px; border-radius: 5px; }
   .hs-legend-ticks {
     display: flex; justify-content: space-between; width: 170px;
-    font-size: 11px; color: var(--slate); font-variant-numeric: tabular-nums; margin-top: 1px;
+    font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; margin-top: 1px;
   }
 
-  /* Popups */
-  .leaflet-popup-content-wrapper { border-radius: var(--r-control); }
-  .leaflet-popup-content { font-size: 14px; color: var(--twilight); }
-  .hs-popup .leaflet-popup-content { margin: 12px 16px; }
-  .hs-pop-name { font-family: var(--serif); font-weight: 600; font-size: 17px; line-height: 1.25; margin-bottom: 6px; }
+  /* Popups: dark cards over the light map */
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--ink); box-shadow: 0 8px 24px rgba(10, 20, 18, .45); }
+  .leaflet-popup-content-wrapper { border-radius: 18px; }
+  .leaflet-popup-content { font-size: 14px; color: var(--ink); }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--ink-2); }
+  .leaflet-container a.leaflet-popup-close-button:hover { color: var(--ink); }
+  .hs-popup .leaflet-popup-content { margin: 14px 18px; }
+  .hs-pop-name { font-family: var(--serif); font-weight: 400; font-size: 22px; line-height: 1.15; margin-bottom: 8px; padding-right: 8px; }
   .hs-pop-stat { display: flex; align-items: center; gap: 8px; }
-  .hs-pop-swatch { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(27,35,64,.2); }
-  .hs-pop-num { font-size: 22px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-  .hs-pop-label { font-size: 13px; color: var(--slate); }
-  .hs-pop-meta { font-size: 13px; color: var(--slate); margin-top: 6px; font-variant-numeric: tabular-nums; }
-  .hs-pop-link { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--dusk); }
-  a.hs-pop-name { display: block; color: var(--twilight); text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: .18em; }
-  a.hs-pop-name:hover { color: var(--dusk); text-decoration-color: currentColor; }
-  .hs-pop-links { display: flex; gap: 14px; flex-wrap: wrap; }
-  .cat-birds a { color: var(--twilight); text-decoration-color: var(--hairline); }
-  .cat-birds a:hover { color: var(--dusk); text-decoration-color: currentColor; }
-  .cat-birds .more { font: inherit; color: var(--dusk); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: .18em; }
+  .hs-pop-swatch { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(242, 240, 230, .45); }
+  .hs-pop-num { font-family: var(--serif); font-size: 28px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; }
+  .hs-pop-label { font-size: 13px; color: var(--ink-2); }
+  .hs-pop-meta { font-size: 13px; color: var(--ink-2); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .leaflet-container a.hs-pop-link { display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--accent); }
+  .leaflet-container a.hs-pop-link:hover { color: var(--accent-hover); }
+  .leaflet-container a.hs-pop-name { display: block; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 1px; text-underline-offset: .18em; }
+  .leaflet-container a.hs-pop-name:hover { color: var(--accent-hover); text-decoration-color: currentColor; }
+  .hs-pop-links { display: flex; gap: 0 16px; flex-wrap: wrap; }   /* links that wrap sit 10px apart, not 26px */
+  .cat-birds a { color: var(--ink); text-decoration-color: var(--line); }
+  .cat-birds a:hover { color: var(--accent-hover); text-decoration-color: currentColor; }
+  .cat-birds .more { font: inherit; font-weight: 600; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: .18em; }
 
   @media (max-width: 900px) {
-    .map-below { grid-template-columns: 1fr; gap: 32px; }
+    .map-below { grid-template-columns: 1fr; gap: 20px; }
   }
   @media (max-width: 640px) {
-    #map { height: 58vh; }
+    #map { height: 58vh; border-radius: var(--r-tile); }
     .cat-row { grid-template-columns: 1fr; gap: 2px; }
     .month-names span:nth-child(even) { visibility: hidden; }
     /* Compact legend so it doesn't cover the map */
-    .hs-legend { padding: 6px 8px; }
+    .hs-legend { padding: 6px 10px; }
     .hs-legend-bar, .hs-legend-ticks { width: 120px; }
     .hs-legend-row { display: none; }
+    /* Recent places scroll sideways in one row */
+    .map-recent-list {
+      flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+      margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter);
+    }
+    .map-recent-list::-webkit-scrollbar { display: none; }
+    .map-recent .chip { flex-shrink: 0; }
   }
 </style>
 {% endblock %}
 
 {% block content %}
 <header class="map-head">
-    <h1 class="title">Hotspot map</h1>
+    <p class="kicker">Explore</p>
+    <h1 class="display">Hotspot map</h1>
     <p class="lede">
         Search a place to see nearby eBird hotspots, sized and colored by how many species
         birders have recorded there. Then slide through the months to see what passes through.
@@ -153,7 +183,8 @@
 <div class="map-controls">
     <div class="combo" id="suggestions">
         <label class="sr-only" for="map-address">Place</label>
-        <input type="text" id="map-address" class="text-input" placeholder="City, park, or address" autocomplete="off" />
+        <input type="text" id="map-address" class="text-input" placeholder="City, park, or address" autocomplete="off"
+               aria-autocomplete="list" aria-controls="sugg-list" />
         <div id="sugg-list" class="suggestions" role="listbox" aria-label="Matching places"></div>
     </div>
     <fieldset>
@@ -183,12 +214,17 @@
     </div>
 </div>
 
+<div class="map-recent" id="map-recent" hidden>
+    <span class="map-recent-label" id="map-recent-h">Recent places</span>
+    <ul class="chip-group map-recent-list" id="map-recent-list" aria-labelledby="map-recent-h"></ul>
+</div>
+
 <p id="map-status" class="form-status" role="status" style="margin:0 0 12px;"></p>
 
 <div id="map"></div>
 
 <div class="map-below" id="map-below" hidden>
-    <section class="slider-section" id="slider-section" style="display:none;" aria-labelledby="month-h">
+    <section class="slider-section card" id="slider-section" style="display:none;" aria-labelledby="month-h">
         <div class="season-head">
             <h2 class="subheading" id="month-h">Seasonal view: <span id="month-label">—</span></h2>
             <span id="loading-msg" class="loading-msg" style="display:none;">Loading months…</span>
@@ -205,7 +241,7 @@
         </div>
     </section>
 
-    <section class="season-panel" id="season-panel" style="display:none;" aria-labelledby="panel-h">
+    <section class="season-panel card" id="season-panel" style="display:none;" aria-labelledby="panel-h">
         <div class="season-head">
             <h2 class="subheading" id="panel-h">Expected in <span id="panel-month">—</span></h2>
             <span id="panel-count" class="muted num"></span>
@@ -214,19 +250,23 @@
     </section>
 </div>
 
+{% include "partials/place_search.html" %}
 <script>
 (function() {
+var Places = window.BirdLensPlaces;
 
-// Seasonal panel categories: dataviz reference categorical slots in fixed order,
-// with neutral gray for "Other". Each row is labeled, so color is never the only cue.
+// Seasonal panel categories: the dataviz reference categorical slots in fixed order,
+// in their dark-surface steps (checked against the panel's card with the palette
+// validator), with neutral gray for "Other". Each row is labeled, so color is never
+// the only cue.
 var CAT_COLORS = {
-    raptor:      "#257de0",
-    waterbird:   "#f47230",
-    warbler:     "#00b894",
-    songbird:    "#f2a600",
-    shorebird:   "#ee7fac",
-    hummingbird: "#008a17",
-    other:       "#8a94a6",
+    raptor:      "#338ced",
+    waterbird:   "#e76624",
+    warbler:     "#00a888",
+    songbird:    "#d28e05",
+    shorebird:   "#e24d8b",
+    hummingbird: "#0aac23",
+    other:       "#9aa8a2",
 };
 var CAT_LABELS = {
     raptor: "Raptors", waterbird: "Waterbirds", warbler: "Warblers", songbird: "Songbirds",
@@ -264,7 +304,7 @@ var STADIA_ATTRIBUTION =
 var MAP_TWEAKS = {
     placeLabelOpacity: 0.65,   // cities, towns, villages
     regionLabelOpacity: 0.45,  // states, islands, neighbourhoods, etc.
-    placeLabelColor: "#4b5567",  // --slate
+    placeLabelColor: "#4b5567",  // dark slate, quiet on the light basemap
     roadOpacity: 0.55,         // road/rail lines
     roadCasingOpacity: 0.35,   // the darker outline drawn under each road
     roadLabelOpacity: 0.5,     // road names and route shields
@@ -445,6 +485,12 @@ function planUrl(lat, lon, name) {
         lat: lat, lon: lon, display_name: name, radius: 2, target_date: todayIso()
     }).toString();
 }
+// "Plan a shoot here": the planner with the hotspot filled in, to pick the day and radius there
+function plannerUrl(lat, lon, name) {
+    return "{% url 'birds:home' %}?" + new URLSearchParams({
+        place: name, lat: lat, lon: lon, radius: 2
+    }).toString();
+}
 var SPECIES_URL = "{% url 'birds:species_detail' 'SCI' %}";
 function speciesUrl(sci) {
     return SPECIES_URL.replace("SCI", encodeURIComponent(sci));
@@ -534,48 +580,62 @@ document.querySelectorAll(".rad-btn").forEach(function(btn) {
     });
 });
 
-// Address autocomplete
+// Address suggestions: past searches as you type, then matching places
 var addrInput = document.getElementById("map-address");
-var suggList  = document.getElementById("sugg-list");
-var debTimer;
-var suggSeq = 0;  // bumped on every search so late autocomplete replies are ignored
-function hideSuggestions() {
-    clearTimeout(debTimer);
-    suggSeq++;
-    suggList.style.display = "none";
+var placeSearch = Places.attach({
+    input: addrInput,
+    list: document.getElementById("sugg-list"),
+    onPick: function(p) { doSearch(p.lat, p.lon, p.name); },
+});
+
+// Recent places, shared with the planner. The order stays put during a visit,
+// so a chip doesn't jump away from the pointer; a new place joins at the front.
+var recentPlaces = Places.recent(5);
+function chipNames(list) {
+    var first = list.map(function(p) { return p.name.split(",")[0].trim(); });
+    return list.map(function(p, i) {
+        var twin = first.indexOf(first[i]) !== i || first.lastIndexOf(first[i]) !== i;
+        return twin ? p.name.split(",").slice(0, 2).join(",").trim() : first[i];
+    });
 }
-addrInput.addEventListener("input", function() {
-    clearTimeout(debTimer);
-    var q = addrInput.value.trim();
-    if (q.length < 3) { suggList.style.display = "none"; return; }
-    var seq = ++suggSeq;
-    debTimer = setTimeout(function() {
-        fetch("/locations/geocode/?q=" + encodeURIComponent(q))
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (seq !== suggSeq) return;
-                if (!data.results || !data.results.length) { suggList.style.display = "none"; return; }
-                suggList.innerHTML = "";
-                data.results.slice(0, 5).forEach(function(r) {
-                    var b = document.createElement("button");
-                    b.type = "button";
-                    b.className = "suggestion";
-                    b.setAttribute("role", "option");
-                    b.textContent = r.display_name;
-                    b.addEventListener("click", function() {
-                        addrInput.value = r.display_name;
-                        suggList.style.display = "none";
-                        doSearch(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
-                    });
-                    suggList.appendChild(b);
-                });
-                suggList.style.display = "block";
-            }).catch(function() { suggList.style.display = "none"; });
-    }, 300);
-});
-document.addEventListener("click", function(e) {
-    if (!suggList.contains(e.target) && e.target !== addrInput) suggList.style.display = "none";
-});
+function renderRecent(current) {
+    var row = document.getElementById("map-recent");
+    var ul = document.getElementById("map-recent-list");
+    var hadFocus = ul.contains(document.activeElement);
+    row.hidden = !recentPlaces.length;
+    ul.innerHTML = "";
+    var names = chipNames(recentPlaces);
+    recentPlaces.forEach(function(p, i) {
+        var li = document.createElement("li");
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.title = p.name;
+        if (p.name === current) b.setAttribute("aria-current", "true");
+        var label = document.createElement("span");
+        label.textContent = names[i];
+        b.appendChild(label);
+        b.addEventListener("click", function() {
+            addrInput.value = p.name;
+            doSearch(p.lat, p.lon, p.name);
+        });
+        li.appendChild(b);
+        ul.appendChild(li);
+    });
+    // A chip picked from the keyboard keeps the focus after the redraw
+    var now = ul.querySelector('[aria-current="true"]');
+    if (hadFocus && now) now.focus();
+}
+function rememberPlace(lat, lon, name) {
+    Places.record({name: name, lat: lat, lon: lon});
+    var seen = recentPlaces.some(function(p) { return p.name === name; });
+    recentPlaces = recentPlaces.map(function(p) {
+        return p.name === name ? {name: name, lat: lat, lon: lon} : p;
+    });
+    if (!seen) recentPlaces = [{name: name, lat: lat, lon: lon}].concat(recentPlaces).slice(0, 5);
+    renderRecent(name);
+}
+renderRecent(null);
 
 var searchBtn = document.getElementById("search-btn");
 var mapStatus = document.getElementById("map-status");
@@ -594,7 +654,9 @@ function resetBtn(btn, label) {
 searchBtn.addEventListener("click", function() {
     var q = addrInput.value.trim();
     if (!q) { setStatus("Type a place first, or use your location."); addrInput.focus(); return; }
-    hideSuggestions();
+    placeSearch.close();
+    var known = Places.find(q);
+    if (known) { doSearch(known.lat, known.lon, known.name); return; }
     setStatus("");
     setBtnLoading(searchBtn, "Searching…");
     fetch("/locations/geocode/?q=" + encodeURIComponent(q))
@@ -616,7 +678,6 @@ searchBtn.addEventListener("click", function() {
 });
 addrInput.addEventListener("keydown", function(e) {
     if (e.key === "Enter") { e.preventDefault(); searchBtn.click(); }
-    if (e.key === "Escape") hideSuggestions();
 });
 
 locateBtn.addEventListener("click", function() {
@@ -631,8 +692,9 @@ locateBtn.addEventListener("click", function() {
 });
 
 function doSearch(lat, lon, name) {
-    hideSuggestions();
+    placeSearch.close();
     setStatus("");
+    rememberPlace(lat, lon, name);
     searchedLat = lat; searchedLon = lon;
     map.setView([lat, lon], getZoomForRadius(selectedRadius));
 
@@ -654,8 +716,8 @@ function doSearch(lat, lon, name) {
     if (radiusCircle) map.removeLayer(radiusCircle);
     radiusCircle = L.circle([lat, lon], {
         radius: selectedRadius * KM_PER_MILE * 1000,
-        // Dark slate stands out on the light basemap without competing with the badges
-        color: "#1e293b", fillColor: "#1e293b", opacity: .7,
+        // Night green stands out on the light basemap without competing with the badges
+        color: "#1c302d", fillColor: "#1c302d", opacity: .7,
         fillOpacity: .04, weight: 2, dashArray: "8 6",
     }).addTo(map);
 
@@ -714,7 +776,7 @@ function loadHotspots() {
                     '</div>' +
                     (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + escapeHtml(longDate(h.latestObsDt)) + '</div>' : '') +
                     '<div class="hs-pop-links">' +
-                        '<a class="hs-pop-link" href="' + escapeHtml(planUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
+                        '<a class="hs-pop-link" href="' + escapeHtml(plannerUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
                         (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
                     '</div>';
                 var m = L.marker([h.lat, h.lng], {

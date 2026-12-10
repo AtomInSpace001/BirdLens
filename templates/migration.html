@@ -4,7 +4,8 @@
 
 {% block content %}
 <header class="birds-hero">
-    <h1 class="display">Migration</h1>
+    <p class="kicker">Migration</p>
+    <h1 class="display">Who's on the move</h1>
     <p class="lede">Which birds are on the move across the lower 48, week by week, from 11 years of eBird checklists, and a map of where each one goes.</p>
 </header>
 
@@ -19,7 +20,7 @@
 <div class="map-find-results" id="map-find-results">{% include "partials/migration_search.html" %}</div>
 <p class="sr-only" id="map-find-announce" aria-live="polite"></p>
 
-<section class="data-section moving" aria-labelledby="moving-h">
+<section class="card data-section moving" aria-labelledby="moving-h">
     <h2 class="heading" id="moving-h">On the move</h2>
     <p class="guide-status" id="moving-status" role="status">Working out which birds are on the move…</p>
     <div id="moving-body" hidden>
@@ -56,7 +57,7 @@
     </div>
 </section>
 
-<section class="data-section moving-notes" aria-labelledby="moving-how-h">
+<section class="card data-section moving-notes" aria-labelledby="moving-how-h">
     <h2 class="heading" id="moving-how-h">How BirdLens works it out</h2>
     <ul class="tips">
         <li>A bird is on the move when the middle of its eBird reports in a flyway shifts more than 250 km (155 miles) in spring, from late February to mid-June, or in fall, from late July to early December. Its migration map draws those shifts as arrows.</li>
@@ -157,7 +158,8 @@
             bars += '<div class="mcol' + edge + (i + 1 === week ? " is-picked" : "") + '" data-week="' + (i + 1) + '">' +
                 '<div class="' + cls + '"' + style + ">" + inner + "</div></div>";
             var month = weekStart(i + 1).getUTCMonth();
-            months += "<span>" + (month !== lastMonth ? MONTHS[month].slice(0, 3) : "") + "</span>";
+            // Every other month's name hides on phones, where twelve won't fit
+            months += "<span" + (month % 2 ? ' class="m-alt"' : "") + ">" + (month !== lastMonth ? MONTHS[month].slice(0, 3) : "") + "</span>";
             lastMonth = month;
         });
         chart.innerHTML = bars;

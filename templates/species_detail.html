@@ -28,9 +28,9 @@
     </div>
 
     <div class="species-info">
+        {% if field_notes.family %}<p class="kicker family-line">Family: {{ field_notes.about }}</p>{% endif %}
         <h1 class="display">{{ common_name|default:scientific_name }}</h1>
         <p class="sci">{{ scientific_name }}</p>
-        {% if field_notes.family %}<p class="muted small family-line">Family: {{ field_notes.about }}</p>{% endif %}
 
         {% if lat is not None %}
         <p class="presence">
@@ -89,7 +89,7 @@
 
 {# ── When to see it here: filled from the guide endpoint ─────────────────── #}
 {% if lat is not None %}
-<section class="data-section season" id="season" aria-labelledby="season-h">
+<section class="card data-section season" id="season" aria-labelledby="season-h">
     <h2 class="heading" id="season-h">When to see it here</h2>
     <p class="guide-status" id="season-status">Reading past years' eBird checklists…</p>
     <div id="season-body" hidden>
@@ -112,7 +112,7 @@
 {% endif %}
 
 {% if migration_url %}
-<section class="data-section across" aria-labelledby="across-h">
+<section class="card data-section across" aria-labelledby="across-h">
     <h2 class="heading" id="across-h">Across the US</h2>
     <p class="across-text">Where birders report it, week by week, across the lower 48, and which way it moves in spring and fall.</p>
     <a class="btn btn-quiet" href="{{ migration_url }}">Open its migration map</a>
@@ -120,7 +120,7 @@
 {% endif %}
 
 {% if ebird_sightings %}
-<section class="data-section" aria-labelledby="sightings-h">
+<section class="card data-section" aria-labelledby="sightings-h">
     <h2 class="heading" id="sightings-h">Recent eBird sightings</h2>
     <p class="muted small" style="margin-top:4px;">Reports from the last 14 days within your search area.</p>
     <div style="overflow-x:auto;">
@@ -143,7 +143,7 @@
 {% endif %}
 
 {# ── Listen ────────────────────────────────────────────────────────────────── #}
-<section class="data-section listen" id="listen" aria-labelledby="listen-h">
+<section class="card data-section listen" id="listen" aria-labelledby="listen-h">
     <h2 class="heading" id="listen-h">Listen</h2>
     <p class="guide-status" id="listen-status">Finding recordings…</p>
     <ul class="sounds" id="sounds" hidden></ul>
@@ -155,20 +155,20 @@
 </section>
 
 {# ── Field notes: BirdLens notes now, Wikipedia passages when they load ──── #}
-<section class="data-section field-notes" aria-labelledby="where-h">
+<section class="card data-section field-notes" aria-labelledby="where-h">
     <h2 class="heading" id="where-h">Where to look</h2>
     <p class="note-text">{{ field_notes.where_to_look }}</p>
     <div class="wiki-passage" id="wiki-habitat" hidden></div>
 </section>
 
-<section class="data-section field-notes" aria-labelledby="behavior-h">
+<section class="card data-section field-notes" aria-labelledby="behavior-h">
     <h2 class="heading" id="behavior-h">Behavior</h2>
     <p class="note-text">{{ field_notes.watch_for }}</p>
     <div class="wiki-passage" id="wiki-behavior" hidden></div>
     <div class="wiki-passage" id="wiki-diet" hidden></div>
 </section>
 
-<section class="data-section field-notes" aria-labelledby="photo-h">
+<section class="card data-section field-notes" aria-labelledby="photo-h">
     <h2 class="heading" id="photo-h">Photographing it</h2>
     <dl class="photo-notes">
         <dt>Best time</dt><dd>{{ field_notes.best_time }}</dd>
@@ -184,7 +184,7 @@
     </p>
 </section>
 
-<section class="prose-section" aria-labelledby="about-h">
+<section class="card prose-section" aria-labelledby="about-h">
     <h2 class="heading" id="about-h">About this species</h2>
     <div id="wiki-bio" class="prose">
         <span class="muted">Loading a summary from Wikipedia…</span>
@@ -192,7 +192,7 @@
 </section>
 
 {% if score_parts %}
-<section class="data-section" aria-labelledby="parts-h">
+<section class="card data-section" aria-labelledby="parts-h">
     <h2 class="heading" id="parts-h">How the score adds up</h2>
     <table class="data-table score-parts">
         <thead>
@@ -298,7 +298,8 @@
             // Labels near the ends hug the edge instead of spilling off the chart
             var edge = i < 3 ? " lab-left" : (i > weeks.length - 4 ? " lab-right" : "");
             bars += '<div class="scol' + edge + '" data-i="' + i + '"><div class="' + cls + '"' + style + ">" + inner + "</div></div>";
-            labels += "<span>" + (w.month !== lastMonth ? MONTHS[w.month - 1] : "") + "</span>";
+            // Every other month's name hides on phones, where twelve won't fit
+            labels += "<span" + (w.month % 2 === 0 ? ' class="m-alt"' : "") + ">" + (w.month !== lastMonth ? MONTHS[w.month - 1] : "") + "</span>";
             lastMonth = w.month;
             rows += "<tr><td>" + esc(w.label) + "</td><td>" + (w.thin ? "too few checklists" : pct(w.rate)) +
                 "</td><td>" + Number(w.checklists).toLocaleString() + "</td></tr>";

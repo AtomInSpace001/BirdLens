@@ -57,6 +57,22 @@ class PlannerPageTests(SimpleTestCase):
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.html)
 
+    def test_place_search_is_shared_with_the_map(self):
+        self.assertTemplateUsed(self.response, "partials/place_search.html")
+        self.assertIn('Places.attach({\n        input: input,\n        list: document.getElementById("suggestions")',
+                      self.html)
+
+    def test_searches_are_remembered_with_their_radius_and_day(self):
+        self.assertIn("Places.record({name: name, lat: lat, lon: lon, radius: selectedRadius, date: dateInput.value})",
+                      self.html)
+        self.assertIn("var history = Places.recent(5);", self.html)
+
+    def test_a_place_sent_from_the_map_is_filled_in(self):
+        # The hotspot map's "Plan a shoot here" sends ?place=&lat=&lon=&radius=
+        for param in ("place", "lat", "lon", "radius"):
+            self.assertIn(f'sent.get("{param}")', self.html)
+        self.assertIn("var known = fromMap && q === fromMap.name ? fromMap : Places.find(q);", self.html)
+
 
 class PlannerInputParsingTests(SimpleTestCase):
     def test_known_radius_is_kept(self):

@@ -63,7 +63,23 @@ class MapPageTests(SimpleTestCase):
         self.assertIn(f'"{reverse("birds:results")}?"', plan)
         self.assertIn("radius: 2", plan)
         self.assertIn("target_date: todayIso()", plan)
-        self.assertIn('href="\' + escapeHtml(planUrl(h.lat, h.lng, h.locName))', self.html)
+        self.assertIn('<a class="hs-pop-name" href="\' + escapeHtml(planUrl(h.lat, h.lng, h.locName))', self.html)
+
+    def test_plan_a_shoot_here_fills_in_the_planner(self):
+        # So the day and radius can be picked there before searching
+        planner = re.search(r"function plannerUrl\(lat, lon, name\) \{(.*?)\n\}", self.html, re.S).group(1)
+        self.assertIn(f'"{reverse("birds:home")}?"', planner)
+        self.assertIn("place: name, lat: lat, lon: lon, radius: 2", planner)
+        self.assertIn('<a class="hs-pop-link" href="\' + escapeHtml(plannerUrl(h.lat, h.lng, h.locName)) + \'">'
+                      "Plan a shoot here</a>", self.html)
+
+    def test_place_search_is_shared_with_the_planner(self):
+        self.assertTemplateUsed(self.response, "partials/place_search.html")
+        self.assertIn('list: document.getElementById("sugg-list")', self.html)
+        self.assertIn("Places.record({name: name, lat: lat, lon: lon});", self.html)
+
+    def test_recent_places_start_hidden(self):
+        self.assertIn('<div class="map-recent" id="map-recent" hidden>', self.html)
 
     def test_birds_link_to_their_pages(self):
         self.assertIn(f'var SPECIES_URL = "{reverse("birds:species_detail", args=["SCI"])}";', self.html)

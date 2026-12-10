@@ -4,7 +4,8 @@
 
 {% block content %}
 <header class="learn-hero">
-    <h1 class="display">Learn</h1>
+    <p class="kicker">Learn</p>
+    <h1 class="display">Get better at birds, and at photographing them</h1>
     <p class="lede">Short, practical guides to finding birds, photographing them well, and doing it without costing the birds anything.</p>
 </header>
 
@@ -15,7 +16,7 @@
     <a class="btn btn-primary" href="{% url 'birds:home' %}">Pick a place</a>
 </section>
 
-<section class="data-section" aria-labelledby="guides-h">
+<section class="guides" aria-labelledby="guides-h">
     <h2 class="heading" id="guides-h">Guides</h2>
     <ol class="guide-list">
         {% for article in articles %}

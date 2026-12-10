@@ -343,6 +343,15 @@ def browser_flows():
             recent = page.locator("#search-chips li")
             check("[B4] recent places list the search", recent.count() >= 1 and "Cape May" in recent.first.inner_text(),
                   recent.first.inner_text() if recent.count() else "(none)")
+            page.click("#search-input")
+            past = page.locator("#suggestions .suggestion.is-past")
+            check("[B4] an empty box offers past searches", past.count() == 1 and "Cape May" in past.first.inner_text(),
+                  past.first.inner_text() if past.count() else "(none)")
+            page.keyboard.type("ca")   # two letters: too few for the place search, so only past searches
+            check("[B4] typing shows matching past searches at once",
+                  page.locator("#suggestions .suggestion.is-past").count() == 1)
+            page.keyboard.press("Escape")
+            check("[B4] Escape closes the suggestions", page.locator("#suggestions").is_hidden())
             # Find birds button with typed text, no suggestion picked
             page.fill("#search-input", "")
             page.locator("#search-input").press_sequentially("Magee Marsh, Ohio", delay=60)
@@ -691,12 +700,32 @@ def browser_flows():
                 link = page.locator(".hs-popup a.hs-pop-name")
                 link.wait_for(timeout=5000)
                 spot = link.inner_text().strip()
+                plan_href = page.locator(".hs-popup a.hs-pop-link", has_text="Plan a shoot here").get_attribute("href")
                 link.click()
                 page.wait_for_load_state()
                 q = query(page.url)
                 check("[B12] hotspot name opens a search there", "/results/" in page.url and q.get("display_name") == spot, page.url)
                 check("[B12] ... within 2 miles, today", q.get("radius") == "2" and q.get("target_date") == TODAY.isoformat(), str(q))
                 check("[B12] ... and the results page names the hotspot", spot in page.locator("h1").inner_text())
+
+                # "Plan a shoot here" opens the planner with the hotspot filled in
+                sent = query(plan_href)
+                check("[B12] 'Plan a shoot here' goes to the planner",
+                      urlsplit(plan_href).path == "/" and sent.get("place") == spot and sent.get("radius") == "2", plan_href)
+                page.goto(BASE + plan_href)
+                check("[B12] ... with the hotspot in the box", page.input_value("#search-input") == spot,
+                      page.input_value("#search-input"))
+                check("[B12] ... and 2 miles picked", page.get_attribute(".radius-btn[data-radius='2']", "aria-pressed") == "true")
+                day = TODAY + dt.timedelta(days=4)
+                page.click(".radius-btn[data-radius='5']")
+                page.fill("#target-date", day.isoformat())
+                page.screenshot(path=f"{OUT}/b12_planner_from_map.png")
+                page.click("#find-btn")
+                page.wait_for_url("**/results/**", timeout=30000)
+                q = query(page.url)
+                check("[B12] ... then searches the hotspot itself, with the day and radius picked there",
+                      q.get("display_name") == spot and q.get("lat") == sent.get("lat") and q.get("lon") == sent.get("lon")
+                      and q.get("radius") == "5" and q.get("target_date") == day.isoformat(), str(q))
 
             # A park in "About this place" opens a 2-mile search there, on the trip's date
             trip = TODAY + dt.timedelta(days=10)
@@ -1027,6 +1056,87 @@ def browser_flows():
                 page.close()
 
         flow("[B15] migration page", b15)
+
+        # B16: one place history for the planner and the map
+        def b16():
+            page = new_page()
+            page.goto(BASE + "/map/", wait_until="networkidle")
+            check("[B16] no recent places before any search", page.locator("#map-recent").is_hidden())
+            page.locator("#map-address").press_sequentially("Cape May", delay=60)
+            page.wait_for_selector("#sugg-list .suggestion", timeout=20000)
+            with page.expect_response(lambda r: "/map/hotspots/" in r.url, timeout=60000):
+                page.locator("#sugg-list .suggestion").first.click()
+            chips = page.locator("#map-recent-list .chip")
+            check("[B16] the map lists the place it searched",
+                  chips.count() == 1 and "Cape May" in chips.first.inner_text()
+                  and chips.first.get_attribute("aria-current") == "true",
+                  str(chips.all_inner_texts()))
+
+            # The planner offers the map's search, then remembers its own
+            page.goto(BASE + "/")
+            check("[B16] the planner's recent places include the map's search",
+                  "Cape May" in page.locator("#search-chips").inner_text())
+            page.click("#search-input")
+            past = page.locator("#suggestions .suggestion.is-past")
+            check("[B16] the planner's empty box offers the map's search",
+                  past.count() == 1 and "Cape May" in past.first.inner_text())
+            page.screenshot(path=f"{OUT}/b16_planner_past_1400.png")
+            page.keyboard.press("Escape")   # the open list covers the radius chips
+            page.click(".radius-btn[data-radius='10']")
+            page.locator("#search-input").press_sequentially("Hawk Mountain", delay=60)
+            page.wait_for_selector("#suggestions .suggestion:not(.is-past)", timeout=20000)
+            page.locator("#suggestions .suggestion:not(.is-past)").first.click()
+            page.wait_for_url("**/results/**", timeout=30000)
+
+            # Back on the map: both places, newest first, offered as chips and in the box
+            page.goto(BASE + "/map/", wait_until="networkidle")
+            texts = page.locator("#map-recent-list .chip").all_inner_texts()
+            check("[B16] the map lists the planner's search first", len(texts) == 2 and "Hawk Mountain" in texts[0]
+                  and "Cape May" in texts[1], str(texts))
+            page.click("#map-address")
+            check("[B16] the map's empty box offers both places",
+                  page.locator("#sugg-list .suggestion.is-past").count() == 2)
+            page.keyboard.type("haw")
+            items = page.locator("#sugg-list .suggestion").all_inner_texts()
+            check("[B16] typing offers the matching past search first", bool(items) and "Hawk Mountain" in items[0],
+                  str(items))
+            page.screenshot(path=f"{OUT}/b16_map_typing_1400.png")
+            page.keyboard.press("Escape")
+
+            # A chip searches its place again; the chips keep their order
+            with page.expect_response(lambda r: "/map/hotspots/" in r.url, timeout=60000):
+                page.locator("#map-recent-list .chip", has_text="Cape May").click()
+            texts_after = page.locator("#map-recent-list .chip").all_inner_texts()
+            current = page.locator("#map-recent-list .chip[aria-current='true']")
+            check("[B16] a chip searches its place, and the chips stay put",
+                  texts_after == texts and current.count() == 1 and "Cape May" in current.inner_text(),
+                  str(texts_after))
+            check("[B16] ... with the place in the box", "Cape May" in page.input_value("#map-address"))
+
+            # From the keyboard: an empty box, down arrow, Enter
+            page.fill("#map-address", "")
+            page.focus("#map-address")
+            page.keyboard.press("ArrowDown")
+            check("[B16] the down arrow moves into the suggestions",
+                  page.evaluate("document.activeElement.classList.contains('suggestion')"))
+            with page.expect_response(lambda r: "/map/hotspots/" in r.url, timeout=60000):
+                page.keyboard.press("Enter")
+            check("[B16] Enter on a suggestion searches it", page.locator("#sugg-list").is_hidden())
+
+            for width in (1400, 390):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.wait_for_timeout(500)
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                check(f"[B16] the map with recent places fits {width}px", over <= 1, f"{over}px too wide")
+                page.screenshot(path=f"{OUT}/b16_map_recent_{width}.png")
+            page.goto(BASE + "/")
+            page.click("#search-input")
+            over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            check("[B16] the planner with suggestions fits 390px", over <= 1, f"{over}px too wide")
+            page.screenshot(path=f"{OUT}/b16_planner_past_390.png", full_page=True)
+            page.close()
+
+        flow("[B16] one place history for the planner and the map", b16)
 
         b.close()
         for miss in sorted(outside_misses):

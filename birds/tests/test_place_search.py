@@ -1,0 +1,143 @@
+"""Place search shared by the planner and the hotspot map: past searches are kept
+in the browser and offered again, most searched first and as you type.
+
+The history code runs in Node.js against a stand-in for the browser's storage.
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+
+from django.template.loader import render_to_string
+from django.test import SimpleTestCase
+
+HARNESS = """
+var store = %(store)s;
+var localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+    setItem: function (k, v) { store[k] = String(v); },
+    removeItem: function (k) { delete store[k]; },
+};
+var window = {};
+var clock = 1000;
+Date.now = function () { return ++clock; };   // every search a moment after the last
+%(script)s
+var P = window.BirdLensPlaces;
+function names(list) { return list.map(function (p) { return p.name; }); }
+var out = (function () { %(scenario)s }());
+process.stdout.write(JSON.stringify({out: out, store: store}));
+"""
+
+CAPE_MAY = "Cape May, Cape May County, New Jersey, United States"
+
+
+class PlaceHistoryTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        html = render_to_string("partials/place_search.html")
+        cls.script = html.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+
+    def run_js(self, scenario, store=None):
+        """Run a scenario against the history code; returns what it returned and the storage after."""
+        node = shutil.which("node")
+        if not node:
+            if os.environ.get("CI"):
+                self.fail("Node.js is required in CI to check the place search.")
+            self.skipTest("Node.js isn't installed, so the place search can't be checked.")
+        raw = {k: v if isinstance(v, str) else json.dumps(v) for k, v in (store or {}).items()}
+        source = HARNESS % {"store": json.dumps(raw), "script": self.script, "scenario": scenario}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "places.js")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(source)
+            result = subprocess.run([node, path], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        return data["out"], data["store"]
+
+    def test_a_search_is_offered_again_as_you_type(self):
+        out, _ = self.run_js(f"""
+            P.record({{name: "{CAPE_MAY}", lat: 38.93, lon: -74.9, radius: 5, date: "2026-12-12"}});
+            return {{cape: names(P.matching("cape", 4)), words: names(P.matching("may jer", 4)),
+                     middle: names(P.matching("ape", 4)), recent: P.recent(5)}};
+        """)
+        self.assertEqual(out["cape"], [CAPE_MAY])
+        self.assertEqual(out["words"], [CAPE_MAY])   # any order, each word a start of one in the name
+        self.assertEqual(out["middle"], [])          # not the middle of a word
+        self.assertEqual(out["recent"][0]["radius"], 5)
+        self.assertEqual(out["recent"][0]["date"], "2026-12-12")
+        self.assertEqual(out["recent"][0]["count"], 1)
+
+    def test_an_empty_box_offers_the_places_searched_most(self):
+        out, _ = self.run_js("""
+            P.record({name: "Magee Marsh", lat: 41.61, lon: -83.21});
+            P.record({name: "Hawk Mountain", lat: 40.64, lon: -75.99});
+            P.record({name: "Hawk Mountain", lat: 40.64, lon: -75.99});
+            P.record({name: "Point Reyes", lat: 38.07, lon: -122.86});
+            return {most: names(P.mostSearched(5)), recent: names(P.recent(5))};
+        """)
+        self.assertEqual(out["most"], ["Hawk Mountain", "Point Reyes", "Magee Marsh"])
+        self.assertEqual(out["recent"], ["Point Reyes", "Hawk Mountain", "Magee Marsh"])
+
+    def test_a_map_search_keeps_the_planners_radius_and_day(self):
+        out, _ = self.run_js("""
+            P.record({name: "Purdue", lat: 40.42, lon: -86.92, radius: 10, date: "2027-05-12"});
+            P.record({name: "Purdue", lat: 40.42, lon: -86.92});
+            return P.recent(5);
+        """)
+        self.assertEqual(len(out), 1)
+        self.assertEqual((out[0]["radius"], out[0]["date"], out[0]["count"]), (10, "2027-05-12", 2))
+
+    def test_the_place_in_the_box_and_my_location_are_not_suggested(self):
+        out, _ = self.run_js(f"""
+            P.record({{name: "My location", lat: 40.42, lon: -86.92}});
+            P.record({{name: "{CAPE_MAY}", lat: 38.93, lon: -74.9}});
+            return {{same: names(P.matching("{CAPE_MAY.lower()}", 4)), my: names(P.matching("my", 4)),
+                     most: names(P.mostSearched(5)), recent: names(P.recent(5))}};
+        """)
+        self.assertEqual(out["same"], [])
+        self.assertEqual(out["my"], [])
+        self.assertEqual(out["most"], [CAPE_MAY])
+        self.assertEqual(out["recent"], [CAPE_MAY, "My location"])   # still listed as a recent place
+
+    def test_case_and_accents_dont_matter(self):
+        out, _ = self.run_js("""
+            P.record({name: "Cañon City, Colorado", lat: 38.44, lon: -105.24});
+            var found = P.find("CAÑON CITY, colorado");
+            return {typed: names(P.matching("CANON", 4)), found: found && found.name};
+        """)
+        self.assertEqual(out["typed"], ["Cañon City, Colorado"])
+        self.assertEqual(out["found"], "Cañon City, Colorado")
+
+    def test_the_planners_earlier_list_is_brought_along(self):
+        old = [
+            {"lat": 40.42, "lon": -86.92, "name": "My location", "radius": 2, "date": "2026-12-01"},
+            {"lat": 38.93, "lon": -74.9, "name": CAPE_MAY, "radius": 5, "date": "2026-11-20"},
+        ]
+        out, store = self.run_js("return P.recent(5);", store={"birdlens_searches": old})
+        self.assertEqual([p["name"] for p in out], ["My location", CAPE_MAY])
+        self.assertEqual((out[1]["radius"], out[1]["date"]), (5, "2026-11-20"))
+        self.assertNotIn("birdlens_searches", store)
+        self.assertEqual(len(json.loads(store["birdlens_places"])), 2)
+
+    def test_the_list_keeps_the_latest_and_the_places_searched_most(self):
+        out, _ = self.run_js("""
+            for (var i = 0; i < 5; i++) P.record({name: "Home patch", lat: 40, lon: -86});
+            for (var j = 0; j < 40; j++) P.record({name: "Place " + j, lat: 39, lon: -80 - j / 10});
+            return names(P.recent(50));
+        """)
+        self.assertEqual(len(out), 30)
+        self.assertIn("Home patch", out)                                   # searched most
+        self.assertEqual(out[:10], [f"Place {j}" for j in range(39, 29, -1)])   # the ten latest
+        self.assertNotIn("Place 0", out)                                   # searched once, long ago
+
+    def test_unreadable_storage_starts_a_new_list(self):
+        out, _ = self.run_js("""
+            var before = P.recent(5).length;
+            P.record({name: "Magee Marsh", lat: 41.61, lon: -83.21});
+            P.record({name: "No coordinates", lat: "", lon: null});
+            return {before: before, after: names(P.recent(5))};
+        """, store={"birdlens_places": "not json{"})
+        self.assertEqual(out, {"before": 0, "after": ["Magee Marsh"]})

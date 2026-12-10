@@ -11,6 +11,7 @@
 {# ── Heading ─────────────────────────────────────────────────────────────── #}
 <header class="results-head">
     <div>
+        <p class="kicker">Your trip</p>
         <h1 class="title">Birds near {{ display_name }}</h1>
         <div class="results-sub">
             <span>{{ season }}, {{ target_date_display }}.</span>
@@ -37,7 +38,7 @@
 
 {# ── Conditions: light ribbon + weather ──────────────────────────────────── #}
 {% if sun_times or weather.photo_quality or weather_note %}
-<section class="conditions">
+<section class="conditions card">
     <div>
         {% if sun_times %}
         <h2 class="heading">Light on {{ target_date_display }}</h2>
@@ -45,10 +46,10 @@
             <div class="ribbon" id="ribbon" role="img"></div>
         </div>
         <div class="ribbon-key" aria-hidden="true">
-            <span><i style="background:var(--twilight)"></i>Dark</span>
-            <span><i style="background:var(--dusk)"></i>Blue hour</span>
-            <span><i style="background:var(--golden)"></i>Golden hour</span>
-            <span><i style="background:var(--midday)"></i>Harsh midday light</span>
+            <span><i style="background:var(--night)"></i>Dark</span>
+            <span><i style="background:var(--blue-hour)"></i>Blue hour</span>
+            <span><i style="background:var(--accent)"></i>Golden hour</span>
+            <span><i style="background:var(--day)"></i>Harsh midday light</span>
         </div>
         <p class="ribbon-note" id="now-status" hidden></p>
         {% endif %}
@@ -101,7 +102,7 @@
 {% endif %}
 
 {# ── About this place: filled from /results/place/ without holding up the birds ── #}
-<section class="place-section" id="place-profile" aria-labelledby="place-h" aria-busy="true">
+<section class="place-section card" id="place-profile" aria-labelledby="place-h" aria-busy="true">
     <h2 class="heading" id="place-h">About this place</h2>
     <p class="place-status" id="place-status">Looking up this place…</p>
     <div class="place-body" id="place-body" hidden>
@@ -206,7 +207,10 @@ document.addEventListener("DOMContentLoaded", function() {
     var d = JSON.parse(document.getElementById("gh-data").textContent);
     if (d.sr == null || d.ss == null) { wrap.hidden = true; return; }
 
-    var C = { night: "#1b2340", blue: "#3d5a99", golden: "#e3a13b", midday: "#d9e3ec" };
+    // The sky's colors come from the stylesheet, as the key below the ribbon does
+    var css = getComputedStyle(document.documentElement);
+    function token(name) { return css.getPropertyValue(name).trim(); }
+    var C = { night: token("--night"), blue: token("--blue-hour"), golden: token("--accent"), midday: token("--day") };
     var cd = d.cd != null ? d.cd : d.sr - 30;
     var cu = d.cu != null ? d.cu : d.ss + 30;
     var gm = d.gm != null ? d.gm : d.sr;
@@ -258,8 +262,12 @@ document.addEventListener("DOMContentLoaded", function() {
         bar.parentNode.appendChild(el);
         els.push({ el: el, row: l.row });
     });
+    // Where the "Now" badge sits, in the ribbon's own coordinates. On the trip day
+    // it comes first, so a sun label it would cover is hidden instead.
+    var nowBox = null;
     function resolveCollisions() {
-        var kept = { above: [], below: [] };
+        var origin = bar.parentNode.getBoundingClientRect().left;
+        var kept = { above: nowBox ? [{ left: origin + nowBox.left, right: origin + nowBox.right }] : [], below: [] };
         els.forEach(function(o) {
             o.el.style.visibility = "";
             var r = o.el.getBoundingClientRect();
@@ -298,6 +306,10 @@ document.addEventListener("DOMContentLoaded", function() {
         var width = bar.parentNode.clientWidth, x = pct(now) / 100 * width, half = marker.firstChild.offsetWidth / 2;
         marker.classList.toggle("edge-start", x < half);
         marker.classList.toggle("edge-end", x > width - half);
+        // Worked out from where the marker is going, not where it is mid-slide
+        var w = half * 2, from = x < half ? x : (x > width - half ? x - w : x - half);
+        nowBox = marker.hidden ? null : { left: from, right: from + w };
+        resolveCollisions();
         var msg;
         if (now < d.sr) msg = "Sunrise in " + until(d.sr, now) + ".";
         else if (now < gm) msg = "Morning golden hour now, " + until(gm, now) + " left.";
@@ -422,10 +434,10 @@ document.addEventListener("DOMContentLoaded", function() {
         if (!box || !visitors.length) return;
         var html = '<h3 class="subheading">Unusual here lately</h3><ul class="unusual-list">';
         visitors.forEach(function(v) {
-            html += '<li><a class="unusual-item" href="' + esc(v.detail_url) + '">';
+            html += '<li><a class="unusual-item' + (v.photo_url ? " has-photo" : "") + '" href="' + esc(v.detail_url) + '">';
             if (v.photo_url) html += '<img src="' + esc(v.photo_url) + '" alt="" loading="lazy">';
             html += '<span><span class="u-name">' + esc(v.common_name) + '</span>';
-            if (v.last_seen_date) html += '<span class="u-date">' + esc(v.last_seen_date) + '</span>';
+            if (v.last_seen_date) html += '<span class="u-date">Seen ' + esc(v.last_seen_date) + '</span>';
             html += '</span></a></li>';
         });
         box.innerHTML = html + '</ul>';

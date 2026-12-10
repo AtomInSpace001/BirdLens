@@ -3,19 +3,20 @@
 
 {% block content %}
 <section class="planner-hero">
-    <h1 class="display">Plan a bird shoot</h1>
+    <p class="kicker">Dawn and dusk planner</p>
+    <h1 class="display">Meet the birds at <em>first light.</em></h1>
     <p class="lede">
-        Pick a place and a day. BirdLens ranks the birds you're likely to find there
-        and shows when the light is best.
+        Pick a place and a day. BirdLens ranks the birds you're likely to see, shows when
+        the light turns golden, and how to photograph each one.
     </p>
 </section>
 
 <form class="planner" id="plan-form" autocomplete="off" novalidate>
-    <label class="field-label" for="search-input">Where are you going?</label>
-    <div class="search-row">
+    <label class="sr-only" for="search-input">Where are you going?</label>
+    <div class="search-row search-pill">
         <div class="combo">
             <input id="search-input" class="text-input" type="text"
-                   placeholder="City, park, or address in the US"
+                   placeholder="Where are you going? City, park, or address"
                    aria-autocomplete="list" aria-controls="suggestions" />
             <div id="suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
         </div>
@@ -53,13 +54,12 @@
     <ul class="recent-list" id="search-chips"></ul>
 </section>
 
+{% include "partials/place_search.html" %}
 <script>
 (function () {
-    var debounceTimer;
-    var suggSeq = 0;
+    var Places = window.BirdLensPlaces;
     var form = document.getElementById("plan-form");
     var input = document.getElementById("search-input");
-    var suggestions = document.getElementById("suggestions");
     var status = document.getElementById("location-status");
     var dateInput = document.getElementById("target-date");
     var findBtn = document.getElementById("find-btn");
@@ -74,27 +74,29 @@
         String(today.getDate()).padStart(2, "0");
 
     // Radius chips
-    document.querySelectorAll(".radius-btn").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-            selectedRadius = parseInt(btn.dataset.radius, 10);
-            document.querySelectorAll(".radius-btn").forEach(function (b) {
-                var on = b === btn;
-                b.classList.toggle("is-selected", on);
-                b.setAttribute("aria-pressed", on ? "true" : "false");
-            });
+    var radiusChips = Array.prototype.slice.call(document.querySelectorAll(".radius-btn"));
+    function selectRadius(r) {
+        if (!radiusChips.some(function (b) { return parseInt(b.dataset.radius, 10) === r; })) return;
+        selectedRadius = r;
+        radiusChips.forEach(function (b) {
+            var on = parseInt(b.dataset.radius, 10) === r;
+            b.classList.toggle("is-selected", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
         });
+    }
+    radiusChips.forEach(function (btn) {
+        btn.addEventListener("click", function () { selectRadius(parseInt(btn.dataset.radius, 10)); });
     });
 
-    // Recent places (localStorage)
-    var HISTORY_KEY = "birdlens_searches";
-    var MAX_HISTORY = 5;
-
-    function saveSearch(lat, lon, name) {
-        var history = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-        history = history.filter(function (h) { return h.name !== name; });
-        history.unshift({lat: lat, lon: lon, name: name, radius: selectedRadius, date: dateInput.value});
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, MAX_HISTORY)));
+    // Sent here from the hotspot map: the place is filled in, ready for a day and radius
+    var fromMap = null;
+    var sent = new URLSearchParams(window.location.search);
+    var sentLat = parseFloat(sent.get("lat")), sentLon = parseFloat(sent.get("lon"));
+    if (sent.get("place") && isFinite(sentLat) && isFinite(sentLon)) {
+        fromMap = {name: sent.get("place"), lat: sentLat, lon: sentLon};
+        input.value = fromMap.name;
     }
+    selectRadius(parseInt(sent.get("radius"), 10));
 
     function describeVisit(h) {
         var parts = [];
@@ -103,11 +105,13 @@
             var p = h.date.split("-");
             if (p.length === 3) parts.push(MONTHS[parseInt(p[1], 10) - 1] + " " + parseInt(p[2], 10));
         }
-        return parts.join(", ");
+        // Only the planner keeps a radius and a day
+        return parts.join(", ") || "From the hotspot map";
     }
 
+    // Recent places, from this page and the hotspot map
     function renderHistory() {
-        var history = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+        var history = Places.recent(5);
         var section = document.getElementById("recent-searches");
         var list = document.getElementById("search-chips");
         if (!history.length) { section.hidden = true; return; }
@@ -137,7 +141,7 @@
     }
 
     function goToResults(lat, lon, name) {
-        saveSearch(lat, lon, name);
+        Places.record({name: name, lat: lat, lon: lon, radius: selectedRadius, date: dateInput.value});
         showLoader("Finding birds near " + name.split(",")[0] + "…");
         window.location.href =
             "/results/?lat=" + lat +
@@ -147,72 +151,25 @@
             "&target_date=" + encodeURIComponent(dateInput.value);
     }
 
-    function hideSuggestions() {
-        clearTimeout(debounceTimer);
-        suggSeq++;
-        suggestions.style.display = "none";
-    }
-
     renderHistory();
 
-    // Autocomplete
-    input.addEventListener("input", function () {
-        clearTimeout(debounceTimer);
-        status.textContent = "";
-        var q = input.value.trim();
-        if (q.length < 3) { suggestions.style.display = "none"; return; }
-        var seq = ++suggSeq;
-        debounceTimer = setTimeout(function () {
-            fetch("/locations/geocode/?q=" + encodeURIComponent(q))
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    if (seq !== suggSeq) return;
-                    if (!data.results || !data.results.length) { suggestions.style.display = "none"; return; }
-                    suggestions.innerHTML = "";
-                    data.results.forEach(function (r) {
-                        var b = document.createElement("button");
-                        b.type = "button";
-                        b.className = "suggestion";
-                        b.setAttribute("role", "option");
-                        b.textContent = r.display_name;
-                        b.addEventListener("click", function () {
-                            input.value = r.display_name;
-                            hideSuggestions();
-                            goToResults(r.lat, r.lon, r.display_name);
-                        });
-                        suggestions.appendChild(b);
-                    });
-                    suggestions.style.display = "block";
-                })
-                .catch(function () { suggestions.style.display = "none"; });
-        }, 300);
+    // Suggestions: past searches as you type, then matching places
+    var placeSearch = Places.attach({
+        input: input,
+        list: document.getElementById("suggestions"),
+        onPick: function (p) { goToResults(p.lat, p.lon, p.name); },
     });
-
-    document.addEventListener("click", function (e) {
-        if (!suggestions.contains(e.target) && e.target !== input) suggestions.style.display = "none";
-    });
-    input.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") hideSuggestions();
-        if (e.key === "ArrowDown" && suggestions.style.display === "block") {
-            e.preventDefault();
-            var first = suggestions.querySelector(".suggestion");
-            if (first) first.focus();
-        }
-    });
-    suggestions.addEventListener("keydown", function (e) {
-        var items = Array.prototype.slice.call(suggestions.querySelectorAll(".suggestion"));
-        var i = items.indexOf(document.activeElement);
-        if (e.key === "ArrowDown" && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
-        if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? items[i - 1] : input).focus(); }
-        if (e.key === "Escape") { hideSuggestions(); input.focus(); }
-    });
+    input.addEventListener("input", function () { status.textContent = ""; });
 
     // "Find birds": go to the best match for whatever is typed
     form.addEventListener("submit", function (e) {
         e.preventDefault();
         var q = input.value.trim();
         if (!q) { status.textContent = "Type a place first, or use your location."; input.focus(); return; }
-        hideSuggestions();
+        placeSearch.close();
+        // The place sent from the map, or one searched before, needn't be looked up again
+        var known = fromMap && q === fromMap.name ? fromMap : Places.find(q);
+        if (known) { goToResults(known.lat, known.lon, known.name); return; }
         findBtn.disabled = true;
         findBtn.innerHTML = '<span class="bl-spinner-sm"></span>Finding…';
         fetch("/locations/geocode/?q=" + encodeURIComponent(q))

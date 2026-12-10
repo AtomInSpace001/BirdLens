@@ -9,52 +9,70 @@
 <script src="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.js' %}"></script>
 <script src="{% static 'vendor/maplibre-gl-leaflet-0.1.4/leaflet-maplibre-gl.js' %}"></script>
 <style>
-  .mig-head { margin-top: 24px; }
-  .mig-head .lede { margin-top: 12px; }
-  .mig-guide { margin-top: 10px; font-size: 15px; }
+  .mig-head { margin-top: 24px; max-width: 980px; }
+  .mig-head .lede { margin-top: 18px; }
+  .mig-guide { margin-top: 12px; font-size: 15px; font-weight: 600; }
   .mig-controls {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px;
-    margin: 28px 0 14px;
+    margin: 28px 0 16px;
   }
   .mig-week { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; flex: 1 1 420px; }
-  .mig-week-label { min-width: 11.5em; font-size: 16px; color: var(--twilight); font-variant-numeric: tabular-nums; }
-  .mig-week input[type=range] { flex: 1 1 200px; accent-color: var(--twilight); min-height: 32px; }
+  .mig-week-label { min-width: 11.5em; font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .mig-week input[type=range] { flex: 1 1 200px; accent-color: var(--accent); min-height: 32px; }
   .mig-play { min-width: 92px; }
-  .mig-jump { font-size: 14px; color: var(--slate); width: 100%; }
-  .mig-season legend { font-size: 14px; color: var(--slate); margin-bottom: 6px; }
+  .mig-jump { font-size: 14px; color: var(--ink-2); width: 100%; }
+  .mig-season legend { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 8px; }
   .mig-season { border: none; }
-  .mig-season .chip[disabled] { opacity: .55; cursor: default; border-color: var(--hairline); }
+  .mig-season .chip[disabled] { opacity: .5; cursor: default; border-color: var(--line); }
 
+  /* The basemap stays light, the colors below were checked against it */
   .mig-map {
     height: 62vh; min-height: 380px; max-height: 680px; width: 100%;
-    border-radius: var(--r-control); border: 1px solid var(--hairline); background: #f2f3ef;
+    border-radius: var(--r-card); background: #f2f3ef;
   }
   .leaflet-container { font-family: var(--sans); }
-  .leaflet-tooltip { font-size: 13px; color: var(--twilight); }
+  .leaflet-bar { border: none !important; box-shadow: 0 4px 14px rgba(10, 20, 18, .35) !important; border-radius: 14px !important; overflow: hidden; }
+  .leaflet-bar a, .leaflet-bar a:hover {
+    width: 34px !important; height: 34px !important; line-height: 34px !important;
+    background: var(--surface); color: var(--ink); border-bottom-color: var(--line);
+  }
+  .leaflet-bar a:hover, .leaflet-bar a:focus { background: var(--surface-2); color: var(--ink); }
+  /* Leaflet greys these out in light colours; keep them dark, just dimmed */
+  .leaflet-bar a.leaflet-disabled, .leaflet-bar a.leaflet-disabled:hover { background: var(--surface); color: var(--ink-2); opacity: .5; }
+  /* Tooltips: dark labels over the light map */
+  .leaflet-tooltip {
+    font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: 0 4px 12px rgba(10, 20, 18, .35);
+  }
+  .leaflet-tooltip-top::before { border-top-color: var(--line); }
+  .leaflet-tooltip-bottom::before { border-bottom-color: var(--line); }
+  .leaflet-tooltip-left::before { border-left-color: var(--line); }
+  .leaflet-tooltip-right::before { border-right-color: var(--line); }
   .mig-pin-label.leaflet-tooltip { font-weight: 600; }
 
-  .mig-key { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; margin-top: 12px; font-size: 13px; color: var(--slate); }
+  .mig-key { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 32px; margin-top: 14px; font-size: 13px; color: var(--ink-2); }
   .mig-key-title { display: block; margin-bottom: 6px; }
   .mig-bins { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .mig-bins li { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-  .mig-bins i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+  /* A light ring, so the darkest blues still show on the dark page */
+  .mig-bins i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; box-shadow: 0 0 0 1px rgba(242, 240, 230, .55); }
   .mig-arrow-key { display: inline-flex; align-items: center; gap: 8px; }
-  .mig-now { margin-top: 14px; font-size: 15px; color: var(--twilight); font-variant-numeric: tabular-nums; }
+  .mig-now { margin-top: 14px; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
 
   .mig-groups { display: flex; flex-wrap: wrap; gap: 8px 48px; margin-top: 4px; }
   .mig-group { flex: 1 1 320px; max-width: 34em; }
-  .mig-group h3 { font-size: 15px; font-weight: 600; color: var(--twilight); margin-top: 14px; }
-  .mig-paths { list-style: none; margin-top: 8px; display: grid; gap: 8px; }
+  .mig-group h3 { font-family: var(--mono); font-size: 13px; font-weight: 400; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-top: 16px; }
+  .mig-paths { list-style: none; margin-top: 10px; display: grid; gap: 10px; }
   .mig-paths li { padding-left: 14px; border-left: 3px solid #b85a17; }
   .mig-against {
-    display: inline-block; font-size: 13px; line-height: 1.5; color: var(--slate); white-space: nowrap;
-    border: 1px solid var(--hairline); border-radius: var(--r-pill); padding: 0 8px; background: var(--paper);
+    display: inline-block; font-size: 13px; line-height: 1.5; color: var(--ink-2); white-space: nowrap;
+    border: 1px solid var(--line); border-radius: var(--r-pill); padding: 0 9px; background: transparent;
   }
-  .mig-note { margin-top: 12px; max-width: 46em; }
+  .mig-note { margin-top: 12px; max-width: 46em; color: var(--ink-2); }
 
   .mig-arrowhead { pointer-events: none; }
   @media (max-width: 640px) {
-    .mig-map { height: auto; aspect-ratio: 4 / 3; min-height: 0; }
+    .mig-map { height: auto; aspect-ratio: 4 / 3; min-height: 0; border-radius: var(--r-tile); }
     .mig-week-label { min-width: 0; flex: 1 1 100%; }
   }
 </style>
@@ -64,6 +82,7 @@
 <a class="back-link" href="{{ back_url }}">{{ back_text }}</a>
 
 <header class="mig-head">
+    <p class="kicker">Migration map</p>
     <h1 class="display">{{ common_name|default:scientific_name }} across the US</h1>
     <p class="lede">Where birders report it, week by week, from eBird checklists in the lower 48 (2013 to 2023), and which way those reports move in spring and fall.</p>
     {% if field_guide_url %}<p class="mig-guide"><a href="{{ field_guide_url }}">Its field guide: photos, sounds and where to look</a></p>{% endif %}
@@ -101,14 +120,14 @@
 </div>
 <p class="mig-now" id="mig-now" aria-live="polite"></p>
 
-<section class="data-section" id="mig-moves" aria-labelledby="mig-moves-h" hidden>
+<section class="card data-section" id="mig-moves" aria-labelledby="mig-moves-h" hidden>
     <h2 class="heading" id="mig-moves-h">Which way it moves</h2>
     <div class="mig-groups" id="mig-paths"></div>
     <p class="mig-note" id="mig-note" hidden></p>
     <p class="mig-note" id="mig-against-note" hidden>Paths marked “against the season” run the opposite way to most migration: south in spring, or north in fall. Arrows follow where birders report a bird, so a bird that mostly stays put, like an owl, can seem to move as birders find it in different places through the year. Some birds do wander north after nesting, as Elegant Terns do up the California coast. The Migration page’s list leaves these paths out.</p>
 </section>
 
-<section class="data-section" aria-labelledby="mig-read-h">
+<section class="card data-section" aria-labelledby="mig-read-h">
     <h2 class="heading" id="mig-read-h">Reading this map</h2>
     <ul class="tips">
         <li>Shading is the share of checklists in each 37-mile (60 km) square that reported the bird, not how many birds there are. A square is shaded only when it has at least 20 checklists that week and the bird is on at least 2 of them, and at least 1 in 200, so one-off strays don't show.</li>
@@ -394,7 +413,7 @@
     }
 
     function pinPlace(place) {
-        L.circleMarker([place.lat, place.lon], { radius: 6, color: "#fff", weight: 2.5, fillColor: "#1b2340", fillOpacity: 1 })
+        L.circleMarker([place.lat, place.lon], { radius: 6, color: "#fff", weight: 2.5, fillColor: "#1c302d", fillOpacity: 1 })
             // East of the Mississippi the label goes on the pin's left, so it stays on the map
             .bindTooltip(place.name.split(",")[0], {
                 permanent: true, direction: place.lon > -90 ? "left" : "right",

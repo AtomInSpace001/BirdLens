@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}BirdLens{% endblock %}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Public+Sans:wght@400;600;700&display=swap">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#28403c">
+    {# The body and heading fonts, fetched early so text doesn't change font as the page settles #}
+    <link rel="preload" href="{% static 'fonts/inter/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{% static 'fonts/instrument-serif/instrument-serif-latin-400-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{% static 'css/birdlens.css' %}">
     {% block head %}{% endblock %}
 </head>
@@ -43,6 +45,21 @@ window.addEventListener("pageshow", function(e) {
         </ul>
     </nav>
 </header>
+<script>
+// On a phone the page links scroll sideways: centre this page's link, so its neighbours show too
+(function() {
+    var row = document.querySelector(".site-links");
+    var here = row && row.querySelector('a[aria-current="page"]');
+    if (!here) return;
+    function reveal() {
+        if (row.scrollWidth <= row.clientWidth) return;
+        var a = here.getBoundingClientRect(), r = row.getBoundingClientRect();
+        row.scrollLeft += (a.left + a.width / 2) - (r.left + r.width / 2);
+    }
+    reveal();
+    if (document.fonts) document.fonts.ready.then(reveal);
+})();
+</script>
 
 <main id="main" class="page">
     {% block content %}{% endblock %}

@@ -36,7 +36,7 @@ jobs:
       matrix:
         include:
           - feature: Planner
-            tests: birds.tests.test_planner
+            tests: birds.tests.test_planner birds.tests.test_place_search
           - feature: Results and species API
             tests: birds.tests.test_results
           - feature: Species detail
@@ -57,6 +57,8 @@ jobs:
             tests: birds.tests.test_conditions
           - feature: Scoring and ranking
             tests: sightings.tests.test_local_rates sightings.tests.test_scorer sightings.tests.test_sources sightings.tests.test_taxon_profile birds.tests.test_ranking
+          - feature: Look and feel
+            tests: birds.tests.test_theme
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
