@@ -65,6 +65,11 @@ class MapPageTests(SimpleTestCase):
         self.assertIn("target_date: todayIso()", plan)
         self.assertIn('<a class="hs-pop-name" href="\' + escapeHtml(planUrl(h.lat, h.lng, h.locName))', self.html)
 
+    def test_popups_link_to_the_hotspot_on_google_maps(self):
+        html = self.client.get(reverse("birds:map")).content.decode()
+        self.assertIn('"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(lat + "," + lon)', html)
+        self.assertIn("escapeHtml(googleMapsUrl(h.lat, h.lng))", html)
+
     def test_plan_a_shoot_here_fills_in_the_planner(self):
         # So the day and radius can be picked there before searching
         planner = re.search(r"function plannerUrl\(lat, lon, name\) \{(.*?)\n\}", self.html, re.S).group(1)

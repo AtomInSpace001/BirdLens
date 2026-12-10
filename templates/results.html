@@ -509,6 +509,16 @@ document.addEventListener("DOMContentLoaded", function() {
             lat: land.lat, lon: land.lon, display_name: land.name, radius: 2, target_date: tripDate
         }).toString();
     }
+    // Google Maps finds a park by name, which gets you its entrances and directions; the
+    // park's own state keeps it from finding a namesake elsewhere. Without a state, pin
+    // the park's point; failing that, search the name alone.
+    function mapsUrl(land) {
+        var q = land.name;
+        if (land.type === "State park" && !/\bpark\b/i.test(q)) q += " State Park";
+        if (land.state) q += ", " + land.state;
+        else if (land.lat != null && land.lon != null) q = land.lat + "," + land.lon;
+        return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+    }
 
     function render(p) {
         var html = "", credits = [];
@@ -546,11 +556,14 @@ document.addEventListener("DOMContentLoaded", function() {
             if (p.public_lands.length) {
                 list += '<ul class="lands">';
                 p.public_lands.forEach(function(land) {
-                    var name = land.lat != null && land.lon != null
-                        ? '<a class="land-name" href="' + esc(landUrl(land)) + '">' + esc(land.name) + "</a>"
-                        : '<span class="land-name">' + esc(land.name) + "</span>";
-                    list += "<li>" + name +
-                        '<span class="land-type">' + esc(land.type) + (land.restricted ? ", restricted access" : "") + "</span></li>";
+                    var links = (land.lat != null && land.lon != null
+                        ? '<a href="' + esc(landUrl(land)) + '">Find birds here</a>' : "") +
+                        '<a href="' + esc(mapsUrl(land)) + '" target="_blank" rel="noopener">Google Maps' +
+                        '<span class="sr-only"> (opens in a new tab)</span></a>';
+                    list += '<li><span class="land-name">' + esc(land.name) + "</span>" +
+                        '<span class="land-type">' + esc(land.type) +
+                        (land.restricted ? ' · limited access, check the rules before you go' : "") +
+                        '</span><span class="land-links">' + links + "</span></li>";
                 });
                 list += "</ul>";
             } else {

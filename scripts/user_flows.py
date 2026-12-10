@@ -727,13 +727,17 @@ def browser_flows():
                       q.get("display_name") == spot and q.get("lat") == sent.get("lat") and q.get("lon") == sent.get("lon")
                       and q.get("radius") == "5" and q.get("target_date") == day.isoformat(), str(q))
 
-            # A park in "About this place" opens a 2-mile search there, on the trip's date
+            # A park's "Find birds here" in "About this place" opens a 2-mile search there, on the trip's date
             trip = TODAY + dt.timedelta(days=10)
             page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, trip))}")
-            page.wait_for_selector("#place-lands a.land-name, .lands a.land-name", timeout=90000)
-            park = page.locator(".lands a.land-name").first
-            park_name = park.inner_text().strip()
-            park.click()
+            find_birds = ".lands .land-links a[href*='/results/']"
+            page.wait_for_selector(find_birds, timeout=90000)
+            park = page.locator(".lands li", has=page.locator(find_birds)).first
+            park_name = park.locator(".land-name").inner_text().strip()
+            maps = park.locator(".land-links a[href*='google.com/maps']")
+            check("[B12] a park links to Google Maps, in a new tab",
+                  maps.count() == 1 and maps.get_attribute("target") == "_blank")
+            park.locator(find_birds).click()
             page.wait_for_load_state()
             q = query(page.url)
             check("[B12] a park opens a search there", q.get("display_name") == park_name and q.get("radius") == "2", str(q))

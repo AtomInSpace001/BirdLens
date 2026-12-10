@@ -486,6 +486,8 @@ function planUrl(lat, lon, name) {
     }).toString();
 }
 // "Plan a shoot here": the planner with the hotspot filled in, to pick the day and radius there
+// A pin on the hotspot itself: eBird's coordinates are exact, and Google often doesn't know a hotspot's name
+function googleMapsUrl(lat, lon) { return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(lat + "," + lon); }
 function plannerUrl(lat, lon, name) {
     return "{% url 'birds:home' %}?" + new URLSearchParams({
         place: name, lat: lat, lon: lon, radius: 2
@@ -778,6 +780,7 @@ function loadHotspots() {
                     '<div class="hs-pop-links">' +
                         '<a class="hs-pop-link" href="' + escapeHtml(plannerUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
                         (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
+                        '<a class="hs-pop-link" href="' + escapeHtml(googleMapsUrl(h.lat, h.lng)) + '" target="_blank" rel="noopener">Google Maps</a>' +
                     '</div>';
                 var m = L.marker([h.lat, h.lng], {
                         icon: icon,

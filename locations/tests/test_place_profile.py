@@ -24,8 +24,9 @@ def counts_for(**by_class):
     return counts
 
 
-def land(name, kind="LP", acres=100, access="OA", centre=None):
-    feature = {"attributes": {"Unit_Nm": name, "Des_Tp": kind, "GIS_Acres": acres, "Pub_Access": access}}
+def land(name, kind="LP", acres=100, access="OA", centre=None, state=None):
+    feature = {"attributes": {"Unit_Nm": name, "Des_Tp": kind, "GIS_Acres": acres, "Pub_Access": access,
+                              "State_Nm": state}}
     if centre:
         feature["centroid"] = {"x": centre[1], "y": centre[0]}
     return feature
@@ -195,10 +196,11 @@ class PublicLandsTests(ProfileTestCase):
 
     def test_lists_each_place_once_with_its_kind(self):
         self.assertEqual(self.profile()["public_lands"], [
+            # Its second parcel is the one inside the search, so it points there
             {"name": "Cape May National Wildlife Refuge", "type": "National wildlife refuge", "restricted": True,
-             "lat": 39.15129, "lon": -74.80334},
+             "state": None, "lat": 39.0, "lon": -74.9},
             {"name": "Higbee Beach Wildlife Management Area", "type": "State conservation land", "restricted": False,
-             "lat": 38.95475, "lon": -74.95474},
+             "state": None, "lat": 38.95475, "lon": -74.95474},
         ])
 
     def test_asks_for_each_places_centre(self):
@@ -209,6 +211,91 @@ class PublicLandsTests(ProfileTestCase):
     def test_a_place_without_a_centre_has_no_point(self):
         place, = self.lands(land("Celery Bog", "LP", 30))
         self.assertEqual((place["lat"], place["lon"]), (None, None))
+
+    def test_a_place_spread_far_points_at_a_parcel_in_the_search(self):
+        # A wildlife area complex whose biggest parcel is 80 km north of the search
+        place, = self.lands(
+            land("Coastal Wildlife Area Complex", "SCA", 5000, "RA", centre=(39.65, -74.9)),
+            land("Coastal Wildlife Area Complex", "SCA", 300, "RA", centre=(38.96, -74.93)),
+            radius_km=16)
+        self.assertEqual((place["lat"], place["lon"]), (38.96, -74.93))
+
+    def test_a_centre_far_outside_the_search_is_left_out(self):
+        place, = self.lands(land("Coastal Wildlife Area Complex", "SCA", 5000, "RA", centre=(39.65, -74.9)),
+                            radius_km=16)
+        self.assertEqual((place["lat"], place["lon"]), (None, None))
+
+    # Esri outer rings run clockwise; holes run the other way
+    INSIDE = [[-74.92, 38.94], [-74.92, 38.96], [-74.90, 38.96], [-74.90, 38.94], [-74.92, 38.94]]
+    FAR = [[-74.5, 39.5], [-74.5, 39.6], [-74.4, 39.6], [-74.4, 39.5], [-74.5, 39.5]]
+
+    def with_outlines(self, *places, outlines=None, radius_km=16):
+        def answer(params):
+            if params.get("returnGeometry") == "true":
+                return outlines
+            return {"features": list(places)}
+        return self.profile(radius_km=radius_km, lands=answer)["public_lands"]
+
+    def outline(self, name, *rings):
+        return {"attributes": {"Unit_Nm": name}, "geometry": {"rings": list(rings)}}
+
+    def test_a_place_with_no_centre_gets_one_from_its_outline(self):
+        tiger, bog = self.with_outlines(
+            land("Tiger Mountain", "SCA", 3000, "RA"), land("Celery Bog", "LP", 30, centre=(38.95, -74.9)),
+            outlines={"features": [self.outline("Tiger Mountain", self.FAR, self.INSIDE)]})
+        self.assertEqual((tiger["lat"], tiger["lon"]), (38.95, -74.91))   # the piece inside the search
+        self.assertEqual((bog["lat"], bog["lon"]), (38.95, -74.9))
+        outline_call = self.services.called(pp.PUBLIC_LANDS_URL)[1][2]
+        self.assertEqual(outline_call["where"], "Unit_Nm IN ('Tiger Mountain')")
+
+    def test_asks_for_every_parcel_name_of_a_place(self):
+        place, = self.with_outlines(
+            land("Open Space - Silverbell (Rp531, 531)", "LCA", 40),
+            land("Open Space - Silverbell (Rp532, 532)", "LCA", 30),
+            outlines={"features": [self.outline("Open Space - Silverbell (Rp532, 532)", self.INSIDE)]})
+        self.assertEqual((place["lat"], place["lon"]), (38.95, -74.91))
+        self.assertEqual(self.services.called(pp.PUBLIC_LANDS_URL)[1][2]["where"],
+                         "Unit_Nm IN ('Open Space - Silverbell (Rp531, 531)', 'Open Space - Silverbell (Rp532, 532)')")
+
+    def test_a_hole_in_a_place_is_not_its_point(self):
+        hole = list(reversed(self.INSIDE))   # land the place surrounds but doesn't own
+        place, = self.with_outlines(land("Tiger Mountain", "SCA", 3000),
+                                    outlines={"features": [self.outline("Tiger Mountain", hole)]})
+        self.assertEqual(place["lat"], None)
+
+    def test_a_crescent_points_at_its_own_land(self):
+        # A U shape whose middle is the gap between its arms
+        u = [[-74.92, 38.94], [-74.92, 38.96], [-74.915, 38.96], [-74.915, 38.945],
+             [-74.905, 38.945], [-74.905, 38.96], [-74.90, 38.96], [-74.90, 38.94], [-74.92, 38.94]]
+        place, = self.with_outlines(land("Tiger Mountain", "SCA", 3000),
+                                    outlines={"features": [self.outline("Tiger Mountain", u)]})
+        self.assertTrue(pp._inside(place["lon"], place["lat"], [tuple(p) for p in u])
+                        or [place["lon"], place["lat"]] in u)
+
+    def test_odd_outlines_only_cost_the_point(self):
+        place, = self.with_outlines(land("Tiger Mountain", "SCA", 3000), outlines={"features": [
+            self.outline("Tiger Mountain", [[-74.92, 38.94, 5], [None, 38.96], "x"]), "not a feature"]})
+        self.assertEqual((place["name"], place["lat"]), ("Tiger Mountain", None))
+
+    def test_a_failed_outline_lookup_leaves_the_place_without_a_point(self):
+        place, = self.with_outlines(land("Tiger Mountain", "SCA", 3000, "RA"),
+                                    outlines=requests.ConnectionError("down"))
+        self.assertEqual((place["name"], place["lat"]), ("Tiger Mountain", None))
+        # ...for now: the failure isn't kept as the answer, so the outlines are asked again later
+        self.assertNotIn(("land_points", CAPE_MAY + (16,)), pp._lookups._answers)
+        self.assertIn(("land_points", CAPE_MAY + (16,)), pp._lookups._failed_at)
+
+    def test_no_time_left_skips_the_outlines_but_keeps_the_list(self):
+        answer = {"features": [land("Tiger Mountain", "SCA", 3000)]}
+        with mock.patch.object(pp.requests, "get", FakeServices(lands=answer)) as services:
+            lands = pp._public_lands_with_points(*CAPE_MAY, 16, CAPE_MAY + (16,), deadline=pp.time.monotonic())
+        self.assertEqual([x["name"] for x in lands], ["Tiger Mountain"])
+        self.assertEqual(len(services.called(pp.PUBLIC_LANDS_URL)), 1)
+
+    def test_each_place_keeps_its_own_state(self):
+        nj, de = self.lands(land("Higbee Beach", "SCA", 300, centre=(38.95, -74.95), state="NJ"),
+                            land("Cape Henlopen", "SP", 200, centre=(38.78, -75.09), state="DE"))
+        self.assertEqual((nj["state"], de["state"]), ("NJ", "DE"))
 
     def test_searches_the_whole_radius(self):
         self.profile(radius_km=16)
@@ -225,6 +312,7 @@ class PublicLandsTests(ProfileTestCase):
             land("State Trust Land", "SRMA", 60),
             land("Tucson Field Office", "NF", 50),
             land("Silverbell-Goret (Undedicated)", "LCA", 40),
+            land("Washington State Department of Natural Resources (WADNR) State Resource Management Area", "SRMA", 2562869),
             land("Celery Bog", "LP", 30),
         )]
         self.assertEqual(names, ["Celery Bog"])

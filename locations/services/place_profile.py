@@ -124,11 +124,18 @@ WILD_TYPES = {
 WILD_BOOST = 5
 # Names that mark land a photographer has no reason to visit.
 SKIP_NAME_WORDS = re.compile(
-    r"\b(golf|softball|baseball|stadium|sports|trust land|patented|disposals?|office|undedicated)\b",
+    r"\b(golf|softball|baseball|stadium|sports|trust land|patented|disposals?|office|undedicated"
+    # An agency's holdings across a whole state, such as "Washington State Department of
+    # Natural Resources (WADNR) State Resource Management Area": not one place to go
+    r"|department of)\b",
     re.IGNORECASE,
 )
 OPEN_ACCESS = {"OA", "RA"}  # open, restricted; not closed (XA) or unknown (UK)
 MAX_LANDS = 6
+# A place spread over many parcels (a wildlife area complex, say) can have its biggest
+# parcel's centre far away. Prefer a parcel centred inside the search; failing that, take
+# the biggest one's centre only if it's this close to the search's edge.
+CENTRE_SLACK_KM = 25
 
 # Each part's answers by (part, place), with a pause after a failure
 _lookups = LookupCache()
@@ -138,8 +145,8 @@ class SourceError(Exception):
     """A service failed or answered with something unusable."""
 
 
-def _get_json(url, params=None, headers=HEADERS):
-    response = requests.get(url, params=params, headers=headers, timeout=TIMEOUT)
+def _get_json(url, params=None, headers=HEADERS, timeout=TIMEOUT):
+    response = requests.get(url, params=params, headers=headers, timeout=timeout)
     response.raise_for_status()
     data = response.json()
     if isinstance(data, dict) and data.get("error"):
@@ -266,7 +273,20 @@ def _region(lat, lon):
     }
 
 
+def _km_away(lat, lon, point_lat, point_lon):
+    """Rough distance in km between the search's centre and a point, fine at these scales."""
+    dy = (point_lat - lat) * KM_PER_DEGREE
+    dx = (point_lon - lon) * KM_PER_DEGREE * math.cos(math.radians(lat))
+    return math.hypot(dx, dy)
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _public_lands(lat, lon, radius_km):
+    """The parks and refuges in the search, best first. Each keeps "_names", the
+    PAD-US names of all its parcels, for _land_points to ask about."""
     data = _get_json(PUBLIC_LANDS_URL, {
         "geometry": f"{lon},{lat}",
         "geometryType": "esriGeometryPoint",
@@ -274,7 +294,7 @@ def _public_lands(lat, lon, radius_km):
         "spatialRel": "esriSpatialRelIntersects",
         "distance": radius_km,
         "units": "esriSRUnit_Kilometer",
-        "outFields": "Unit_Nm,Des_Tp,GIS_Acres,Pub_Access",
+        "outFields": "Unit_Nm,Des_Tp,GIS_Acres,Pub_Access,State_Nm",
         "orderByFields": "GIS_Acres DESC",
         "resultRecordCount": 100,
         "returnGeometry": "false",
@@ -286,32 +306,145 @@ def _public_lands(lat, lon, radius_km):
     features = data.get("features")
     if features is None:
         raise SourceError("no features in public lands answer")
-    lands, seen = [], set()
+
+    lands = {}  # by tidied name, in the order of each place's largest parcel
     for feature in features:  # largest first
         a = feature.get("attributes") or {}
         kind = (a.get("Des_Tp") or "").upper()
         access = (a.get("Pub_Access") or "").upper()
-        raw_name = " ".join((a.get("Unit_Nm") or "").split())
+        original = a.get("Unit_Nm") or ""
+        raw_name = " ".join(original.split())
         if (kind not in LAND_TYPES or access not in OPEN_ACCESS
                 or SKIP_NAME_WORDS.search(raw_name)):
             continue
         name = _land_name(raw_name, kind)
         key = re.sub(r"[^a-z0-9]", "", name.lower())
-        if not key or key in seen:
-            continue  # unnamed, or another parcel of a place already listed
-        seen.add(key)
+        if not key:
+            continue
         centre = feature.get("centroid") or {}
-        lands.append({
-            "name": name,
-            "type": LAND_TYPES[kind],
-            "restricted": access == "RA",
-            # The largest parcel's centre (parcels come largest first); None if not given
-            "lat": round(centre["y"], 5) if isinstance(centre.get("y"), (int, float)) else None,
-            "lon": round(centre["x"], 5) if isinstance(centre.get("x"), (int, float)) else None,
-            "rank": (a.get("GIS_Acres") or 0) * (WILD_BOOST if kind in WILD_TYPES else 1),
-        })
-    lands.sort(key=lambda land: land["rank"], reverse=True)
-    return [{k: v for k, v in land.items() if k != "rank"} for land in lands[:MAX_LANDS]]
+        y, x = centre.get("y"), centre.get("x")
+        away = _km_away(lat, lon, y, x) if _number(y) and _number(x) else None
+        land = lands.get(key)
+        if land is None:  # the place's largest parcel names its kind, access, state and size
+            state = (a.get("State_Nm") or "").strip().upper()
+            land = lands[key] = {
+                "name": name,
+                "type": LAND_TYPES[kind],
+                "restricted": access == "RA",
+                # Two-letter state, so a map search finds this park and not a namesake
+                "state": state if re.fullmatch(r"[A-Z]{2}", state) else None,
+                "lat": None,
+                "lon": None,
+                "_rank": (a.get("GIS_Acres") or 0) * (WILD_BOOST if kind in WILD_TYPES else 1),
+                "_away": None,
+                "_names": set(),
+            }
+            if away is not None and away <= radius_km + CENTRE_SLACK_KM:
+                land.update(lat=round(y, 5), lon=round(x, 5), _away=away)
+        elif away is not None and away <= radius_km and (land["_away"] is None or land["_away"] > radius_km):
+            # A smaller parcel of the same place, centred inside the search: better to point at
+            land.update(lat=round(y, 5), lon=round(x, 5), _away=away)
+        land["_names"].add(original)
+    ranked = sorted(lands.values(), key=lambda land: land["_rank"], reverse=True)[:MAX_LANDS]
+    return [{k: v for k, v in land.items() if k not in ("_rank", "_away")} for land in ranked]
+
+
+def _land_points(lat, lon, radius_km, wanted, timeout):
+    """PAD-US gives no centre for some places, and only a far one for others. For
+    those (wanted: (key, PAD-US names) pairs), ask for their rough outlines inside
+    the search and take the middle of the biggest piece, so "Find birds here" can
+    still search them. Returns {key: (lat, lon)}; raises if the service fails."""
+    key_of = {original: key for key, names in wanted for original in names}
+    quoted = ", ".join("'" + name.replace("'", "''") + "'" for name in sorted(key_of))
+    data = _get_json(PUBLIC_LANDS_URL, {
+        "where": f"Unit_Nm IN ({quoted})",
+        "geometry": f"{lon},{lat}",
+        "geometryType": "esriGeometryPoint",
+        "inSR": 4326,
+        "spatialRel": "esriSpatialRelIntersects",
+        "distance": radius_km,
+        "units": "esriSRUnit_Kilometer",
+        "outFields": "Unit_Nm",
+        "returnGeometry": "true",
+        "maxAllowableOffset": 0.002,   # about 200 m: rough outlines keep the answer small
+        "geometryPrecision": 4,
+        "outSR": 4326,
+        "f": "json",
+    }, timeout=timeout)
+    best = {}  # key -> (area, point)
+    for feature in data.get("features") or []:
+        if not isinstance(feature, dict):
+            continue
+        key = key_of.get((feature.get("attributes") or {}).get("Unit_Nm"))
+        geometry = feature.get("geometry")
+        if key is None or not isinstance(geometry, dict):
+            continue
+        for ring in geometry.get("rings") or []:
+            point, area = _ring_middle(ring)
+            if point is None or _km_away(lat, lon, *point) > radius_km:
+                continue
+            if area > best.get(key, (0, None))[0]:
+                best[key] = (area, point)
+    return {key: (round(point[0], 5), round(point[1], 5)) for key, (_, point) in best.items()}
+
+
+def _ring_middle(ring):
+    """A point inside an outer ring of [lon, lat] points, and the ring's size (in
+    square degrees, only for comparing rings). (None, 0) for a hole or anything
+    unusable. A ring whose centre falls outside it (a crescent, say) gives its
+    corner nearest that centre instead."""
+    if not isinstance(ring, list) or len(ring) < 4:
+        return None, 0
+    points = []
+    for vertex in ring:
+        if not isinstance(vertex, (list, tuple)) or len(vertex) < 2 or not (_number(vertex[0]) and _number(vertex[1])):
+            return None, 0
+        points.append((float(vertex[0]), float(vertex[1])))
+    twice_area = cx = cy = 0.0
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        cross = x0 * y1 - x1 * y0
+        twice_area += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    # Esri draws outer rings clockwise, which gives a negative area here; holes
+    # (often private land the park surrounds) run the other way and are skipped.
+    if twice_area > -1e-12:
+        return None, 0
+    x, y = cx / (3 * twice_area), cy / (3 * twice_area)
+    if not _inside(x, y, points):
+        x, y = min(points, key=lambda p: (p[0] - x) ** 2 + (p[1] - y) ** 2)
+    return (y, x), -twice_area / 2
+
+
+def _inside(x, y, points):
+    """Whether (x, y) is inside the ring, by counting edge crossings."""
+    inside = False
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            inside = not inside
+    return inside
+
+
+def _public_lands_with_points(lat, lon, radius_km, circle, deadline):
+    """The public lands, with a point found for any that PAD-US gave none. The
+    outlines are their own lookup, cached and backed off on their own, and only
+    asked while there's time left: a slow answer costs the points, never the list."""
+    lands = _lookups.lookup(("public_lands", circle), _public_lands, lat, lon, radius_km)
+    if lands is None:
+        return None
+    wanted = tuple((land["name"], tuple(sorted(land["_names"]))) for land in lands if land["lat"] is None)
+    points = {}
+    left = deadline - time.monotonic()
+    if wanted and left > 2:
+        points = _lookups.lookup(("land_points", circle), _land_points, lat, lon, radius_km, wanted,
+                                 (min(TIMEOUT[0], left), left)) or {}
+    out = []
+    for land in lands:
+        land = {k: v for k, v in land.items() if not k.startswith("_")}
+        if land["lat"] is None and land["name"] in points:
+            land["lat"], land["lon"] = points[land["name"]]
+        out.append(land)
+    return out
 
 
 def _land_name(name, kind):
@@ -364,6 +497,8 @@ def get_place_profile(lat: float, lon: float, radius_km: int) -> dict:
     point = (round(lat, 3), round(lon, 3))
     circle = point + (radius_km,)
 
+    deadline = time.monotonic() + OVERALL_TIMEOUT - 1
+
     def job(source, key, fn, *args):
         return lambda: _lookups.lookup((source, key), fn, *args)
 
@@ -371,6 +506,7 @@ def get_place_profile(lat: float, lon: float, radius_km: int) -> dict:
         "land_cover": job("land_cover", circle, _land_cover, lat, lon, radius_km),
         "terrain": job("terrain", circle, _terrain, lat, lon, radius_km),
         "region": job("region", point, _region, lat, lon),
-        "public_lands": job("public_lands", circle, _public_lands, lat, lon, radius_km),
+        # Not cached as one: it caches its two lookups itself
+        "public_lands": lambda: _public_lands_with_points(lat, lon, radius_km, circle, deadline),
         "overview": job("overview", point, _overview, lat, lon),
     }, timeout=OVERALL_TIMEOUT)
