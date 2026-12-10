@@ -10,7 +10,7 @@ from django.test import SimpleTestCase, override_settings
 
 from sightings.services import local_rates, migration
 from sightings.services.local_rates import _latlon_to_cell
-from sightings.services.migration import CODES, get_all_paths, get_migration, has_migration_data
+from sightings.services.migration import CODES, against_season, get_all_paths, get_migration, has_migration_data
 
 CHECKLISTS = 100        # every cell-week in these files has this many checklists
 EAST, WEST, MIDDLE = -78.0, -120.0, -100.0   # Atlantic, Pacific and Central flyway longitudes
@@ -166,6 +166,31 @@ class ArrowTests(MigrationTestCase):
             self.report("Carolina Wren", 38.0 + (1.0 if 20 <= wk <= 30 else 0.0), EAST, wk, 40)
         self.write()
         self.assertEqual(get_migration(["Carolina Wren"])["paths"], [])
+
+    def test_a_path_against_the_season_is_marked(self):
+        # An owl that birders find in the north in late winter and in the
+        # south by June: its reports shift south through spring
+        for wk in range(1, 53):
+            self.report("Eastern Screech-Owl", NORTH - (NORTH - SOUTH) * min(max(wk - 8, 0), 16) / 16, EAST, wk, 40)
+        self.migrant("Broad-winged Hawk", EAST)
+        self.write()
+        owl = get_migration(["Eastern Screech-Owl"])["paths"]
+        self.assertEqual([(p["season"], p["direction"], p["against_season"]) for p in owl], [("spring", "south", True)])
+        hawk = get_migration(["Broad-winged Hawk"])["paths"]
+        self.assertEqual([(p["season"], p["against_season"]) for p in hawk], [("spring", False), ("fall", False)])
+
+
+class AgainstSeasonTests(SimpleTestCase):
+    def test_south_in_spring_and_north_in_fall_run_against_the_season(self):
+        for season, direction, against in (
+            ("spring", "south", True), ("spring", "southeast", True), ("spring", "southwest", True),
+            ("spring", "north", False), ("spring", "northwest", False), ("spring", "east", False),
+            ("spring", "west", False),
+            ("fall", "north", True), ("fall", "northeast", True), ("fall", "northwest", True),
+            ("fall", "south", False), ("fall", "southeast", False), ("fall", "east", False), ("fall", "west", False),
+        ):
+            with self.subTest(season=season, direction=direction):
+                self.assertIs(against_season(season, direction), against)
 
 
 class RangeTests(MigrationTestCase):

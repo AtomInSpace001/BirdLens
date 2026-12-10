@@ -79,6 +79,12 @@ RESIDENT_WEEKS = 40
 MIN_MAP_SHARE = 0.00002
 
 COMPASS = ("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
+# Most migration runs north in spring and south in fall. A path the other way
+# mostly shows where and when birders look rather than birds moving (many
+# are owls, found mostly when they call), though some birds do wander north
+# after nesting. A bird's own map marks such paths; the
+# Migration page's list leaves them out.
+AGAINST_SEASON = {"spring": "south", "fall": "north"}
 
 # Each week goes to the page as one character per block (a widespread bird is
 # reported in over 2,000 blocks, and 52 weeks of numbers would be half a
@@ -154,7 +160,7 @@ def get_migration(names, year: int | None = None) -> dict | None:
                checklists, or only a stray report or two
       "labels": ["January 5", ...],                 each week's Monday, in `year`
       "paths": [{"flyway", "season", "points": [[lon, lat, wk], ...],
-                 "miles", "direction", "summary"}],   spring first, west to east
+                 "miles", "direction", "against_season", "summary"}],   spring first, west to east
       "note": "" or why there are no arrows,
     }
     Failures aren't cached.
@@ -282,6 +288,7 @@ def _paths_from_sums(sums: dict, year: int) -> list[dict]:
                 "points": [[round(lon, 3), round(lat, 3), wk] for (lon, lat), (wk, _, _) in zip(lonlats, points)],
                 "miles": miles,
                 "direction": direction,
+                "against_season": against_season(season, direction),
                 "summary": (f"{name} flyway: its reports shift about {miles:,} miles {direction} "
                             f"from {_week_words(year, w0)} to {_week_words(year, w1)}."),
             })
@@ -308,6 +315,13 @@ def _moving_stretch(points: list) -> list:
     low = min(along[:end + 1])
     start = max(i for i in range(end + 1) if along[i] <= low + slack)
     return points[start:end + 1]
+
+
+def against_season(season: str, direction: str) -> bool:
+    """Whether a path heads the opposite way to most migration that season:
+    south, southeast or southwest in spring; north, northeast or northwest
+    in fall. East and west are against neither."""
+    return direction.startswith(AGAINST_SEASON[season])
 
 
 def _direction(start, end) -> str:

@@ -112,6 +112,13 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
                      "not individual birds", "longitude bands"):
             self.assertContains(response, text)
 
+    def test_paths_against_the_season_are_marked_and_explained(self):
+        html = self.client.get(migration_url()).content.decode()
+        # The note shows only once a path against the season is drawn
+        self.assertIn('id="mig-against-note" hidden>', html)
+        self.assertIn("run the opposite way to most migration", html)
+        self.assertIn("if (path.against_season)", html)
+
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.client.get(migration_url(), SEARCH).content.decode())
 

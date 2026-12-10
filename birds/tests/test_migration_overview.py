@@ -9,6 +9,8 @@ from unittest import mock
 from django.test import TestCase
 from django.urls import reverse
 
+from sightings.services.migration import against_season
+
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse
 
 URL = reverse("birds:migration")
@@ -23,6 +25,7 @@ SHARES = {
 def path(season, flyway, direction, miles, start, end):
     """A path shaped like get_all_paths' (and get_migration's)."""
     return {"flyway": flyway, "season": season, "direction": direction, "miles": miles,
+            "against_season": against_season(season, direction),
             "points": [[-75.0, 35.0, start], [-75.0, 37.0, (start + end) // 2], [-75.0, 40.0, end]],
             "summary": f"{flyway} flyway: its reports shift about {miles} miles {direction}."}
 
@@ -140,3 +143,27 @@ class MovingDataTests(StubbedSourcesMixin, TestCase):
 
     def test_browsers_may_keep_it_for_an_hour(self):
         self.assertIn("max-age=3600", self.client.get(DATA_URL)["Cache-Control"])
+
+
+class AgainstTheSeasonTests(StubbedSourcesMixin, TestCase):
+    """Shifts against the season (south in spring, north in fall) mostly show
+    where birders look, not birds moving, so the list leaves them out."""
+    national_shares = SHARES
+    all_paths = {
+        **ALL_PATHS,
+        "Great Horned Owl": [path("spring", "Atlantic", "south", 240, 10, 18),
+                             path("fall", "Atlantic", "north", 170, 36, 42)],
+        "Barred Owl": [path("spring", "Central", "southwest", 330, 10, 16),
+                       path("fall", "Central", "west", 260, 36, 42)],
+    }
+
+    def test_a_bird_whose_shifts_all_run_against_the_season_is_left_out(self):
+        names = [b["name"] for b in self.client.get(DATA_URL).json()["birds"]]
+        self.assertEqual(names, ["Saltmarsh Willet", "Barred Owl", "Broad-winged Hawk", "Snowy Owl"])
+
+    def test_only_its_shifts_with_the_season_are_listed(self):
+        owl = next(b for b in self.client.get(DATA_URL).json()["birds"] if b["name"] == "Barred Owl")
+        self.assertEqual([(p["season"], p["direction"]) for p in owl["paths"]], [("fall", "west")])
+
+    def test_the_page_says_why(self):
+        self.assertContains(self.client.get(URL), "Shifts against the season, south in spring or north in fall, aren")

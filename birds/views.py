@@ -890,14 +890,16 @@ def migration_view(request):
 def migration_moving_view(request):
     """JSON for the Migration page: every bird whose reports move far in
     spring or fall, the most commonly reported first, with the weeks each of
-    its paths covers (the same paths its own map draws)."""
+    its paths covers (the paths its own map draws, less any against the
+    season: those mostly show where birders look, not birds moving)."""
     paths = get_all_paths()
     if paths is None:
         return JsonResponse({"error": "The migration data isn't available here", "birds": []}, status=503)
     shares = get_national_shares()
     birds = []
     for bird in most_reported(shares):
-        found = next((paths[name] for name in bird.dataset_names if paths.get(name)), None)
+        found = next((paths[name] for name in bird.dataset_names if paths.get(name)), [])
+        found = [p for p in found if not p["against_season"]]
         if not found:
             continue
         birds.append({

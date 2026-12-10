@@ -812,6 +812,32 @@ def browser_flows():
             check("[B13] ... and says why", "stays in much the same places" in page.locator("#mig-note").inner_text())
             page.close()
 
+            # An owl's shifts run against the season: drawn, but marked and explained
+            page = new_page()
+            page.goto(f"{BASE}/species/Bubo%20virginianus/migration/")
+            page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
+            tags = page.locator(".mig-paths .mig-against").count()
+            check("[B13] an owl's paths against the season are marked", tags >= 1 and tags == page.locator(".mig-paths li").count(),
+                  f"{tags} marked of {page.locator('.mig-paths li').count()}")
+            check("[B13] ... and explained", page.locator("#mig-against-note").is_visible())
+            moving = page.request.get(f"{BASE}/migration/moving/").json()["birds"]
+            names = [b["name"] for b in moving]
+            check("[B13] ... and left out of the Migration page's list",
+                  "Great Horned Owl" not in names and "Broad-winged Hawk" in names)
+            check("[B13] ... which lists no path against the season", not any(
+                (p["season"] == "spring" and p["direction"].startswith("south"))
+                or (p["season"] == "fall" and p["direction"].startswith("north"))
+                for b in moving for p in b["paths"]))
+            page.close()
+
+            # A migrant's map has no such note
+            page = new_page()
+            page.goto(f"{BASE}/species/Buteo%20platypterus/migration/")
+            page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
+            check("[B13] a migrant's map has no 'against the season' note",
+                  page.locator(".mig-against").count() == 0 and page.locator("#mig-against-note").is_hidden())
+            page.close()
+
         flow("[B13] migration map", b13)
 
         # B14: the Birds page: search as you type, groups, show all and fewer
