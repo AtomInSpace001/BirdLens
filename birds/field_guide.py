@@ -87,6 +87,14 @@ def _percent(rate: float) -> str:
     return f"{round(rate * 100)}%"
 
 
+def _fine_percent(rate: float) -> str:
+    """As _percent, but a tenth of a percent under 1%, so two small parts of
+    the day can still be told apart ("0.9%" against "0.2%")."""
+    if 0 < rate < 0.01:
+        return "under 0.1%" if rate < 0.001 else f"{rate * 100:.1f}%"
+    return _percent(rate)
+
+
 def _part_of_month(d: date) -> str:
     month = d.strftime("%B")
     if d.day <= 10:
@@ -126,12 +134,22 @@ def _best_runs(bars: list[dict], threshold: float) -> list[list[dict]]:
     return runs
 
 
-def season_chart(weeks: list[dict], target_date: date) -> dict:
-    """Chart data and a plain summary of a bird's year at a place.
+# How a summary names where its weeks come from: a place, or (with no place)
+# the bird's range across the lower 48
+WHERE_WORDS = {
+    "here": {"in": "here", "all_year": "Here all year", "best": "Best here"},
+    "range": {"in": "across its US range", "all_year": "All year across its US range",
+              "best": "Best across its US range"},
+}
 
-    weeks: get_local_year's 52 weeks. Each bar gets its share of checklists
-    (rate), the Monday it starts in the trip's year, and whether it rests on
-    too few checklists to show (thin).
+
+def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> dict:
+    """Chart data and a plain summary of a bird's year at a place, or (where
+    "range") across its lower-48 range.
+
+    weeks: get_local_year's or get_national_season's 52 weeks. Each bar gets
+    its share of checklists (rate), the Monday it starts in the trip's year,
+    and whether it rests on too few checklists to show (thin).
     """
     year = target_date.year
     bars = []
@@ -156,22 +174,31 @@ def season_chart(weeks: list[dict], target_date: date) -> dict:
         "weeks": bars,
         "trip_week": trip_wk,
         "peak": peak["rate"] if peak else None,
-        "summary": _summary(bars, usable, peak, year),
-        "trip_note": _trip_note(bars[trip_wk - 1], peak),
+        "peak_week": peak["wk"] if peak and peak["rate"] else None,
+        "summary": _summary(bars, usable, peak, year, WHERE_WORDS[where]),
+        "headline": _headline(bars, usable, peak, year),
+        # Its single best week, when it has a season to have one in
+        "peak_label": peak["label"] if _shape(usable, peak) in ("seasonal", "all_year") else "",
+        # A trip is to a place: across the range there's no trip week to judge
+        "trip_note": _trip_note(bars[trip_wk - 1], peak) if where == "here" else "",
     }
 
 
-def _summary(bars, usable, peak, year) -> str:
+def _shape(usable, peak) -> str:
+    """"few", "never", "all_year" or "seasonal": what a bird's year looks like."""
     if len(usable) < MIN_USABLE_WEEKS:
-        return "Too few eBird checklists here to show when it's around."
+        return "few"
     if peak["rate"] == 0:
-        return "Not reported on eBird checklists here from 2010 to 2025."
-    low = min(b["rate"] for b in usable)
-    if low >= BEST_SHARE * peak["rate"]:
-        return (f"Here all year, reported on {_percent(low)} to {_percent(peak['rate'])} "
-                "of checklists each week.")
+        return "never"
+    if min(b["rate"] for b in usable) >= BEST_SHARE * peak["rate"]:
+        return "all_year"
+    return "seasonal"
+
+
+def _best_spans(bars, peak, year) -> list[str]:
+    """The bird's two strongest seasons as words, in calendar order from the
+    year's start: ["from late April to late May", "in October"]."""
     runs = _best_runs(bars, BEST_SHARE * peak["rate"])
-    # The two strongest seasons, in calendar order from the year's start
     strongest = sorted(runs, key=lambda run: -sum(b["rate"] for b in run))[:2]
     strongest.sort(key=lambda run: run[0]["wk"])
     spans = []
@@ -180,8 +207,32 @@ def _summary(bars, usable, peak, year) -> str:
         end_year = year + 1 if run[-1]["wk"] < run[0]["wk"] else year  # crosses the new year
         last = _week_start(end_year, run[-1]["wk"]) + timedelta(days=6)  # that week's Sunday
         spans.append(_span_words(first, last))
-    return (f"Best here {' and '.join(spans)}; peaks at {_percent(peak['rate'])} "
+    return spans
+
+
+def _summary(bars, usable, peak, year, words) -> str:
+    shape = _shape(usable, peak)
+    if shape == "few":
+        return f"Too few eBird checklists {words['in']} to show when it's around."
+    if shape == "never":
+        return f"Not reported on eBird checklists {words['in']} from 2010 to 2025."
+    if shape == "all_year":
+        low = min(b["rate"] for b in usable)
+        return (f"{words['all_year']}, reported on {_percent(low)} to {_percent(peak['rate'])} "
+                "of checklists each week.")
+    return (f"{words['best']} {' and '.join(_best_spans(bars, peak, year))}; peaks at {_percent(peak['rate'])} "
             f"of checklists the week of {peak['label']}.")
+
+
+def _headline(bars, usable, peak, year) -> str:
+    """The best weeks in a few words, for the top of the bird page:
+    "Late April to late May", "All year"."""
+    shape = _shape(usable, peak)
+    if shape != "seasonal":
+        return {"few": "Too few checklists to say", "never": "Not reported", "all_year": "All year"}[shape]
+    spans = [span.removeprefix("from ").removeprefix("in ") for span in _best_spans(bars, peak, year)]
+    words = " and ".join(spans)
+    return words[0].upper() + words[1:]
 
 
 def _trip_note(trip_bar: dict, peak: dict | None) -> str:
@@ -196,3 +247,81 @@ def _trip_note(trip_bar: dict, peak: dict | None) -> str:
         return (f"In your trip's week it's reported on {_percent(rate)} of checklists, "
                 f"below its peak of {_percent(peak['rate'])} here.")
     return "Not reported here in your trip's week in past years."
+
+
+# ── What time of day ─────────────────────────────────────────────────────────
+
+# Each part of the day as it reads after "Best" or "against 17%"
+PART_PHRASES = {
+    "before_sunrise": "before sunrise",
+    "early": "in the first 2 hours after sunrise",
+    "mid_morning": "in mid-morning",
+    "midday": "at midday",
+    "late": "in the last 2 hours before sunset",
+    "after_sunset": "after sunset",
+}
+AREA_WORDS = {"here": "here", "nearby": "around here", "range": "across its US range"}
+DAYLIGHT = ("early", "mid_morning", "midday", "late")
+# A best part less than this many times the weakest one is no real best
+CLEAR_BEST = 1.25
+MIN_USABLE_PARTS = 3
+
+
+def _time_verdict(tod: dict):
+    """(shape, best, low, by_day): shape is "few", "never", "flat" or "best"."""
+    usable = [p for p in tod["parts"] if not p["thin"] and p["rate"] is not None]
+    if len(usable) < MIN_USABLE_PARTS:
+        return "few", None, None, False
+    best = max(usable, key=lambda p: p["rate"])
+    if best["rate"] == 0:
+        return "never", best, None, False
+    daylight = [p for p in usable if p["key"] in DAYLIGHT]
+    by_day = best["key"] in DAYLIGHT and len(daylight) >= 2
+    low = min(daylight if by_day else usable, key=lambda p: p["rate"])
+    if best["rate"] < CLEAR_BEST * low["rate"]:
+        return "flat", best, low, by_day
+    return "best", best, low, by_day
+
+
+def time_of_day_where(tod: dict) -> str:
+    """Where and when the parts come from: "around here in fall, its best season"."""
+    words = f"{AREA_WORDS[tod['area']]} in {tod['season']}"
+    return words + (", its best season" if tod.get("best_season") else "")
+
+
+def time_of_day_summary(tod: dict) -> str:
+    """The bird's best part of the day in plain words, from time_of_day's parts.
+
+    A daytime bird is compared within daylight ("against 17% at midday"),
+    which says how much going early matters; that it's rarely reported in the
+    dark says nothing. A bird best in the dark is compared with the whole day.
+    tod["best_season"]: the parts are from the bird's best season, not the trip's."""
+    shape, best, low, by_day = _time_verdict(tod)
+    where = time_of_day_where(tod)
+    if shape == "few":
+        return f"Too few eBird checklists {where} to say what time of day is best."
+    if shape == "never":
+        return f"Not reported on eBird checklists {where}."
+    if shape == "flat":
+        span = "time of daylight" if by_day else "time of day"
+        return (f"About as likely at any {span} {where}: reported on {_fine_percent(low['rate'])} "
+                f"to {_fine_percent(best['rate'])} of checklists.")
+    return (f"Best {PART_PHRASES[best['key']]} {where}: reported on {_fine_percent(best['rate'])} of checklists "
+            f"made then, against {_fine_percent(low['rate'])} {PART_PHRASES[low['key']]}.")
+
+
+def time_of_day_headline(tod: dict) -> str:
+    """The best part of the day in a few words: "First 2 hours after sunrise"."""
+    shape, best, _, by_day = _time_verdict(tod)
+    if shape == "few":
+        return "Too few checklists to say"
+    if shape == "never":
+        return "Not reported"
+    if shape == "flat":
+        return "Any time of daylight" if by_day else "Any time of day"
+    return best["label"]
+
+
+def time_of_day_reported(tod: dict | None) -> bool:
+    """Whether the parts say anything: enough checklists, and some reports."""
+    return tod is not None and _time_verdict(tod)[0] in ("flat", "best")

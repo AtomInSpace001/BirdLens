@@ -27,7 +27,7 @@ def rows(response):
     found = []
     for row in re.findall(r'<li class="bird-row">(.*?)</li>', html, re.S):
         name = re.search(r'class="bird-row-name" href="([^"]+)">([^<]+)</a>', row)
-        bird_map = re.search(r'<div class="bird-row-map"><a href="([^"]+)"', row)
+        bird_map = re.search(r'<a href="([^"]+)">Migration map</a>', row)
         found.append((unescape(name.group(2)), unescape(name.group(1)), unescape(bird_map.group(1)) if bird_map else ""))
     return found
 
@@ -61,9 +61,15 @@ class BirdsPageTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(bird_map, reverse("birds:species_migration", args=["Buteo jamaicensis"]))
         self.assertContains(self.client.get(URL), "On 12% of checklists")
 
+    def test_rows_with_a_map_link_when_to_see_the_bird(self):
+        page = reverse("birds:species_detail", args=["Buteo jamaicensis"])
+        self.assertContains(self.client.get(URL), f'<a href="{page}#best">When to see it</a>')
+
     def test_a_stray_has_no_migration_map(self):
-        found = {name: bird_map for name, _, bird_map in rows(self.client.get(URL, {"q": "crane hawk"}))}
+        response = self.client.get(URL, {"q": "crane hawk"})
+        found = {name: bird_map for name, _, bird_map in rows(response)}
         self.assertEqual(found["Crane Hawk"], "")
+        self.assertNotContains(response, "When to see it")
 
     def test_a_search_lists_its_matches_and_only_the_groups_they_are_in(self):
         response = self.client.get(URL, {"q": "owl"})

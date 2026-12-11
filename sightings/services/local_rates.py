@@ -83,6 +83,23 @@ def _to_albers(lat: float, lon: float) -> tuple[float, float]:
     return _get_transformer().transform(lon, lat)
 
 
+def _cells_within(lat: float, lon: float, radius_km: float) -> list[tuple[tuple[int, int], float]]:
+    """Each grid cell the circle touches with the distance in metres from the
+    place to the cell's nearest point (0 for the place's own cell, first)."""
+    x, y = _to_albers(lat, lon)
+    r = radius_km * 1000
+    own = (math.floor(x / CELL_M), math.floor(y / CELL_M))
+    cells = [(own, 0.0)]
+    for cx in range(math.floor((x - r) / CELL_M), math.floor((x + r) / CELL_M) + 1):
+        for cy in range(math.floor((y - r) / CELL_M), math.floor((y + r) / CELL_M) + 1):
+            dx = max(cx * CELL_M - x, 0.0, x - (cx + 1) * CELL_M)
+            dy = max(cy * CELL_M - y, 0.0, y - (cy + 1) * CELL_M)
+            d = math.hypot(dx, dy)
+            if (cx, cy) != own and d <= r:
+                cells.append(((cx, cy), d))
+    return cells
+
+
 def searched_cells(lat: float, lon: float, radius_km: float) -> list[tuple[int, int]]:
     """Grid cells the search circle touches, the place's own cell first.
 
@@ -90,18 +107,15 @@ def searched_cells(lat: float, lon: float, radius_km: float) -> list[tuple[int, 
     a small search near the middle of a cell reads just that cell, and one
     near an edge or corner adds the cells it reaches into.
     """
-    x, y = _to_albers(lat, lon)
-    r = radius_km * 1000
-    own = (math.floor(x / CELL_M), math.floor(y / CELL_M))
-    cells = [own]
-    for cx in range(math.floor((x - r) / CELL_M), math.floor((x + r) / CELL_M) + 1):
-        for cy in range(math.floor((y - r) / CELL_M), math.floor((y + r) / CELL_M) + 1):
-            # Distance from the place to the nearest point of the cell
-            dx = max(cx * CELL_M - x, 0.0, x - (cx + 1) * CELL_M)
-            dy = max(cy * CELL_M - y, 0.0, y - (cy + 1) * CELL_M)
-            if (cx, cy) != own and dx * dx + dy * dy <= r * r:
-                cells.append((cx, cy))
-    return cells
+    return [cell for cell, _ in _cells_within(lat, lon, radius_km)]
+
+
+def _bounds(cells) -> list[int]:
+    """[min cx, max cx, min cy, max cy] of the cells. Queries read that box,
+    which lets DuckDB skip most of the file, and keep the cells in Python: a
+    list of hundreds of cells, a wide area's, is slow to bind in SQL."""
+    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
+    return [min(xs), max(xs), min(ys), max(ys)]
 
 
 def week_window(target_date: date) -> tuple[date, date]:
@@ -216,30 +230,28 @@ def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict
     if cache_key in _year_cache:
         return _year_cache[cache_key]
 
-    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
-    each_cell = " OR ".join(["(cx = ? AND cy = ?)"] * len(cells))
-    where = f"cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND ({each_cell})"
-    bounds = [min(xs), max(xs), min(ys), max(ys), *(n for cell in cells for n in cell)]
+    where = "cx BETWEEN ? AND ? AND cy BETWEEN ? AND ?"
     try:
         con = duckdb.connect()
         try:
-            totals = dict(con.execute(
-                f"SELECT wk, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE {where} GROUP BY wk",
-                [_denom_file(), *bounds],
-            ).fetchall())
-            found = dict(con.execute(
+            checklist_rows = con.execute(
+                f"SELECT cx, cy, wk, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE {where} GROUP BY cx, cy, wk",
+                [_denom_file(), *_bounds(cells)],
+            ).fetchall()
+            detection_rows = con.execute(
                 f"""
-                SELECT wk, SUM(detections)::BIGINT
+                SELECT cx, cy, wk, SUM(detections)::BIGINT
                 FROM read_parquet(?)
                 WHERE species IN ({", ".join("?" * len(names))}) AND {where}
-                GROUP BY wk
+                GROUP BY cx, cy, wk
                 """,
-                [_rates_file(), *names, *bounds],
-            ).fetchall())
+                [_rates_file(), *names, *_bounds(cells)],
+            ).fetchall()
         finally:
             con.close()
     except Exception:
         return None
+    totals, found = _by_week(checklist_rows, cells), _by_week(detection_rows, cells)
 
     if not any(totals.values()):
         result = None
@@ -249,6 +261,135 @@ def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict
             for wk in range(1, 53)
         ]
     _year_cache[cache_key] = result
+    return result
+
+
+def _by_week(rows, cells) -> dict[int, int]:
+    """Sums of (cx, cy, wk, n) rows by week, over the given cells only."""
+    keep, weeks = set(cells), {}
+    for cx, cy, wk, n in rows:
+        if (cx, cy) in keep:
+            weeks[wk] = weeks.get(wk, 0) + n
+    return weeks
+
+
+# A wide area around a place (a state, a county, a park): the smallest of these
+# radii whose thinnest week of the year has enough checklists to read a season
+# from, so it stays small where people bird a lot and grows where they don't
+WIDE_MILES = (30, 50, 75, 100, 150)
+WIDE_MIN_CHECKLISTS = 1000
+KM_PER_MILE = 1.609344
+_wide_cache: dict[tuple[float, float], int] = {}
+
+
+def wide_radius_miles(lat: float, lon: float) -> int | None:
+    """Miles around the place for a wide area: the first radius in WIDE_MILES
+    whose every week has at least WIDE_MIN_CHECKLISTS checklists (a week with
+    none counts as 0), else the widest. The same for every bird, so a region
+    means one area whichever bird is asked about. None without the data files.
+    Failures aren't cached."""
+    key = (round(lat, 3), round(lon, 3))
+    if key in _wide_cache:
+        return _wide_cache[key]
+    try:
+        distance = dict(_cells_within(lat, lon, WIDE_MILES[-1] * KM_PER_MILE))
+        con = duckdb.connect()
+        try:
+            rows = con.execute(
+                """SELECT cx, cy, wk, SUM(checklists)::BIGINT FROM read_parquet(?)
+                   WHERE cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? GROUP BY cx, cy, wk""",
+                [_denom_file(), *_bounds(distance)],
+            ).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return None
+    result = WIDE_MILES[-1]
+    for miles in WIDE_MILES:
+        reach = miles * KM_PER_MILE * 1000
+        weeks = _by_week(rows, [cell for cell, d in distance.items() if d <= reach])
+        if min(weeks.get(wk, 0) for wk in range(1, 53)) >= WIDE_MIN_CHECKLISTS:
+            result = miles
+            break
+    if len(_wide_cache) >= 1024:
+        _wide_cache.pop(next(iter(_wide_cache)))
+    _wide_cache[key] = result
+    return result
+
+
+# Where nearby: the squares around a place, wider than any search radius so
+# there are enough of them to compare (eBird's nearby limit is the same 50 km)
+NEARBY_KM = 50
+# A square with fewer checklists in the weeks asked about is shown as thin, never as 0%
+MIN_SQUARE_CHECKLISTS = 20
+_squares_cache: dict[tuple, list[dict] | None] = {}
+_inverse = None
+
+
+def _to_latlon(x: float, y: float) -> tuple[float, float]:
+    global _inverse
+    if _inverse is None:
+        from pyproj import Transformer
+        _inverse = Transformer.from_crs("EPSG:5070", "EPSG:4326", always_xy=True)
+    lon, lat = _inverse.transform(x, y)
+    return lat, lon
+
+
+def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float = NEARBY_KM) -> list[dict] | None:
+    """How often the bird is reported in each 20 km square within extent_km
+    of the place, in week wk (a 4-week window, as everywhere in the data).
+
+    Returns [{"corners": [[lat, lon] x 4], "checklists", "detections",
+    "rate", "thin", "here"}] for squares with any checklists, "here" marking
+    the place's own square; None without the data files, for birds the data
+    can't measure, or where nobody birded at all. Failures aren't cached."""
+    names = sorted({name for name in names if name and name not in NOT_COVERED})
+    if not names:
+        return None
+    try:
+        cells = searched_cells(lat, lon, extent_km)
+    except Exception:
+        return None
+    key = (tuple(sorted(cells)), tuple(names), wk)
+    if key in _squares_cache:
+        return _squares_cache[key]
+    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
+    box = [min(xs), max(xs), min(ys), max(ys), wk]
+    where = "cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND wk = ?"
+    try:
+        con = duckdb.connect()
+        try:
+            totals = {(cx, cy): n for cx, cy, n in con.execute(
+                f"SELECT cx, cy, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE {where} GROUP BY cx, cy",
+                [_denom_file(), *box]).fetchall()}
+            found = {(cx, cy): n for cx, cy, n in con.execute(
+                f"""SELECT cx, cy, SUM(detections)::BIGINT FROM read_parquet(?)
+                    WHERE species IN ({", ".join("?" * len(names))}) AND {where} GROUP BY cx, cy""",
+                [_rates_file(), *names, *box]).fetchall()}
+        finally:
+            con.close()
+    except Exception:
+        return None
+    squares = []
+    for cell in cells:
+        checklists = int(totals.get(cell) or 0)
+        if not checklists:
+            continue
+        detections = int(found.get(cell) or 0)
+        cx, cy = cell
+        corners = [_to_latlon(x * CELL_M, y * CELL_M) for x, y in ((cx, cy), (cx + 1, cy), (cx + 1, cy + 1), (cx, cy + 1))]
+        squares.append({
+            "corners": [[round(a, 5), round(b, 5)] for a, b in corners],
+            "checklists": checklists,
+            "detections": detections,
+            "rate": round(detections / checklists, 4),
+            "thin": checklists < MIN_SQUARE_CHECKLISTS,
+            "here": cell == cells[0],
+        })
+    result = squares or None
+    if len(_squares_cache) >= 256:
+        _squares_cache.pop(next(iter(_squares_cache)))
+    _squares_cache[key] = result
     return result
 
 

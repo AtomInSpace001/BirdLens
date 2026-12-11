@@ -201,7 +201,8 @@
             var rows = expanded ? shown : shown.slice(0, PAGE.shown);
             list.innerHTML = rows.map(function(b) {
                 return '<li class="move-row"><a class="move-row-name" href="' + esc(b.url) + "?week=" + week + '">' +
-                    esc(b.name) + '</a><span class="move-row-detail">' + esc(describe(b, week)) + "</span></li>";
+                    esc(b.name) + '</a><span class="move-row-detail">' + esc(describe(b, week)) +
+                    '<a class="move-row-when" href="' + esc(b.page) + '#best">When to see it</a></span></li>';
             }).join("");
             list.hidden = false;
             empty.hidden = true;

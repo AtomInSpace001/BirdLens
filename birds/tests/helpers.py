@@ -125,6 +125,13 @@ class StubbedSourcesMixin:
     has_migration = False              # has_migration_data's answer (whether species pages link the map)
     national_shares: dict = {}         # get_national_shares' answer; {} without local data
     all_paths: dict | None = None      # get_all_paths' answer (the Migration page's birds)
+    national_year: list | None = None  # get_national_season's 52 weeks (a bird page with no place)
+    time_of_day: dict | None = None    # get_time_of_day's answer
+    local_squares: list | None = None  # get_local_squares' answer (Where nearby's map)
+    species_code: str | None = None    # get_species_code's answer
+    species_nearby: list | None = None  # get_species_nearby's answer (hotspots, last 30 days)
+    wide_miles: int | None = 75        # wide_radius_miles' answer (a page with area=wide)
+    hotspot_checklists: list | None = None  # count_at_places' answer; None without the data file
 
     def setUp(self):
         super().setUp()
@@ -149,6 +156,13 @@ class StubbedSourcesMixin:
             "has_migration_data": {"return_value": self.has_migration},
             "get_national_shares": {"return_value": dict(self.national_shares)},
             "get_all_paths": {"return_value": self.all_paths},
+            "get_national_season": {"return_value": self.national_year},
+            "get_time_of_day": {"return_value": self.time_of_day},
+            "get_local_squares": {"return_value": self.local_squares},
+            "get_species_code": {"return_value": self.species_code},
+            "get_species_nearby": {"return_value": self.species_nearby},
+            "wide_radius_miles": {"return_value": self.wide_miles},
+            "count_at_places": {"return_value": self.hotspot_checklists},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

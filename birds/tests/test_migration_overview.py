@@ -136,6 +136,7 @@ class MovingDataTests(StubbedSourcesMixin, TestCase):
         hawk = next(b for b in self.client.get(DATA_URL).json()["birds"] if b["name"] == "Broad-winged Hawk")
         self.assertEqual(hawk["group"], "raptor")
         self.assertEqual(hawk["url"], reverse("birds:species_migration", args=["Buteo platypterus"]))
+        self.assertEqual(hawk["page"], reverse("birds:species_detail", args=["Buteo platypterus"]))
         self.assertEqual(hawk["paths"], [
             {"flyway": "Atlantic", "season": "spring", "direction": "north", "miles": 900, "from": 14, "to": 20},
             {"flyway": "Atlantic", "season": "fall", "direction": "south", "miles": 1000, "from": 36, "to": 42},

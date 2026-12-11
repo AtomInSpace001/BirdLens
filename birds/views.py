@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from birds.directory import (
     GROUP_NOUNS,
     GROUPS,
     GROUP_NAMES,
+    SENSITIVE,
     all_birds,
     count_of,
     has_map,
@@ -29,7 +31,14 @@ from birds.directory import (
     search,
     share_text,
 )
-from birds.field_guide import get_field_notes, season_chart
+from birds.field_guide import (
+    get_field_notes,
+    season_chart,
+    time_of_day_headline,
+    time_of_day_reported,
+    time_of_day_summary,
+    time_of_day_where,
+)
 from birds.services.solar import get_sun_times
 from birds.services.sounds import get_sounds
 from birds.services.weather import (
@@ -42,7 +51,14 @@ from birds.services.wiki_sections import get_wiki_sections
 from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_species_category, get_photo_appeal
 from locations.services.habitat import check_water_habitat
 from locations.services.place_profile import get_place_profile
-from sightings.services.ebird import fetch_recent_sightings, compute_recent_score, get_ebird_metadata
+from sightings.services.ebird import (
+    MAX_NEARBY_DAYS,
+    MAX_NEARBY_KM,
+    compute_recent_score,
+    fetch_recent_sightings,
+    get_ebird_metadata,
+    get_species_nearby,
+)
 from sightings.services.inaturalist import (
     INAT_SPECIES_COUNTS_URL,
     fetch_species_counts,
@@ -58,13 +74,23 @@ from sightings.services.local_rates import (
     RENAMED,
     get_local_checklists,
     get_local_rates,
+    get_local_squares,
     get_local_year,
     get_national_shares,
     searched_cells,
     week_window,
+    wide_radius_miles,
 )
-from sightings.services.migration import FLYWAY_REGIONS, get_all_paths, get_migration, has_migration_data
-from sightings.services.taxonomy import get_taxonomy
+from sightings.services.migration import (
+    FLYWAY_REGIONS,
+    get_all_paths,
+    get_migration,
+    get_national_season,
+    has_migration_data,
+)
+from sightings.services.park_checklists import count_at_places
+from sightings.services.taxonomy import get_species_code, get_taxonomy
+from sightings.services.time_of_day import get_time_of_day, season_of
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +117,16 @@ def _parse_radius(raw: str) -> int:
     except (ValueError, TypeError):
         return DEFAULT_RADIUS
     return r if r in RADIUS_OPTIONS else DEFAULT_RADIUS
+
+
+def _wide_miles(request, lat, lon) -> int | None:
+    """The miles of a wide area (area=wide: a state, a county, a park), sized
+    by how many checklists are around the place; None for a plain radius, or
+    without the data to size it. The radius in the query stays the planner's
+    (20 miles), for every link that carries it on."""
+    if request.GET.get("area") != "wide" or lat is None:
+        return None
+    return wide_radius_miles(lat, lon)
 
 
 def _parse_target_date(raw: str) -> date:
@@ -612,8 +648,10 @@ def species_detail_view(request, scientific_name):
     }
 
     context["uses_recent_sightings"] = _recency_weight(target_date) > 0
+    # A wide area answers when to go, so it has no score: that's for a planner's radius
+    context["wide_miles"] = wide_miles = _wide_miles(request, lat, lon)
 
-    if lat is not None:
+    if lat is not None and not wide_miles:
         radius_km = round(radius * KM_PER_MILE)
         data = _score_species(lat, lon, radius_km, target_date)
         card = _species_card(scientific_name, data)
@@ -627,19 +665,23 @@ def species_detail_view(request, scientific_name):
             "score_parts": _score_parts(scores, card, inat_info, lat, lon, radius_km, target_date) if scores else None,
             "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
+        if not inat_info:
+            # Not among this place's birds (a place picked on its own page, say
+            # Broad-winged Hawk at Purdue in December): its name and photo as
+            # the page without a place has them
+            general = _general_profile(scientific_name)
+            if context["common_name"] == scientific_name:
+                context["common_name"] = general["common_name"] or scientific_name
+            for key in ("photo_url", "taxon_id", "wikipedia_url"):
+                context[key] = context.get(key) or general[key]
     else:
-        # No search: a general page about the bird, with its eBird name (as
-        # BirdLens uses everywhere) and iNaturalist's photo and links
-        profile = get_taxon_profile(scientific_name) or {}
-        ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
-        context.update({
-            "common_name": min(ebird_names, key=len, default="") or profile.get("common_name", ""),
-            "photo_url": profile.get("photo_url") or "",
-            "taxon_id": profile.get("taxon_id"),
-            "wikipedia_url": profile.get("wikipedia_url", ""),
-        })
+        # No search, or a wide area: a general page about the bird
+        context.update(_general_profile(scientific_name))
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
+    # Where nearby: none for birds eBird hides; owls get a word about their roosts
+    context["sensitive"] = _is_sensitive(_dataset_names(scientific_name, context.get("common_name", "")))
+    context["roosting"] = context["field_notes"]["family"] in ROOSTING_FAMILIES
     # Mark as found / Want to see: this person's state, or None when signed out
     context["my_bird"] = state_for(request.user, scientific_name)
     context["back"] = request.get_full_path()
@@ -648,8 +690,23 @@ def species_detail_view(request, scientific_name):
     return render(request, "species_detail.html", context)
 
 
+def _general_profile(scientific_name: str) -> dict:
+    """The bird's eBird name (as BirdLens uses everywhere) and iNaturalist's
+    photo and links, for a page that doesn't come from a place's list."""
+    profile = get_taxon_profile(scientific_name) or {}
+    ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
+    return {
+        "common_name": min(ebird_names, key=len, default="") or profile.get("common_name", ""),
+        "photo_url": profile.get("photo_url") or "",
+        "taxon_id": profile.get("taxon_id"),
+        "wikipedia_url": profile.get("wikipedia_url", ""),
+    }
+
+
 # Longest a species page's guide waits for its sounds, Wikipedia and local data
 GUIDE_TIMEOUT = 15
+# Owls: easily disturbed at their roosts, so their page says so beside where they're seen
+ROOSTING_FAMILIES = {"Strigidae", "Tytonidae"}
 
 
 def _dataset_names(scientific_name: str, common_name: str) -> set[str]:
@@ -662,15 +719,104 @@ def _dataset_names(scientific_name: str, common_name: str) -> set[str]:
     return names
 
 
-def _season(lat, lon, radius_km, scientific_name, common_name, target_date):
-    weeks = get_local_year(lat, lon, radius_km, _dataset_names(scientific_name, common_name))
+class _Shared:
+    """One lookup several of a page's jobs need: the first job to ask does
+    it, and the others wait for its answer (None if it failed)."""
+
+    def __init__(self, fn):
+        self._fn = fn
+        self._lock = threading.Lock()
+        self._done = False
+        self._value = None
+
+    def __call__(self):
+        with self._lock:
+            if not self._done:
+                try:
+                    self._value = self._fn()
+                finally:
+                    self._done = True
+            return self._value
+
+
+def _season(local_year, target_date):
+    weeks = local_year()
     return season_chart(weeks, target_date) if weeks else None
+
+
+def _national_season(national_year, target_date):
+    weeks = national_year()
+    return season_chart(weeks, target_date, where="range") if weeks else None
+
+
+# A trip week where the bird is reported on less than this share of its peak
+# rate falls outside its season: a few strays aren't a time of day to plan by
+OFF_SEASON_SHARE = 0.2
+
+
+def _time_of_day(lat, lon, names, year, target_date):
+    """The bird's parts of the day in the trip's season, or, when it isn't
+    around then (a summer bird asked about in winter), in the season of its
+    peak week here or across its range, marked best_season.
+
+    year: the bird's 52 weeks here, or across its range without a place."""
+    tod = get_time_of_day(lat, lon, names, target_date)
+    weeks = year()
+    chart = season_chart(weeks, target_date, where="here" if lat is not None else "range") if weeks else None
+    if chart and chart["peak_week"]:
+        trip = chart["weeks"][chart["trip_week"] - 1]
+        off_season = not trip["thin"] and (trip["rate"] or 0) < OFF_SEASON_SHARE * chart["peak"]
+        peak_day = date.fromisocalendar(target_date.year, chart["peak_week"], 4)
+        if (off_season or not time_of_day_reported(tod)) and season_of(peak_day) != season_of(target_date):
+            other = get_time_of_day(lat, lon, names, peak_day)
+            if time_of_day_reported(other):
+                tod = {**other, "best_season": True}
+    if tod is None:
+        return None
+    return {**tod, "best_season": tod.get("best_season", False), "summary": time_of_day_summary(tod),
+            "headline": time_of_day_headline(tod), "where": time_of_day_where(tod)}
+
+
+def _squares(lat, lon, names, local_year, target_date, extent_km):
+    """The squares within extent_km (50, or a wide area's) in the bird's best
+    weeks here, or the trip's weeks when it has none."""
+    weeks = local_year()
+    chart = season_chart(weeks, target_date) if weeks else None
+    best = bool(chart and chart["peak_week"])
+    wk = chart["peak_week"] if best else min(target_date.isocalendar()[1], 52)
+    squares = get_local_squares(lat, lon, names, wk, extent_km=extent_km)
+    if not squares:
+        return None
+    # The weeks pool every year from 2010 to 2025, so they're named without one
+    start = date.fromisocalendar(target_date.year, wk, 1)
+    first, last = start - timedelta(weeks=2), start + timedelta(weeks=2, days=-1)
+    return {"week": wk, "best_weeks": best, "from": f"{first.strftime('%B')} {first.day}",
+            "to": f"{last.strftime('%B')} {last.day}", "km": extent_km, "squares": squares}
+
+
+def _hotspots(lat, lon, scientific_name, target_date):
+    """eBird's public hotspots where the bird was reported lately, the most
+    birded first (checklists at each in the four weeks around the trip, 2010 to
+    2025), or nearest first without the data to count them."""
+    code = get_species_code(scientific_name)
+    spots = get_species_nearby(code, lat, lon) if code else None
+    if not spots:
+        return spots
+    try:
+        counts = count_at_places([(h["lat"], h["lon"]) for h in spots], target_date)
+    except Exception:
+        counts = None
+    if counts is None:
+        return spots
+    counted = [{**h, "checklists": n} for h, n in zip(spots, counts)]   # the cached list stays as it was
+    return sorted(counted, key=lambda h: (-h["checklists"], h["distance_km"]))
 
 
 def species_guide_view(request, scientific_name):
     """JSON for the species page's field guide, loaded after the page:
-    the bird's year at the searched place (when there is one), recordings,
-    and Wikipedia passages. Each part is null when it can't be had, without
+    the bird's year at the searched place, or across its lower-48 range
+    without one (national_season); its best time of day; recordings; and
+    Wikipedia passages. Each part is null when it can't be had, without
     holding up the others."""
     common_name = request.GET.get("common_name", "")[:100]
     radius = _parse_radius(request.GET.get("radius", ""))
@@ -687,12 +833,36 @@ def species_guide_view(request, scientific_name):
         "sounds": lambda: get_sounds(scientific_name),
         "wiki": lambda: get_wiki_sections(common_name, scientific_name),
     }
+    wide_miles = _wide_miles(request, lat, lon)
+    radius_km = round((wide_miles or radius) * KM_PER_MILE)
+    names = _dataset_names(scientific_name, common_name)
+    local_year = _Shared(lambda: get_local_year(lat, lon, radius_km, names))
+    national_year = _Shared(lambda: get_national_season(names))
+    sensitive = _is_sensitive(names)
     if lat is not None:
-        radius_km = round(radius * KM_PER_MILE)
-        jobs["season"] = lambda: _season(lat, lon, radius_km, scientific_name, common_name, target_date)
+        jobs["season"] = lambda: _season(local_year, target_date)
+        if not sensitive:
+            jobs["squares"] = lambda: _squares(lat, lon, names, local_year, target_date,
+                                               max(MAX_NEARBY_KM, radius_km))
+            jobs["hotspots"] = lambda: _hotspots(lat, lon, scientific_name, target_date)
+    else:
+        jobs["national_season"] = lambda: _national_season(national_year, target_date)
+    jobs["time_of_day"] = lambda: _time_of_day(lat, lon, names, local_year if lat is not None else national_year,
+                                               target_date)
     guide = run_all(jobs, timeout=GUIDE_TIMEOUT)
-    guide.setdefault("season", None)
+    for key in ("season", "national_season", "time_of_day"):
+        guide.setdefault(key, None)
+    # Where nearby, for a place: eBird hides sensitive birds, and so does BirdLens
+    guide["spots"] = None
+    if lat is not None:
+        guide["spots"] = {"sensitive": sensitive, "squares": guide.pop("squares", None),
+                          "hotspots": guide.pop("hotspots", None), "days": MAX_NEARBY_DAYS}
     return JsonResponse(guide)
+
+
+def _is_sensitive(names) -> bool:
+    """Whether eBird hides the bird's whereabouts (birds.directory.SENSITIVE)."""
+    return any(name in SENSITIVE for name in names)
 
 
 # ── Migration map ────────────────────────────────────────────────────────────
@@ -918,6 +1088,7 @@ def migration_moving_view(request):
             "name": bird.common_name,
             "group": bird.group,
             "url": reverse("birds:species_migration", args=[bird.scientific_name]),
+            "page": reverse("birds:species_detail", args=[bird.scientific_name]),
             "paths": [
                 {"flyway": p["flyway"], "season": p["season"], "direction": p["direction"],
                  "miles": p["miles"], "from": p["points"][0][2], "to": p["points"][-1][2]}

@@ -13,6 +13,7 @@ two parcels that overlap don't count a place twice.
 
 Data covers the lower 48 only; callers leave parks elsewhere without a count.
 """
+import math
 from datetime import date
 from pathlib import Path
 
@@ -40,6 +41,38 @@ def window_weeks(day: date) -> list[int]:
     year's ends): week n-2 to n+1, as rates20's rolling windows."""
     week = min(day.isocalendar().week, WEEKS)
     return sorted((week - 1 + offset) % WEEKS + 1 for offset in WINDOW)
+
+
+def _thousandths(degrees: float) -> int:
+    """A coordinate as the file stores it: DuckDB's round(), halves away from zero."""
+    return int(math.copysign(math.floor(abs(degrees) * SCALE + 0.5), degrees))
+
+
+def count_at_places(places: list[tuple[float, float]], day: date) -> list[int] | None:
+    """Checklists at each (lat, lon), to the thousandth of a degree, in the four
+    weeks around a day. An eBird hotspot's checklists all carry its own point,
+    so this is how much it's birded. None when the data file is missing."""
+    path = points_file()
+    if not path.exists():
+        return None
+    if not places:
+        return []
+    keys = [(_thousandths(lat), _thousandths(lon)) for lat, lon in places]
+    weeks = ", ".join(str(w) for w in window_weeks(day))
+    con = duckdb.connect()
+    try:
+        rows = con.execute(f"""
+            SELECT lat_e3, lon_e3, sum(checklists)::BIGINT
+            FROM read_parquet(?)
+            WHERE wk IN ({weeks})
+              AND lat_e3 BETWEEN ? AND ? AND lon_e3 BETWEEN ? AND ?
+            GROUP BY lat_e3, lon_e3
+        """, [str(path), min(k[0] for k in keys), max(k[0] for k in keys),
+              min(k[1] for k in keys), max(k[1] for k in keys)]).fetchall()
+    finally:
+        con.close()
+    counts = {(la, lo): n for la, lo, n in rows}
+    return [int(counts.get(key, 0)) for key in keys]
 
 
 def count_checklists(parks: dict, day: date) -> dict[str, int] | None:

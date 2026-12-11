@@ -1,7 +1,7 @@
 # BirdLens
 A bird photography app that lets you plan your next birding trip with bird, weather, and other information.
 
-Pick a place and a day, and BirdLens ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, and lessons on bird photography and bird sounds.
+Pick a place and a day, and BirdLens ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it: its best weeks, its best time of day and where nearby it turns up, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, and lessons on bird photography and bird sounds.
 
 Signing in is optional. An account keeps the birds you've found and want to see, your saved trips, and your searched places on every device.
 
@@ -23,6 +23,7 @@ Optional keys and data (see [.env.example](.env.example) for every setting):
 - `XENO_CANTO_API_KEY` for bird sounds; without it, sounds come from iNaturalist.
 - `BIRDLENS_DATA_DIR`: a folder of derived eBird data (`rates20.parquet`, `denom20.parquet`) for local encounter rates and the migration maps. It isn't in this repository, because eBird's data can't be shared. Without it, scores use iNaturalist and recent eBird sightings only.
   - `checklist_points.parquet` (optional, about 35 MB) adds how many eBird checklists each nearby park gets. Build it from the eBird pipeline's filtered checklists: `python scripts/build_ebird_extras.py points --source "<folder with sed_filtered.parquet>"`. It writes into `BIRDLENS_DATA_DIR` and checks its total against `denom20.parquet`.
+  - `hours60.parquet` and `hours60_denom.parquet` (optional, about 10 MB) add each bird's best time of day. Build them the same way with `hours` in place of `points`; it also reads the pipeline's `pairs_*.parquet` and takes about 12 minutes. Without them, a bird's page gives its family's field notes on the time of day instead.
 
 ## Tests
 ```sh

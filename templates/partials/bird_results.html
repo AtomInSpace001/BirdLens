@@ -18,7 +18,7 @@
         </div>
         <div class="bird-row-family">{{ row.bird.family }}{% if row.bird.old_names %}. Formerly {{ row.bird.old_names|join:", " }}{% endif %}</div>
         <div class="bird-row-share">{{ row.share_text }}</div>
-        <div class="bird-row-map">{% if row.map_url %}<a href="{{ row.map_url }}">Migration map</a>{% endif %}</div>
+        <div class="bird-row-map">{% if row.map_url %}<a href="{{ row.detail_url }}#best">When to see it</a><a href="{{ row.map_url }}">Migration map</a>{% endif %}</div>
     </li>
     {% endfor %}
 </ol>

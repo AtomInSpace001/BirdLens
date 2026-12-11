@@ -6,12 +6,15 @@ from unittest import mock
 import requests
 from django.test import SimpleTestCase, override_settings
 
-from sightings.services import taxonomy
+from core.lookups import LookupCache
+from sightings.services import ebird, taxonomy
 from sightings.services.ebird import (
     EBIRD_URL,
     compute_recent_score,
     fetch_recent_sightings,
+    fetch_species_nearby,
     get_ebird_metadata,
+    get_species_nearby,
 )
 from sightings.services.inaturalist import (
     INAT_SPECIES_COUNTS_URL,
@@ -81,6 +84,56 @@ class EbirdTests(SimpleTestCase):
             fetch_recent_sightings(38.9, -74.9)
 
 
+def sighting(loc, name, lat, lon, day, count=1, private=False):
+    return {"locId": loc, "locName": name, "lat": lat, "lng": lon, "obsDt": f"{day} 07:30",
+            "howMany": count, "locationPrivate": private, "speciesCode": "coohaw"}
+
+
+CAPE_MAY = (38.935, -74.906)
+
+
+class SpeciesNearbyTests(SimpleTestCase):
+    def setUp(self):
+        patcher = mock.patch.object(ebird, "_species_nearby", LookupCache(ttl=3600))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @override_settings(EBIRD_API_KEY="test-key")
+    @mock.patch("sightings.services.ebird.requests.get")
+    def test_public_hotspots_nearest_first_with_their_latest_report(self, get):
+        get.return_value = fake_response([
+            sighting("L2", "Higbee Beach", 38.96, -74.96, "2026-12-01", count=2),
+            sighting("L1", "Cape May Point State Park", 38.932, -74.958, "2026-12-03", count=None),
+            sighting("L2", "Higbee Beach", 38.96, -74.96, "2026-12-06", count=3),
+            sighting("L9", "Someone's yard", 38.94, -74.91, "2026-12-07", private=True),
+        ])
+        spots = fetch_species_nearby("coohaw", *CAPE_MAY, radius_km=80, days=60)
+        self.assertEqual([s["name"] for s in spots], ["Cape May Point State Park", "Higbee Beach"])
+        self.assertEqual((spots[1]["last_seen"], spots[1]["count"], spots[1]["loc_id"]), ("2026-12-06", 3, "L2"))
+        self.assertIsNone(spots[0]["count"])
+        self.assertAlmostEqual(spots[0]["distance_km"], 4.5, delta=0.2)
+        args, kwargs = get.call_args
+        self.assertEqual(args, (f"{EBIRD_URL}/coohaw",))
+        self.assertEqual(kwargs["headers"], {"X-eBirdApiToken": "test-key"})
+        params = kwargs["params"]
+        self.assertEqual((params["dist"], params["back"], params["hotspot"]), (50, 30, "true"))
+        self.assertEqual(params["maxResults"], 1000)
+
+    @mock.patch("sightings.services.ebird.requests.get")
+    def test_nothing_reported_is_an_empty_list(self, get):
+        get.return_value = fake_response([])
+        self.assertEqual(fetch_species_nearby("coohaw", *CAPE_MAY), [])
+
+    @mock.patch("sightings.services.ebird.requests.get")
+    def test_answers_are_kept_and_failures_are_none(self, get):
+        get.return_value = fake_response([sighting("L1", "Cape May Point State Park", 38.932, -74.958, "2026-12-03")])
+        first = get_species_nearby("coohaw", *CAPE_MAY)
+        self.assertIs(get_species_nearby("coohaw", *CAPE_MAY), first)
+        self.assertEqual(get.call_count, 1)
+        get.return_value = fake_response(error=requests.HTTPError("503"))
+        self.assertIsNone(get_species_nearby("rethaw", *CAPE_MAY))
+
+
 def taxon_result(name, count, common="", photo=None):
     return {"count": count, "taxon": {"name": name, "preferred_common_name": common, "id": 7,
                                       "default_photo": photo, "wikipedia_url": ""}}
@@ -132,9 +185,22 @@ class InaturalistTests(SimpleTestCase):
 
 class TaxonomyTests(SimpleTestCase):
     def setUp(self):
-        patcher = mock.patch.object(taxonomy, "_taxonomy", {})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name in ("_taxonomy", "_codes"):
+            patcher = mock.patch.object(taxonomy, name, {})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @mock.patch("sightings.services.taxonomy.requests.get")
+    def test_species_codes_come_with_the_taxonomy(self, get):
+        get.return_value = fake_response([
+            {"comName": "Cooper's Hawk", "sciName": "Accipiter cooperii", "speciesCode": "coohaw", "category": "species"},
+            {"comName": "Dark-eyed Junco (Oregon)", "sciName": "Junco hyemalis [oreganus Group]",
+             "speciesCode": "orejun", "category": "issf"},
+        ])
+        self.assertEqual(taxonomy.get_species_code("Accipiter cooperii"), "coohaw")
+        self.assertIsNone(taxonomy.get_species_code("Junco hyemalis [oreganus Group]"))
+        self.assertIsNone(taxonomy.get_species_code("Nowhere bird"))
+        self.assertEqual(get.call_count, 1)
 
     @mock.patch("sightings.services.taxonomy.requests.get")
     def test_fetched_once_and_cached(self, get):

@@ -55,6 +55,8 @@ jobs:
             tests: locations
           - feature: Park checklists
             tests: sightings.tests.test_park_checklists sightings.tests.test_build_extras
+          - feature: Best chance (time of day)
+            tests: sightings.tests.test_time_of_day
           - feature: Sun and weather
             tests: birds.tests.test_conditions
           - feature: Scoring and ranking

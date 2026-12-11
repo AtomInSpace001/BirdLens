@@ -462,6 +462,45 @@ def get_all_paths(year: int | None = None) -> dict[str, list[dict]] | None:
         return paths
 
 
+_season_cache: dict[tuple, list[dict] | None] = {}
+
+
+def get_national_season(names) -> list[dict] | None:
+    """The bird's year across its lower-48 range, for a bird page with no
+    place: 52 weeks of {"wk", "checklists", "detections"}, as get_local_year
+    gives for a place, so field_guide.season_chart can draw and describe it.
+
+    Its range is every 60 km block that ever reported it. Each week counts only
+    those blocks with at least MIN_BLOCK_CHECKLISTS checklists that week: fewer
+    blocks are birded in winter, and counting the empty ones would invent a
+    winter dip for a bird that stays all year. None when the data files are
+    missing or the bird isn't in them; failures aren't cached."""
+    names = sorted({n for n in names if n and n not in NOT_COVERED})
+    if not names:
+        return None
+    key = tuple(names)
+    if key in _season_cache:
+        return _season_cache[key]
+    try:
+        checklists = _checklists_by_block()
+        reports = _reports_by_block(names)
+    except Exception:
+        return None
+    result = None
+    if reports:
+        blocks = {(bx, by) for _, bx, by in reports}
+        totals = {wk: [0, 0] for wk in range(1, 53)}
+        for (wk, bx, by), n in checklists.items():
+            if (bx, by) in blocks and n >= MIN_BLOCK_CHECKLISTS and wk in totals:
+                totals[wk][0] += n
+                totals[wk][1] += reports.get((wk, bx, by), 0)
+        result = [{"wk": wk, "checklists": c, "detections": d} for wk, (c, d) in sorted(totals.items())]
+    if len(_season_cache) >= _CACHE_SIZE:
+        _season_cache.pop(next(iter(_season_cache)))
+    _season_cache[key] = result
+    return result
+
+
 def has_migration_data(names) -> bool:
     """Whether the local data has enough of the bird to map, so a map is
     worth linking: see MIN_MAP_SHARE."""

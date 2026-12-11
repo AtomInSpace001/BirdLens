@@ -10,7 +10,14 @@ from django.test import SimpleTestCase, override_settings
 
 from sightings.services import local_rates, migration
 from sightings.services.local_rates import _latlon_to_cell
-from sightings.services.migration import CODES, against_season, get_all_paths, get_migration, has_migration_data
+from sightings.services.migration import (
+    CODES,
+    against_season,
+    get_all_paths,
+    get_migration,
+    get_national_season,
+    has_migration_data,
+)
 
 CHECKLISTS = 100        # every cell-week in these files has this many checklists
 EAST, WEST, MIDDLE = -78.0, -120.0, -100.0   # Atlantic, Pacific and Central flyway longitudes
@@ -45,7 +52,7 @@ class MigrationTestCase(SimpleTestCase):
         for module, name, value in ((local_rates, "_rates_path", None), (local_rates, "_species", None),
                                     (local_rates, "_national", None), (migration, "_block_totals", None),
                                     (migration, "_cache", {}), (migration, "_all_sums", None),
-                                    (migration, "_all_paths", {})):
+                                    (migration, "_all_paths", {}), (migration, "_season_cache", {})):
             patcher = mock.patch.object(module, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -295,6 +302,59 @@ class LookupTests(MigrationTestCase):
         first = get_migration(["Broad-winged Hawk"])
         with mock.patch.object(migration, "_reports_by_block") as reread:
             self.assertIs(get_migration(["Broad-winged Hawk"]), first)
+        reread.assert_not_called()
+
+
+
+class NationalSeasonTests(MigrationTestCase):
+    """The bird's year across its lower-48 range, for a bird page with no place."""
+
+    def cell(self, species, lat, lon, wk, detections, checklists):
+        bx, by = block_of(lat, lon)
+        cx, cy = bx * migration.BLOCK_CELLS + 1, by * migration.BLOCK_CELLS + 1
+        if detections:
+            self.rates.append((species, cx, cy, wk, detections, checklists))
+        self.denom[(cx, cy, wk)] = checklists
+
+    def test_weeks_sum_the_blocks_it_was_reported_in(self):
+        for wk in range(1, 53):
+            self.cell("Northern Cardinal", 35.0, -80.0, wk, 40, 100)
+            self.cell("Northern Cardinal", 40.0, -85.0, wk, 20, 100)
+            # Never reported here: not part of its range
+            self.cell("Northern Cardinal", 45.0, -110.0, wk, 0, 5000)
+        self.write()
+        weeks = get_national_season(["Northern Cardinal"])
+        self.assertEqual(len(weeks), 52)
+        self.assertEqual(weeks[0], {"wk": 1, "checklists": 200, "detections": 60})
+
+    def test_a_resident_stays_flat_when_fewer_blocks_are_birded_in_winter(self):
+        for wk in range(1, 53):
+            self.cell("Northern Cardinal", 35.0, -80.0, wk, 40, 100)
+            winter = wk <= 8 or wk >= 48
+            # A northern block of its range with hardly anyone out in winter
+            self.cell("Northern Cardinal", 44.0, -90.0, wk, 0 if winter else 40, 10 if winter else 100)
+        self.write()
+        rates = {w["detections"] / w["checklists"] for w in get_national_season(["Northern Cardinal"])}
+        self.assertEqual(rates, {0.4})
+
+    def test_a_bird_not_in_the_data_has_no_year(self):
+        self.cell("Northern Cardinal", 35.0, -80.0, 10, 40, 100)
+        self.write()
+        self.assertIsNone(get_national_season(["Ivory-billed Woodpecker"]))
+        self.assertIsNone(get_national_season(["Rock Pigeon"]))
+
+    def test_missing_files_mean_no_year_and_are_not_remembered(self):
+        self.assertIsNone(get_national_season(["Northern Cardinal"]))
+        self.cell("Northern Cardinal", 35.0, -80.0, 10, 40, 100)
+        self.write()
+        self.assertIsNotNone(get_national_season(["Northern Cardinal"]))
+
+    def test_answers_are_remembered(self):
+        self.cell("Northern Cardinal", 35.0, -80.0, 10, 40, 100)
+        self.write()
+        first = get_national_season(["Northern Cardinal"])
+        with mock.patch.object(migration, "_reports_by_block") as reread:
+            self.assertIs(get_national_season(["Northern Cardinal"]), first)
         reread.assert_not_called()
 
 

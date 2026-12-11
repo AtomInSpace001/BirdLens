@@ -1,5 +1,13 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ common_name|default:scientific_name }} — BirdLens{% endblock %}
+
+{% block head %}
+{% if lat is not None and not sensitive %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}" />
+<script src="{% static 'vendor/leaflet-1.9.4/leaflet.js' %}"></script>
+{% endif %}
+{% endblock %}
 
 {% block content %}
 {% if lat is not None %}
@@ -34,7 +42,7 @@
         {% include "users/_bird_lists.html" %}
         <p class="form-status bird-lists-status" id="bird-lists-status" role="status"></p>
 
-        {% if lat is not None %}
+        {% if lat is not None and not wide_miles %}
         <p class="presence">
             {% if not uses_recent_sightings %}{% if has_historical %}Recorded near here in past years.{% else %}Few records near here.{% endif %}
             {% elif has_recent and has_historical %}Seen near here recently and in past years.
@@ -73,11 +81,6 @@
             {% if confidence %}<dt>Confidence</dt><dd>{{ confidence }}</dd>{% endif %}
             {% if last_seen_date %}<dt>Last seen</dt><dd>{{ last_seen_date }}</dd>{% endif %}
         </dl>
-        {% else %}
-        <div class="plan-prompt">
-            <p>Planning a trip? Search a place to see when this bird is around there, how likely you are to find it, and where it's been seen lately.</p>
-            <a class="btn btn-primary" href="{% url 'birds:home' %}">Plan a shoot</a>
-        </div>
         {% endif %}
 
         {% if taxon_id or wikipedia_url %}
@@ -89,10 +92,82 @@
     </div>
 </article>
 
-{# ── When to see it here: filled from the guide endpoint ─────────────────── #}
-{% if lat is not None %}
+{# ── Your best chance: the answer first, filled from the guide endpoint ───── #}
+<section class="card data-section best-chance" id="best" aria-labelledby="best-h">
+    <h2 class="heading" id="best-h">Your best chance</h2>
+    {% if sensitive %}
+    <p class="nearby-hidden"><strong>Hidden by eBird to protect it.</strong> eBird keeps where and when this bird is seen private, everywhere, because visitors can drive it from its nest or territory. So BirdLens has no weeks, times or places to show for it.</p>
+    {% else %}
+    {% if wide_miles %}
+    <p class="best-place">Around <strong>{{ display_name }}</strong>, within {{ wide_miles }} miles, around {{ target_date_display }}.
+        <button type="button" class="link-btn" id="change-place" aria-expanded="false" aria-controls="place-picker">Change place</button>
+    </p>
+    <p class="muted small best-area">A wide area: the smallest circle, from 30 to 150 miles, with at least 1,000 eBird checklists in every week of the year.</p>
+    {% elif lat is not None %}
+    <p class="best-place">Near <strong>{{ display_name }}</strong>, within {{ radius }} miles, around {{ target_date_display }}.
+        <button type="button" class="link-btn" id="change-place" aria-expanded="false" aria-controls="place-picker">Change place</button>
+    </p>
+    {% else %}
+    <p class="best-place">Across the lower 48. Pick a place to see its best weeks and time of day there.</p>
+    {% endif %}
+    <p class="guide-status" id="best-status">Reading past years' eBird checklists…</p>
+    <dl class="best-facts" id="best-facts" hidden>
+        <div class="best-row" id="best-weeks-row" hidden>
+            <dt>Best weeks</dt>
+            <dd><span class="best-value" id="best-weeks"></span> <span class="best-where" id="best-weeks-where"></span><span class="best-where" id="best-peak"></span>
+                <a class="best-more" href="#season">Week by week</a></dd>
+        </div>
+        <div class="best-row" id="best-time-row" hidden>
+            <dt>Best time of day</dt>
+            <dd><span class="best-value" id="best-time"></span> <span class="best-where" id="best-time-where"></span>
+                <a class="best-more" href="#time">By time of day</a></dd>
+        </div>
+        {% if lat is not None %}
+        <div class="best-row" id="best-spot-row" hidden>
+            <dt>Seen lately at</dt>
+            <dd><span class="best-value" id="best-spot"></span> <span class="best-where" id="best-spot-where"></span>
+                <a class="best-more" href="#nearby">Where nearby</a></dd>
+        </div>
+        {% endif %}
+    </dl>
+    <form class="place-picker" id="place-picker" autocomplete="off" novalidate{% if lat is not None %} hidden{% endif %}>
+        <label class="sr-only" for="place-input">Place to look for it</label>
+        <div class="search-row search-pill">
+            <div class="combo">
+                <input id="place-input" class="text-input" type="text" placeholder="City, park, or address"
+                       aria-autocomplete="list" aria-controls="place-suggestions">
+                <div id="place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
+            </div>
+            <button type="submit" class="btn btn-primary" id="place-go">Show</button>
+        </div>
+        <div class="plan-options">
+            <fieldset>
+                <legend class="sr-only">Search radius</legend>
+                <span aria-hidden="true">Within</span>
+                <div class="chip-group">
+                    <button type="button" class="chip place-radius" data-radius="2" aria-pressed="false">2</button>
+                    <button type="button" class="chip place-radius" data-radius="5" aria-pressed="false">5</button>
+                    <button type="button" class="chip place-radius" data-radius="10" aria-pressed="false">10</button>
+                    <button type="button" class="chip place-radius" data-radius="20" aria-pressed="false">20</button>
+                </div>
+                <span>miles, or</span>
+                <button type="button" class="chip place-radius" data-radius="wide" aria-pressed="false">Wide area</button>
+            </fieldset>
+            <label class="date-field">
+                <span>on</span>
+                <input id="place-date" type="date" value="{{ target_date }}" aria-label="Day of your visit">
+            </label>
+        </div>
+        <p class="muted small place-wide-help" id="place-wide-help" hidden>For a state, county or park: BirdLens widens the circle, from 30 to 150 miles, until every week of the year has at least 1,000 eBird checklists.</p>
+        <p class="form-status" id="place-status" role="status"></p>
+    </form>
+    {% endif %}
+</section>
+
+{# ── When to see it: here, or across the lower 48 without a place ────────── #}
+{% if not sensitive %}
 <section class="card data-section season" id="season" aria-labelledby="season-h">
-    <h2 class="heading" id="season-h">When to see it here</h2>
+    <h2 class="heading" id="season-h">{% if wide_miles %}When to see it within {{ wide_miles }} miles{% elif lat is not None %}When to see it here{% else %}When to see it across the US{% endif %}</h2>
     <p class="guide-status" id="season-status">Reading past years' eBird checklists…</p>
     <div id="season-body" hidden>
         <p class="season-summary" id="season-summary"></p>
@@ -100,16 +175,75 @@
         <div class="season-chart-wrap">
             <div class="season-chart" id="season-chart" tabindex="0" role="img" aria-describedby="season-help"></div>
             <div class="season-months" id="season-months" aria-hidden="true"></div>
-            <div class="season-trip-row" aria-hidden="true"><span id="season-trip-mark">Your trip</span></div>
+            {% if lat is not None %}<div class="season-trip-row" aria-hidden="true"><span id="season-trip-mark">Your trip</span></div>{% endif %}
             <div class="season-tip" id="season-tip" role="status" aria-live="polite" hidden></div>
         </div>
+        {% if wide_miles %}
+        <p class="muted small season-help" id="season-help">Share of eBird checklists that reported it, 2010 to 2025, from the 12-mile grid squares within {{ wide_miles }} miles of {{ display_name }}. Each bar pools the four weeks around it, which smooths the curve. Hover or use the arrow keys to read a week.</p>
+        {% elif lat is not None %}
         <p class="muted small season-help" id="season-help">Share of eBird checklists that reported it, 2010 to 2025, from the 12-mile grid squares your search touches. Each bar pools the four weeks around it, which smooths the curve. Hover or use the arrow keys to read a week.</p>
-        <table class="sr-only" id="season-table">
-            <caption>Share of checklists reporting it, by week</caption>
-            <thead><tr><th scope="col">Week of</th><th scope="col">Share of checklists</th><th scope="col">Checklists</th></tr></thead>
-            <tbody></tbody>
-        </table>
+        {% else %}
+        <p class="muted small season-help" id="season-help">Share of eBird checklists that reported it, 2010 to 2025, in the 37-mile squares of the lower 48 where it has been reported. Each week counts only the squares with at least 20 checklists that week, so fewer birders out in winter doesn't read as fewer birds. Each bar pools the four weeks around it. Hover or use the arrow keys to read a week.</p>
+        {% endif %}
+        <div class="sr-only">
+            <table id="season-table">
+                <caption>Share of checklists reporting it, by week</caption>
+                <thead><tr><th scope="col">Week of</th><th scope="col">Share of checklists</th><th scope="col">Checklists</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
     </div>
+</section>
+
+{% endif %}
+
+{# ── What time of day: six parts of the day, set by the sun ───────────────── #}
+<section class="card data-section time-of-day" id="time" aria-labelledby="time-h">
+    <h2 class="heading" id="time-h">What time of day</h2>
+    {% if not sensitive %}
+    <p class="guide-status" id="time-status">Reading past years' eBird checklists…</p>
+    <div id="time-body" hidden>
+        <p class="season-summary" id="time-summary"></p>
+        <div class="tod-chart" id="tod-chart" tabindex="0" role="img" aria-describedby="time-help"></div>
+        <p class="tod-tip" id="tod-tip" aria-live="polite"></p>
+        <p class="muted small season-help" id="time-help"></p>
+        <div class="sr-only">
+            <table id="time-table">
+                <caption>Share of checklists reporting it, by part of the day</caption>
+                <thead><tr><th scope="col">Part of the day</th><th scope="col">Share of checklists</th><th scope="col">Checklists</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+    <p class="note-text time-notes" id="time-notes"{% if not sensitive %} hidden{% endif %}>BirdLens field notes for {{ field_notes.about }}: {{ field_notes.best_time }}</p>
+</section>
+
+{# ── Where nearby: squares from past years, hotspots from the last 30 days ── #}
+{% if lat is not None and not sensitive %}
+<section class="card data-section nearby" id="nearby" aria-labelledby="nearby-h">
+    <h2 class="heading" id="nearby-h">Where nearby</h2>
+    <p class="guide-status" id="nearby-status">Reading past years' eBird checklists…</p>
+    <div id="nearby-body" hidden>
+        <p class="nearby-lede" id="nearby-lede"></p>
+        <div class="nearby-map" id="nearby-map"></div>
+        <ul class="nearby-key" id="nearby-key" aria-label="Map key"></ul>
+        <div class="sr-only">
+            <table id="nearby-table">
+                <caption>Share of checklists reporting it in each 12-mile square</caption>
+                <thead><tr><th scope="col">Square</th><th scope="col">Share of checklists</th><th scope="col">Checklists</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+    <h3 class="subheading nearby-list-h">Hotspots where it was reported in the last 30 days</h3>
+    {% if wide_miles %}<p class="muted small">Within 31 miles of {{ display_name }}, the farthest eBird looks.</p>{% endif %}
+    <p class="guide-status" id="hotspots-status">Asking eBird…</p>
+    <ol class="hotspots" id="hotspots" hidden></ol>
+    <button type="button" class="link-btn hotspots-more" id="hotspots-more" aria-expanded="false" aria-controls="hotspots" hidden></button>
+    {% if roosting %}
+    <p class="playback-note">Owls are easily disturbed at their roosts: keep roost sites to yourself, keep your distance, and don't use playback or flash. <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first: ethics in the field</a></p>
+    {% endif %}
 </section>
 {% endif %}
 
@@ -250,9 +384,20 @@
         .catch(function() { bioEl.textContent = "Couldn't load the Wikipedia summary. Reload the page to try again."; });
 }());
 
-// ── Field guide: when it's here, recordings, Wikipedia passages ──────────────
+// ── Field guide: best chance, when and what time, recordings, Wikipedia ──────
 (function() {
     var commonName = "{{ common_name|escapejs }}";
+    var hasPlace = {% if lat is not None %}true{% else %}false{% endif %};
+    var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
+                       "August", "September", "October", "November", "December"];
+    function dayName(iso) {
+        var p = String(iso || "").split("-");
+        return p.length === 3 ? MONTH_NAMES[parseInt(p[1], 10) - 1] + " " + parseInt(p[2], 10) : "";
+    }
+    function miles(km) {
+        var mi = km / 1.609344;
+        return mi < 1 ? "under a mile" : Math.round(mi) + (Math.round(mi) === 1 ? " mile" : " miles");
+    }
 
     function esc(s) {
         return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
@@ -266,13 +411,67 @@
         if (rate < 0.01) return "under 1%";
         return Math.round(rate * 100) + "%";
     }
+    // A tenth of a percent under 1%, so small parts of the day can be told apart
+    function finePct(rate) {
+        if (rate != null && rate > 0 && rate < 0.01) return rate < 0.001 ? "under 0.1%" : (rate * 100).toFixed(1) + "%";
+        return pct(rate);
+    }
 
-    // ── When to see it here ──
+    // ── Your best chance: each answer in a few words ──
+    function renderBest(season, tod, spots) {
+        var status = document.getElementById("best-status");
+        if (!status) return;   // a bird eBird hides
+        var any = false;
+        var spot = spots ? bestSpot(spots) : null;
+        if (spot) {
+            document.getElementById("best-spot").textContent = spot[0];
+            document.getElementById("best-spot-where").textContent = spot[1];
+            show("best-spot-row", true);
+            any = true;
+        }
+        if (season) {
+            document.getElementById("best-weeks").textContent = season.headline;
+            document.getElementById("best-weeks-where").textContent = hasPlace ? "here" : "across its US range";
+            document.getElementById("best-peak").textContent = season.peak_label
+                ? ", peaking the week of " + season.peak_label.replace(" ", "\u00a0") : "";   // "February 2" stays on one line
+            show("best-weeks-row", true);
+            any = true;
+        }
+        if (tod) {
+            document.getElementById("best-time").textContent = tod.headline;
+            document.getElementById("best-time-where").textContent = tod.where;
+            show("best-time-row", true);
+            any = true;
+        }
+        if (!any) {
+            status.textContent = "No past-year eBird data for this bird" + (hasPlace ? " here" : "") +
+                ". The data covers the lower 48 states only.";
+            return;
+        }
+        status.hidden = true;
+        show("best-facts", true);
+    }
+
+    // The nearest hotspot it was reported at lately: [what, where], or null
+    // when eBird couldn't be asked
+    function bestSpot(spots) {
+        if (spots.sensitive) return ["Hidden by eBird to protect it", ""];
+        var list = spots.hotspots;
+        if (!list) return null;
+        if (!list.length) return ["No public hotspot", "within " + miles(MAX_KM) + " in the last " + spots.days + " days"];
+        var h = list[0], more = list.length - 1;
+        return [h.name, miles(h.distance_km) + " away, last reported " + dayName(h.last_seen) +
+                (more ? ", and " + more + " more " + (more === 1 ? "hotspot" : "hotspots") + " nearby" : "")];
+    }
+    var MAX_KM = 50;
+
+    // ── When to see it: here, or across its range without a place ──
     function renderSeason(season) {
         var status = document.getElementById("season-status");
         if (!status) return;
         if (!season) {
-            status.textContent = "No past-year eBird data to chart for this bird here. The data covers the lower 48 states only.";
+            status.textContent = "No past-year eBird data to chart for this bird" + (hasPlace ? " here" : "") +
+                ". The data covers the lower 48 states only.";
             return;
         }
         status.hidden = true;
@@ -292,7 +491,7 @@
             if (w.thin) cls += " is-thin";
             else if (peak > 0 && w.rate > 0) style = ' style="height:' + Math.max(2, w.rate / peak * 100).toFixed(1) + '%"';
             else cls += " is-zero";
-            if (w.wk === season.trip_week) cls += " is-trip";
+            if (hasPlace && w.wk === season.trip_week) cls += " is-trip";
             if (!peakShown && !w.thin && peak > 0 && w.rate === peak) {
                 inner = '<span class="peak-label">' + pct(peak) + "</span>";
                 peakShown = true;
@@ -313,12 +512,15 @@
         document.getElementById("season-body").hidden = false;
 
         // Point at the trip's week; near an edge, hang the words inward.
+        // Across the range there's no trip to point at.
         var mark = document.getElementById("season-trip-mark");
-        var rowWidth = mark.parentElement.clientWidth;
-        var at = (season.trip_week - 0.5) / weeks.length * rowWidth;
-        mark.style.left = at + "px";
-        mark.classList.toggle("at-start", at < mark.offsetWidth / 2);
-        mark.classList.toggle("at-end", rowWidth - at < mark.offsetWidth / 2);
+        if (mark) {
+            var rowWidth = mark.parentElement.clientWidth;
+            var at = (season.trip_week - 0.5) / weeks.length * rowWidth;
+            mark.style.left = at + "px";
+            mark.classList.toggle("at-start", at < mark.offsetWidth / 2);
+            mark.classList.toggle("at-end", rowWidth - at < mark.offsetWidth / 2);
+        }
 
         // Hover or arrow keys read one week
         var active = -1;
@@ -359,6 +561,251 @@
             e.preventDefault();
             activate(Math.max(0, Math.min(weeks.length - 1, next)));
         });
+    }
+
+    // ── What time of day: six bars in the light of each part ──
+    var LIGHT = { before_sunrise: "tod-blue", early: "tod-golden", mid_morning: "tod-day",
+                  midday: "tod-day", late: "tod-golden", after_sunset: "tod-blue" };
+    var SPANS = {
+        before_sunrise: "midnight to sunrise",
+        early: "sunrise to 2 hours after",
+        mid_morning: "2 hours after sunrise to an hour before solar noon",
+        midday: "an hour before solar noon to 2 hours before sunset",
+        late: "the 2 hours before sunset",
+        after_sunset: "sunset to midnight"
+    };
+    var AREA_HELP = {
+        here: "in the 37-mile square around this place",
+        nearby: "in the 37-mile squares around this place, as its own square had too few checklists",
+        range: "across the 37-mile squares where it was reported then"
+    };
+    function renderTime(tod) {
+        var status = document.getElementById("time-status");
+        if (!status) return;
+        if (!tod) {
+            status.textContent = "No eBird checklists with start times to show for this bird" + (hasPlace ? " here" : "") +
+                ". The data covers the lower 48 states only.";
+            show("time-notes", true);
+            return;
+        }
+        status.hidden = true;
+        document.getElementById("time-summary").textContent = tod.summary;
+        var parts = tod.parts;
+        var usable = parts.filter(function(p) { return !p.thin && p.rate != null; });
+        var top = usable.reduce(function(m, p) { return Math.max(m, p.rate); }, 0);
+        // Only a clear best is marked: the headline then names it
+        var best = usable.filter(function(p) { return top > 0 && p.rate === top && p.label === tod.headline; })[0];
+        var rows = "", table = "";
+        parts.forEach(function(p, i) {
+            var thin = p.thin || p.rate == null;
+            var bar = thin ? '<span class="tod-bar ' + LIGHT[p.key] + ' is-thin"></span>'
+                : '<span class="tod-bar ' + LIGHT[p.key] + '" style="width:' +
+                  (top > 0 ? (p.rate / top * 100).toFixed(1) : 0) + '%"></span>';
+            rows += '<div class="tod-row' + (p === best ? " is-best" : "") + '" data-i="' + i + '">' +
+                '<span class="tod-label">' + esc(p.label) + (p === best ? ' <span class="tod-best">Best</span>' : "") + "</span>" +
+                '<span class="tod-track">' + bar + "</span>" +
+                '<span class="tod-value">' + (thin ? "too few" : finePct(p.rate)) + "</span></div>";
+            table += "<tr><td>" + esc(p.label) + "</td><td>" + (thin ? "too few checklists" : finePct(p.rate)) +
+                "</td><td>" + Number(p.checklists).toLocaleString() + "</td></tr>";
+        });
+        var chart = document.getElementById("tod-chart");
+        chart.innerHTML = rows;
+        chart.setAttribute("aria-label", "Bar chart. " + tod.summary);
+        document.querySelector("#time-table tbody").innerHTML = table;
+        document.getElementById("time-help").textContent =
+            "Share of eBird checklists that reported it in each part of the day, in " + tod.season +
+            ", 2010 to 2025, " + AREA_HELP[tod.area] + ". Only checklists of 2 hours or less count, each placed " +
+            "by its midpoint against that day's sunrise and sunset where it was made. Hover or use the arrow keys " +
+            "to read a part of the day.";
+        document.getElementById("time-body").hidden = false;
+
+        var tip = document.getElementById("tod-tip"), active = -1;
+        function describe(p) {
+            var span = p.label + " (" + SPANS[p.key] + ")";
+            if (p.thin || p.rate == null) return span + ": too few checklists to say (" + p.checklists + ").";
+            return span + ": reported on " + finePct(p.rate) + " of " + Number(p.checklists).toLocaleString() +
+                " checklists made then.";
+        }
+        function activate(i) {
+            if (i < 0 || i >= parts.length) return;
+            var rowEls = chart.querySelectorAll(".tod-row");
+            if (active >= 0) rowEls[active].classList.remove("is-active");
+            active = i;
+            rowEls[i].classList.add("is-active");
+            tip.textContent = describe(parts[i]);
+        }
+        function clear() {
+            if (active >= 0) chart.querySelectorAll(".tod-row")[active].classList.remove("is-active");
+            active = -1;
+            tip.textContent = "";
+        }
+        chart.addEventListener("mouseover", function(e) {
+            var row = e.target.closest(".tod-row");
+            if (row) activate(Number(row.dataset.i));
+        });
+        chart.addEventListener("mouseleave", clear);
+        chart.addEventListener("focus", function() { activate(active >= 0 ? active : parts.indexOf(best || parts[0])); });
+        chart.addEventListener("blur", clear);
+        chart.addEventListener("keydown", function(e) {
+            var next = { ArrowUp: active - 1, ArrowDown: active + 1, ArrowLeft: active - 1, ArrowRight: active + 1,
+                         Home: 0, End: parts.length - 1 }[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            activate(Math.max(0, Math.min(parts.length - 1, next)));
+        });
+    }
+
+    // ── Where nearby: past years' squares on a map, this month's hotspots ──
+    // The migration map's blues, checked against the light basemap
+    var BINS = [
+        { from: 0,  label: "under 2%", color: "#8fa8db" },
+        { from: 2,  label: "2–5%",     color: "#6c8acb" },
+        { from: 5,  label: "5–15%",    color: "#5072ba" },
+        { from: 15, label: "15–30%",   color: "#3d5a99" },
+        { from: 30, label: "30%+",     color: "#1f3166" }
+    ];
+    var INK_ON_MAP = "#1c302d";
+    var STADIA_ATTRIBUTION =
+        '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
+        '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+    var nearbyMap = null;
+    function binColor(rate) {
+        var percent = rate * 100;
+        for (var i = BINS.length - 1; i >= 0; i--) if (percent >= BINS[i].from) return BINS[i].color;
+        return BINS[0].color;
+    }
+    var DIRECTIONS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+    var PLACE_LAT = {{ lat|default:0 }}, PLACE_LON = {{ lon|default:0 }};
+    // How far and which way a square's middle is from the search: [km, "north-east"]
+    function squareOffset(q) {
+        var lat = 0, lon = 0;
+        q.corners.forEach(function(c) { lat += c[0] / 4; lon += c[1] / 4; });
+        var dy = (lat - PLACE_LAT) * 111.32, dx = (lon - PLACE_LON) * 111.32 * Math.cos(PLACE_LAT * Math.PI / 180);
+        var angle = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+        return [Math.sqrt(dx * dx + dy * dy), DIRECTIONS[Math.round(angle / 45) % 8]];
+    }
+    function squarePlace(q) {
+        if (q.here) return "Your search's square";
+        var off = squareOffset(q);
+        return "The square " + miles(off[0]) + " " + off[1];
+    }
+    function squareWords(q) {
+        return squarePlace(q) + ": " + squareShare(q);
+    }
+    function squareShare(q) {
+        if (q.thin) return "too few checklists to say (" + q.checklists + ")";
+        if (!q.detections) return "not reported on " + Number(q.checklists).toLocaleString() + " checklists";
+        return "reported on " + pct(q.rate) + " of " + Number(q.checklists).toLocaleString() + " checklists";
+    }
+    function renderNearby(spots) {
+        var status = document.getElementById("nearby-status");
+        if (!status) return;   // a bird eBird hides, or no place
+        renderSquares(spots && spots.squares, status);
+        renderHotspots(spots ? spots.hotspots : null, spots ? spots.days : 30);
+    }
+    function renderSquares(sq, status) {
+        if (!sq) {
+            status.textContent = "No past-year eBird checklists to map around here. The data covers the lower 48 states only.";
+            return;
+        }
+        status.hidden = true;
+        document.getElementById("nearby-lede").textContent =
+            "How often it's reported in each 12-mile square that reaches within " + miles(sq.km) + " of your search, in " +
+            (sq.best_weeks ? "its best weeks here" : "your trip's weeks") + " (" + sq.from + " to " + sq.to +
+            ", 2010 to 2025). The dashed circle is your search.";
+        document.getElementById("nearby-body").hidden = false;
+        var rows = "";
+        // Nearest first, the search's own square leading
+        sq.squares.slice().sort(function(a, b) {
+            return (a.here ? -1 : squareOffset(a)[0]) - (b.here ? -1 : squareOffset(b)[0]);
+        }).forEach(function(q) {
+            rows += "<tr><td>" + esc(squarePlace(q)) + "</td><td>" +
+                (q.thin ? "too few checklists" : pct(q.rate)) + "</td><td>" + Number(q.checklists).toLocaleString() + "</td></tr>";
+        });
+        document.querySelector("#nearby-table tbody").innerHTML = rows;
+        var key = "";
+        BINS.forEach(function(b) { key += '<li><i style="background:' + b.color + '"></i>' + b.label + "</li>"; });
+        key += '<li><i class="key-none"></i>Not reported</li><li><i class="key-thin"></i>Too few checklists</li>' +
+               '<li><i class="key-search"></i>Your search</li><li><i class="key-spot"></i>Hotspot, last 30 days</li>';
+        document.getElementById("nearby-key").innerHTML = key;
+        if (!window.L) return;
+
+        var map = L.map("nearby-map", { scrollWheelZoom: false, zoomSnap: 0.25 });
+        nearbyMap = map;
+        map.on("focus", function() { map.scrollWheelZoom.enable(); });
+        map.on("blur", function() { map.scrollWheelZoom.disable(); });
+        L.tileLayer("https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png", {
+            attribution: STADIA_ATTRIBUTION, maxZoom: 18, referrerPolicy: "strict-origin-when-cross-origin"
+        }).addTo(map);
+        var bounds = L.latLngBounds([]);
+        sq.squares.forEach(function(q) {
+            var style = q.thin ? { color: "#5d6f6b", weight: 1.5, dashArray: "4 4", fill: false }
+                : !q.detections ? { color: "#7f8f8b", weight: 1, fill: false }
+                : { color: "#ffffff", weight: 1, fillColor: binColor(q.rate), fillOpacity: 0.78 };
+            var poly = L.polygon(q.corners, style).addTo(map);
+            poly.bindTooltip(squareWords(q), { sticky: true });
+            bounds.extend(poly.getBounds());
+        });
+        L.circle([PLACE_LAT, PLACE_LON], {
+            radius: {{ wide_miles|default:radius }} * 1609.344, color: INK_ON_MAP, weight: 2, dashArray: "6 6", fill: false, interactive: false
+        }).addTo(map);
+        L.circleMarker([PLACE_LAT, PLACE_LON], {
+            radius: 5, color: "#ffffff", weight: 2, fillColor: INK_ON_MAP, fillOpacity: 1
+        }).bindTooltip("{{ display_name|escapejs }}").addTo(map);
+        map.fitBounds(bounds, { padding: [8, 8] });
+    }
+    function checklistWords(n) {
+        return n === 0 ? "No checklists" : n.toLocaleString("en-US") + (n === 1 ? " checklist" : " checklists");
+    }
+    function renderHotspots(list, days) {
+        var status = document.getElementById("hotspots-status");
+        if (list == null) {
+            status.textContent = "Couldn't reach eBird for recent sightings. Reload the page to try again.";
+            return;
+        }
+        if (!list.length) {
+            status.textContent = "Not reported at any public eBird hotspot within " + miles(MAX_KM) + " in the last " + days + " days.";
+            return;
+        }
+        // Most birded first when BirdLens can count each one's checklists, else nearest first
+        var counted = list[0].checklists != null;
+        var date = "{{ target_date }}", html = "";
+        status.textContent = list.length + (list.length === 1 ? " hotspot" : " hotspots") + " within " + miles(MAX_KM) +
+            (counted ? ", most birded first: eBird checklists at each in the four weeks around " + dayName(date) +
+                       ", added up over 2010 to 2025. Each has its latest report of this bird."
+                     : ", nearest first, each with its latest report.");
+        list.forEach(function(h, i) {
+            var find = "{% url 'birds:results' %}?" + new URLSearchParams({
+                lat: h.lat, lon: h.lon, display_name: h.name, radius: 2, target_date: date }).toString();
+            html += '<li class="hotspot"' + (i >= 5 ? " hidden" : "") + '><p class="hotspot-name">' + esc(h.name) + "</p>" +
+                '<p class="hotspot-meta">' + (counted ? esc(checklistWords(h.checklists)) + " · " : "") +
+                miles(h.distance_km) + " away · last reported " + esc(dayName(h.last_seen)) +
+                (h.count ? " · " + esc(h.count) + " counted" : "") + "</p>" +
+                '<p class="hotspot-links"><a href="https://ebird.org/hotspot/' + encodeURIComponent(h.loc_id) +
+                '" target="_blank" rel="noopener">Open in eBird</a>' +
+                '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(h.lat + "," + h.lon) +
+                '" target="_blank" rel="noopener">Google Maps</a>' +
+                '<a href="' + esc(find) + '">Find birds here</a></p></li>';
+            if (nearbyMap) {
+                L.circleMarker([h.lat, h.lon], { radius: 5, color: INK_ON_MAP, weight: 2, fillColor: "#f5cc72", fillOpacity: 1 })
+                    .bindTooltip(esc(h.name) + ", last reported " + esc(dayName(h.last_seen))).addTo(nearbyMap);
+            }
+        });
+        var listEl = show("hotspots", true);
+        listEl.innerHTML = html;
+        // A long list starts short; the button opens it and closes it again
+        if (list.length > 5) {
+            var more = show("hotspots-more", true);
+            var label = function(open) { return open ? "Show fewer" : "Show all " + list.length; };
+            more.textContent = label(false);
+            more.addEventListener("click", function() {
+                var open = more.getAttribute("aria-expanded") !== "true";
+                listEl.querySelectorAll(".hotspot").forEach(function(li, i) { if (i >= 5) li.hidden = !open; });
+                more.setAttribute("aria-expanded", open ? "true" : "false");
+                more.textContent = label(open);
+            });
+        }
     }
 
     // ── Listen ──
@@ -408,6 +855,7 @@
         target_date: "{{ target_date }}"
     });
     {% if lat is not None %}params.set("lat", "{{ lat }}"); params.set("lon", "{{ lon }}");{% endif %}
+    {% if wide_miles %}params.set("area", "wide");{% endif %}
 
     fetch("{% url 'birds:species_guide' scientific_name %}?" + params.toString())
         .then(function(r) {
@@ -415,16 +863,120 @@
             return r.json();
         })
         .then(function(guide) {
-            renderSeason(guide.season);
+            var season = hasPlace ? guide.season : guide.national_season;
+            renderBest(season, guide.time_of_day, guide.spots);
+            renderSeason(season);
+            renderTime(guide.time_of_day);
+            renderNearby(guide.spots);
             renderSounds(guide.sounds);
             renderWiki(guide.wiki);
         })
         .catch(function(e) {
             console.error("BirdLens guide error:", e);
-            var season = document.getElementById("season-status");
-            if (season) season.textContent = "Couldn't load past years' checklists. Reload the page to try again.";
+            ["best-status", "season-status", "time-status", "nearby-status"].forEach(function(id) {
+                var el = document.getElementById(id);
+                if (el) el.textContent = "Couldn't load past years' checklists. Reload the page to try again.";
+            });
+            var hotspots = document.getElementById("hotspots-status");
+            if (hotspots) hotspots.textContent = "Couldn't reach eBird for recent sightings. Reload the page to try again.";
+            show("time-notes", true);
             document.getElementById("listen-status").textContent = "Couldn't load recordings. Reload the page to try again.";
         });
+}());
+</script>
+{% include "partials/place_search.html" %}
+<script>
+// Pick a place (or another one): this page again, for that place, radius and day
+(function() {
+    var Places = window.BirdLensPlaces;
+    var form = document.getElementById("place-picker");
+    var input = document.getElementById("place-input");
+    var status = document.getElementById("place-status");
+    var dateInput = document.getElementById("place-date");
+    var goBtn = document.getElementById("place-go");
+    var toggle = document.getElementById("change-place");
+    // A radius in miles, or "wide": an area sized by its checklists, which the
+    // page asks for with the planner's widest radius plus area=wide
+    var radius = "{% if wide_miles %}wide{% else %}{{ radius }}{% endif %}";
+    var chosen = false;   // picked a chip, so the kind of place picked doesn't change it
+    var AREAS = { state: true, county: true, national_park: true };
+    var wideHelp = document.getElementById("place-wide-help");
+    var pageUrl = "{% url 'birds:species_detail' scientific_name %}";
+    if (!form) return;   // a bird eBird hides has nothing to pick a place for
+
+    if (toggle) {
+        toggle.addEventListener("click", function() {
+            var open = form.hidden;
+            form.hidden = !open;
+            toggle.setAttribute("aria-expanded", open ? "true" : "false");
+            if (open) input.focus();
+        });
+    }
+
+    var chips = Array.prototype.slice.call(form.querySelectorAll(".place-radius"));
+    function selectRadius(r) {
+        r = String(r);
+        if (!chips.some(function(b) { return b.dataset.radius === r; })) return;
+        radius = r;
+        chips.forEach(function(b) {
+            var on = b.dataset.radius === r;
+            b.classList.toggle("is-selected", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        wideHelp.hidden = r !== "wide";
+    }
+    chips.forEach(function(b) {
+        b.addEventListener("click", function() { chosen = true; selectRadius(b.dataset.radius); });
+    });
+    selectRadius(chips.some(function(b) { return b.dataset.radius === radius; }) ? radius : "5");
+
+    // kind: the place search's type for the place (state, county...), if it has one
+    function go(lat, lon, name, kind) {
+        if (!chosen && AREAS[kind]) selectRadius("wide");
+        var wide = radius === "wide";
+        // History and every other page keep a planner radius: the widest, for a wide area
+        var miles = wide ? 20 : parseInt(radius, 10);
+        Places.record({name: name, lat: lat, lon: lon, radius: miles, date: dateInput.value});
+        if (window.showLoader) showLoader("Reading past years " + (wide ? "around " : "near ") + name.split(",")[0] + "…");
+        var query = { lat: lat, lon: lon, display_name: name, radius: miles, target_date: dateInput.value };
+        if (wide) query.area = "wide";
+        window.location.href = pageUrl + "?" + new URLSearchParams(query).toString();
+    }
+
+    var search = Places.attach({
+        input: input,
+        list: document.getElementById("place-suggestions"),
+        onPick: function(p) { go(p.lat, p.lon, p.name, p.kind); }
+    });
+    input.addEventListener("input", function() { status.textContent = ""; });
+
+    form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        var q = input.value.trim();
+        if (!q) { status.textContent = "Type a place first."; input.focus(); return; }
+        search.close();
+        var known = Places.find(q);
+        if (known) { go(known.lat, known.lon, known.name); return; }
+        goBtn.disabled = true;
+        goBtn.textContent = "Finding…";
+        fetch("{% url 'locations:geocode' %}?q=" + encodeURIComponent(q))
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (!data.results || !data.results.length) {
+                    goBtn.disabled = false;
+                    goBtn.textContent = "Show";
+                    status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
+                    return;
+                }
+                var r = data.results[0];
+                go(r.lat, r.lon, r.display_name, r.raw && r.raw.addresstype);
+            })
+            .catch(function() {
+                goBtn.disabled = false;
+                goBtn.textContent = "Show";
+                status.textContent = "Couldn't reach the place search. Check your connection and try again.";
+            });
+    });
 }());
 </script>
 <script>

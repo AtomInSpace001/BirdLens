@@ -12,9 +12,11 @@ from sightings.services.local_rates import (
     _date_to_week,
     _latlon_to_cell,
     get_local_rates,
+    get_local_squares,
     get_local_year,
     get_national_shares,
     searched_cells,
+    wide_radius_miles,
 )
 
 WEST_LAFAYETTE = (40.4259, -86.9081)
@@ -71,7 +73,7 @@ class LocalDataTestCase(SimpleTestCase):
         # The module remembers the file path and past answers; start clean.
         # Every search here is from the middle of cell (5, 7).
         for name, value in (("_rates_path", None), ("_cache", {}), ("_year_cache", {}), ("_species", None),
-                            ("_national", None)):
+                            ("_national", None), ("_wide_cache", {})):
             patcher = mock.patch.object(local_rates, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -286,3 +288,110 @@ class NationalSharesTests(LocalDataTestCase):
         with mock.patch.object(local_rates.duckdb, "connect") as connect:
             self.assertIs(get_national_shares(), first)
         connect.assert_not_called()
+
+
+class WideRadiusTests(LocalDataTestCase):
+    """A wide area: the smallest of 30, 50, 75, 100 and 150 miles whose every
+    week has 1,000 checklists. From the middle of cell (5, 7), cell (5 + k, 7)
+    is (k - 0.5) x 20 km away: (7, 7) within 30 miles, (8, 7) within 50."""
+
+    def write_denom(self, per_cell):
+        """per_cell: {(cx, cy): checklists in every week, or {wk: checklists}}."""
+        rows = []
+        for (cx, cy), n in per_cell.items():
+            for wk in range(1, 53):
+                count = n.get(wk, 0) if isinstance(n, dict) else n
+                if count:
+                    rows.append((cx, cy, wk, count))
+        self.write_parquet("denom20.parquet", "cx INTEGER, cy INTEGER, wk BIGINT, checklists BIGINT", rows)
+
+    def test_enough_checklists_close_by_keeps_it_small(self):
+        self.write_denom({(5, 7): 600, (7, 7): 400})
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 30)
+
+    def test_it_grows_until_every_week_has_enough(self):
+        self.write_denom({(5, 7): 600, (8, 7): 400, (30, 7): 5000})
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 50)
+
+    def test_one_thin_week_widens_it(self):
+        # Week 5 has only 900 within 50 miles; 100 more sit 110 km away (75 miles)
+        self.write_denom({(5, 7): {wk: 1000 if wk != 5 else 900 for wk in range(1, 53)}, (11, 7): {5: 100}})
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 75)
+
+    def test_never_enough_gives_the_widest(self):
+        self.write_denom({(5, 7): 999})
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 150)
+
+    def test_missing_files_give_nothing_and_are_not_cached(self):
+        self.assertIsNone(wide_radius_miles(*WEST_LAFAYETTE))
+        self.write_denom({(5, 7): 1000})
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 30)
+
+    def test_answers_are_cached(self):
+        self.write_denom({(5, 7): 1000})
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 30)
+        (self.data_dir / "denom20.parquet").unlink()
+        self.assertEqual(wide_radius_miles(*WEST_LAFAYETTE), 30)
+
+
+class LocalSquaresTests(LocalDataTestCase):
+    """Where nearby: each 20 km square within 50 km, in one week."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(local_rates, "_squares_cache", {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self):
+        wk = self.wk
+        self.write_parquet(
+            "rates20.parquet",
+            "species VARCHAR, cx INTEGER, cy INTEGER, wk INTEGER, detections INTEGER, checklists INTEGER",
+            [
+                ("American Robin", 5, 7, wk, 10, 40),      # the place's own square
+                ("American Robin", 4, 7, wk, 20, 60),
+                ("American Robin", 7, 7, wk, 50, 50),
+                ("American Robin", 6, 8, wk, 4, 10),       # too few checklists to say
+                ("American Robin", 30, 7, wk, 50, 50),     # 500 km away
+                ("American Robin", 5, 7, wk + 1, 40, 40),  # another week
+                ("Rock Pigeon", 5, 7, wk, 1, 40),
+            ],
+        )
+        self.write_parquet(
+            "denom20.parquet",
+            "cx INTEGER, cy INTEGER, wk BIGINT, checklists BIGINT",
+            [(5, 7, wk, 40), (4, 7, wk, 60), (7, 7, wk, 50), (6, 8, wk, 10), (30, 7, wk, 50),
+             (5, 8, wk, 100),          # birded, and no robin reported
+             (5, 7, wk + 1, 40)],
+        )
+
+    def test_each_birded_square_nearby_gets_its_share(self):
+        self.write()
+        squares = get_local_squares(*WEST_LAFAYETTE, ["American Robin"], self.wk)
+        self.assertEqual(sorted(q["rate"] for q in squares), [0.0, 0.25, 0.3333, 0.4, 1.0])
+        here = [q for q in squares if q["here"]]
+        self.assertEqual((len(here), here[0]["rate"], here[0]["checklists"]), (1, 0.25, 40))
+        self.assertTrue(all(len(q["corners"]) == 4 for q in squares))
+
+    def test_squares_with_few_checklists_are_thin_not_zero(self):
+        self.write()
+        thin = [q for q in get_local_squares(*WEST_LAFAYETTE, ["American Robin"], self.wk) if q["thin"]]
+        self.assertEqual([(q["checklists"], q["detections"]) for q in thin], [(10, 4)])
+
+    def test_birds_the_data_cannot_measure_or_missing_files_give_nothing(self):
+        self.assertIsNone(get_local_squares(*WEST_LAFAYETTE, ["American Robin"], self.wk))
+        self.write()
+        self.assertIsNone(get_local_squares(*WEST_LAFAYETTE, ["Rock Pigeon"], self.wk))
+
+    def test_a_week_nobody_birded_gives_nothing(self):
+        self.write()
+        self.assertIsNone(get_local_squares(*WEST_LAFAYETTE, ["American Robin"], 30))
+
+    def test_answers_are_remembered(self):
+        self.write()
+        first = get_local_squares(*WEST_LAFAYETTE, ["American Robin"], self.wk)
+        with mock.patch.object(local_rates.duckdb, "connect") as reopen:
+            self.assertIs(get_local_squares(*WEST_LAFAYETTE, ["American Robin"], self.wk), first)
+        reopen.assert_not_called()
+

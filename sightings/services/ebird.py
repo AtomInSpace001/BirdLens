@@ -6,7 +6,16 @@ from datetime import date
 import requests
 from django.conf import settings
 
+from core.lookups import LookupCache
+
 EBIRD_URL = "https://api.ebird.org/v2/data/obs/geo/recent"
+# eBird's own limits for nearby sightings: 50 km and 30 days
+MAX_NEARBY_KM = 50
+MAX_NEARBY_DAYS = 30
+# Hotspots asked for: every one near a city (Seattle has about 350 for a common
+# bird), so ranking them by checklists can't miss the busiest
+MAX_NEARBY_RESULTS = 1000
+_species_nearby = LookupCache(ttl=3600)
 
 # eBird uses bracket notation for subspecies groups returned by the API, e.g.
 #   "Junco hyemalis [oreganus Group]"  →  "Junco hyemalis"
@@ -110,3 +119,54 @@ def get_ebird_metadata(records: list[dict]) -> dict[str, dict]:
             }
 
     return metadata
+
+
+def fetch_species_nearby(species_code: str, lat: float, lon: float,
+                         radius_km: int = MAX_NEARBY_KM, days: int = MAX_NEARBY_DAYS) -> list[dict]:
+    """Public eBird hotspots within radius_km where the species was reported
+    in the last days, nearest first: [{"name", "loc_id", "lat", "lon",
+    "distance_km", "last_seen" (YYYY-MM-DD), "count" (None when uncounted)}].
+
+    Only hotspots: a private location (someone's yard) is never listed. eBird
+    leaves out sensitive species altogether, so an empty list means "not
+    shown", not "not there". Raises requests.RequestException on failure."""
+    response = requests.get(
+        f"{EBIRD_URL}/{species_code}",
+        headers={"X-eBirdApiToken": settings.EBIRD_API_KEY},
+        params={"lat": round(lat, 4), "lng": round(lon, 4), "dist": min(radius_km, MAX_NEARBY_KM),
+                "back": min(days, MAX_NEARBY_DAYS), "hotspot": "true", "maxResults": MAX_NEARBY_RESULTS, "fmt": "json"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    spots = {}
+    for r in response.json():
+        loc = r.get("locId")
+        if not loc or r.get("locationPrivate") or r.get("lat") is None or r.get("lng") is None:
+            continue
+        seen = (r.get("obsDt") or "")[:10]
+        if loc in spots and spots[loc]["last_seen"] >= seen:
+            continue
+        spots[loc] = {
+            "name": r.get("locName") or "Unnamed hotspot",
+            "loc_id": loc,
+            "lat": r["lat"],
+            "lon": r["lng"],
+            "distance_km": round(_distance_km(lat, lon, r["lat"], r["lng"]), 1),
+            "last_seen": seen,
+            "count": r.get("howMany"),
+        }
+    return sorted(spots.values(), key=lambda s: (s["distance_km"], s["name"]))
+
+
+def get_species_nearby(species_code: str, lat: float, lon: float) -> list[dict] | None:
+    """fetch_species_nearby within eBird's 50 km, kept for an hour; None
+    when eBird can't be reached."""
+    key = (species_code, round(lat, 3), round(lon, 3))
+    return _species_nearby.lookup(key, fetch_species_nearby, species_code, lat, lon)
+
+
+def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(a))

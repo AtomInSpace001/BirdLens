@@ -1,4 +1,5 @@
 """Species detail: one bird's scores, links and recent sightings near the search."""
+import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import parse_qs, urlsplit
@@ -278,10 +279,32 @@ WIKI = {"title": "Cooper's hawk", "url": "https://en.wikipedia.org/wiki/Cooper%2
 YEAR = [{"wk": wk, "checklists": 100, "detections": 30 if 36 <= wk <= 44 else 1} for wk in range(1, 53)]
 
 
+def day_parts(rates, season="fall", area="here"):
+    """get_time_of_day's answer, 200 checklists in each part of the day."""
+    keys = ["before_sunrise", "early", "mid_morning", "midday", "late", "after_sunset"]
+    labels = ["Before sunrise", "First 2 hours after sunrise", "Mid-morning", "Midday",
+              "Last 2 hours before sunset", "After sunset"]
+    return {"season": season, "area": area, "parts": [
+        {"key": k, "label": label, "checklists": 200, "detections": round(r * 200), "rate": r, "thin": False}
+        for k, label, r in zip(keys, labels, rates)]}
+
+
+HAWK_DAY = day_parts([0.0, 0.1, 0.3, 0.2, 0.1, 0.0])
+SQUARES = [{"corners": [[38.9, -75.0], [38.9, -74.8], [39.1, -74.8], [39.1, -75.0]], "checklists": 400,
+            "detections": 60, "rate": 0.15, "thin": False, "here": True}]
+HOTSPOTS = [{"name": "Higbee Beach", "loc_id": "L2", "lat": 38.96, "lon": -74.96, "distance_km": 5.4,
+             "last_seen": "2026-09-10", "count": 3}]
+
+
 class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
     sounds = SOUNDS
     wiki_sections = WIKI
     local_year = YEAR
+    national_year = YEAR
+    time_of_day = HAWK_DAY
+    local_squares = SQUARES
+    species_code = "coohaw"
+    species_nearby = HOTSPOTS
     taxonomy = {"Cooper's Hawk": HAWK[0]}
 
     def guide(self, sci=HAWK[0], **params):
@@ -315,11 +338,70 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.client.get(guide_url("Tringa semipalmata"), {"common_name": "Saltmarsh Willet", "lat": "39", "lon": "-74"})
         self.assertEqual(self.mocks["get_local_year"].call_args.args[3], {"Saltmarsh Willet", "Willet"})
 
-    def test_without_a_place_there_is_no_season(self):
+    def test_without_a_place_the_year_is_across_its_range(self):
         guide = self.guide(lat=None, lon=None)
         self.assertIsNone(guide["season"])
         self.mocks["get_local_year"].assert_not_called()
+        self.mocks["get_national_season"].assert_called_once_with({"Cooper's Hawk"})
+        national = guide["national_season"]
+        self.assertTrue(national["summary"].startswith("Best across its US range from"), national["summary"])
+        self.assertEqual(national["trip_note"], "")
         self.assertEqual(guide["sounds"], SOUNDS)
+
+    def test_with_a_place_there_is_no_range_year(self):
+        self.assertIsNone(self.guide()["national_season"])
+        self.mocks["get_national_season"].assert_not_called()
+
+    def test_time_of_day_comes_with_its_words(self):
+        tod = self.guide()["time_of_day"]
+        self.assertEqual(tod["parts"], HAWK_DAY["parts"])
+        self.assertEqual(tod["headline"], "Mid-morning")
+        self.assertEqual(tod["where"], "here in fall")
+        self.assertFalse(tod["best_season"])
+        self.assertTrue(tod["summary"].startswith("Best in mid-morning here in fall: reported on 30%"), tod["summary"])
+        lat, lon, names, day = self.mocks["get_time_of_day"].call_args.args
+        self.assertEqual((lat, lon, names, day), (38.935, -74.906, {"Cooper's Hawk"}, date(2026, 9, 14)))
+
+    def test_without_a_place_time_of_day_reads_its_range(self):
+        self.guide(lat=None, lon=None)
+        self.assertEqual(self.mocks["get_time_of_day"].call_args.args[:2], (None, None))
+
+    def test_out_of_season_it_gives_the_time_of_day_in_its_best_season(self):
+        # A fall bird asked about in January: nothing then, so its peak week's season
+        winter = day_parts([0.0] * 6, season="winter")
+        self.mocks["get_time_of_day"].side_effect = lambda lat, lon, names, day: (
+            winter if day.month in (12, 1, 2) else HAWK_DAY)
+        tod = self.guide(target_date="2026-01-15")["time_of_day"]
+        self.assertTrue(tod["best_season"])
+        self.assertEqual(tod["season"], "fall")
+        self.assertTrue(tod["summary"].startswith("Best in mid-morning here in fall, its best season:"), tod["summary"])
+        self.assertEqual(self.mocks["get_time_of_day"].call_args.args[3], date(2026, 9, 3))   # peak week 36
+
+    def test_a_few_strays_in_the_trips_season_dont_count(self):
+        # Reported a little in winter (1 in 100), but its season is fall (30 in 100)
+        trace = day_parts([0.0, 0.0, 0.0, 0.0, 0.0, 0.01], season="winter")
+        self.mocks["get_time_of_day"].side_effect = lambda lat, lon, names, day: (
+            trace if day.month in (12, 1, 2) else HAWK_DAY)
+        tod = self.guide(target_date="2026-01-15")["time_of_day"]
+        self.assertEqual((tod["season"], tod["best_season"]), ("fall", True))
+
+    def test_without_a_place_its_season_is_its_ranges(self):
+        winter = day_parts([0.0] * 6, season="winter", area="range")
+        self.mocks["get_time_of_day"].side_effect = lambda lat, lon, names, day: (
+            winter if day.month in (12, 1, 2) else HAWK_DAY)
+        tod = self.guide(lat=None, lon=None, target_date="2026-01-15")["time_of_day"]
+        self.assertTrue(tod["best_season"])
+        self.mocks["get_local_year"].assert_not_called()
+        self.mocks["get_national_season"].assert_called_once_with({"Cooper's Hawk"})
+
+    def test_in_season_it_keeps_the_trips_season(self):
+        self.guide()
+        self.assertEqual(self.mocks["get_time_of_day"].call_count, 1)
+
+    def test_no_time_of_day_data_means_null(self):
+        self.mocks["get_time_of_day"].return_value = None
+        self.mocks["get_local_year"].return_value = None
+        self.assertIsNone(self.guide()["time_of_day"])
 
     def test_a_bad_place_is_ignored(self):
         self.assertIsNone(self.guide(lat="north", lon="-74")["season"])
@@ -333,14 +415,120 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(guide["wiki"], WIKI)
 
     def test_each_part_fails_on_its_own(self):
-        for name, part in (("get_sounds", "sounds"), ("get_wiki_sections", "wiki"), ("get_local_year", "season")):
+        for name, part in (("get_sounds", "sounds"), ("get_wiki_sections", "wiki"), ("get_local_year", "season"),
+                           ("get_time_of_day", "time_of_day")):
             with self.subTest(part):
                 self.mocks[name].side_effect = RuntimeError(f"{part} broke")
                 guide = self.guide()
                 self.assertIsNone(guide[part])
-                others = {"sounds", "wiki", "season"} - {part}
+                others = {"sounds", "wiki", "season", "time_of_day"} - {part}
                 self.assertTrue(all(guide[other] for other in others), guide)
                 self.mocks[name].side_effect = None
+
+    def test_where_nearby_in_its_best_weeks(self):
+        spots = self.guide()["spots"]
+        self.assertFalse(spots["sensitive"])
+        self.assertEqual(spots["hotspots"], HOTSPOTS)
+        squares = spots["squares"]
+        self.assertEqual(squares["squares"], SQUARES)
+        # Weeks 36-44 tie at 30%: the first is its peak, pooled with the weeks around it
+        self.assertEqual((squares["week"], squares["best_weeks"]), (36, True))
+        self.assertEqual((squares["from"], squares["to"]), ("August 17", "September 13"))
+        lat, lon, names, wk = self.mocks["get_local_squares"].call_args.args
+        self.assertEqual((lat, lon, names, wk), (38.935, -74.906, {"Cooper's Hawk"}, 36))
+        self.mocks["get_species_nearby"].assert_called_once_with("coohaw", 38.935, -74.906)
+
+    def test_a_plain_radius_reads_its_own_circle(self):
+        self.assertEqual(self.guide()["spots"]["squares"]["km"], 50)
+        self.mocks["wide_radius_miles"].assert_not_called()
+        self.assertEqual(self.mocks["get_local_year"].call_args.args[2], 16)   # 10 miles
+        self.assertEqual(self.mocks["get_local_squares"].call_args.kwargs["extent_km"], 50)
+
+    def test_a_wide_area_reads_the_circle_its_checklists_size(self):
+        guide = self.guide(area="wide")
+        self.mocks["wide_radius_miles"].assert_called_once_with(38.935, -74.906)
+        self.assertEqual(self.mocks["get_local_year"].call_args.args[2], 121)   # 75 miles
+        self.assertEqual(self.mocks["get_local_squares"].call_args.kwargs["extent_km"], 121)
+        self.assertEqual(guide["spots"]["squares"]["km"], 121)
+        self.assertTrue(guide["season"]["summary"].startswith("Best here from"), guide["season"]["summary"])
+        # eBird's hotspots stay within its 50 km
+        self.mocks["get_species_nearby"].assert_called_once_with("coohaw", 38.935, -74.906)
+
+    def test_a_wide_area_without_the_data_to_size_it_keeps_the_radius(self):
+        self.mocks["wide_radius_miles"].return_value = None
+        self.guide(area="wide")
+        self.assertEqual(self.mocks["get_local_year"].call_args.args[2], 16)
+
+    def test_a_wide_area_needs_a_place(self):
+        self.guide(lat=None, lon=None, area="wide")
+        self.mocks["wide_radius_miles"].assert_not_called()
+
+    def test_reads_the_places_year_once_for_every_part(self):
+        self.mocks["get_time_of_day"].return_value = None
+        self.guide()
+        self.assertEqual(self.mocks["get_local_year"].call_count, 1)
+
+    def test_a_bird_with_no_best_weeks_maps_the_trips_weeks(self):
+        self.mocks["get_local_year"].return_value = [{"wk": wk, "checklists": 100, "detections": 0}
+                                                     for wk in range(1, 53)]
+        squares = self.guide()["spots"]["squares"]
+        self.assertEqual((squares["week"], squares["best_weeks"]), (38, False))
+
+    def test_a_bird_ebird_hides_gets_no_places(self):
+        guide = self.guide(sci="Strix nebulosa", common_name="Great Gray Owl")
+        self.assertEqual(guide["spots"], {"sensitive": True, "squares": None, "hotspots": None, "days": 30})
+        self.mocks["get_local_squares"].assert_not_called()
+        self.mocks["get_species_nearby"].assert_not_called()
+        self.assertIsNotNone(guide["time_of_day"])
+
+    def test_without_a_place_there_is_no_where_nearby(self):
+        self.assertIsNone(self.guide(lat=None, lon=None)["spots"])
+        self.mocks["get_species_nearby"].assert_not_called()
+
+    def test_hotspots_come_most_birded_first(self):
+        near = {**HOTSPOTS[0], "name": "Near", "distance_km": 2.0, "lat": 38.94, "lon": -74.91}
+        busy = {**HOTSPOTS[0], "name": "Busy", "distance_km": 30.0, "lat": 39.1, "lon": -74.8}
+        tie = {**HOTSPOTS[0], "name": "Tie", "distance_km": 9.0, "lat": 39.0, "lon": -74.85}
+        cached = [near, tie, busy]
+        self.mocks["get_species_nearby"].return_value = cached
+        self.mocks["count_at_places"].return_value = [12, 40, 40]
+        hotspots = self.guide()["spots"]["hotspots"]
+        # Most checklists first; a tie goes to the nearer
+        self.assertEqual([(h["name"], h["checklists"]) for h in hotspots], [("Tie", 40), ("Busy", 40), ("Near", 12)])
+        places, day = self.mocks["count_at_places"].call_args.args
+        self.assertEqual((places, day), ([(38.94, -74.91), (39.0, -74.85), (39.1, -74.8)], date(2026, 9, 14)))
+        # eBird's answer is cached: it's left as it was
+        self.assertEqual([h["name"] for h in cached], ["Near", "Tie", "Busy"])
+        self.assertNotIn("checklists", near)
+
+    def test_without_checklist_data_hotspots_stay_nearest_first(self):
+        hotspots = self.guide()["spots"]["hotspots"]
+        self.assertEqual(hotspots, HOTSPOTS)
+        self.mocks["count_at_places"].side_effect = OSError("file broke")
+        self.assertEqual(self.guide()["spots"]["hotspots"], HOTSPOTS)
+
+    def test_without_a_species_code_there_are_no_hotspots(self):
+        self.mocks["get_species_code"].return_value = None
+        spots = self.guide()["spots"]
+        self.assertIsNone(spots["hotspots"])
+        self.assertEqual(spots["squares"]["squares"], SQUARES)
+
+    def test_where_nearby_parts_fail_on_their_own(self):
+        self.mocks["get_species_nearby"].side_effect = RuntimeError("eBird broke")
+        spots = self.guide()["spots"]
+        self.assertIsNone(spots["hotspots"])
+        self.assertEqual(spots["squares"]["squares"], SQUARES)
+        self.mocks["get_species_nearby"].side_effect = None
+        self.mocks["get_local_squares"].side_effect = RuntimeError("file broke")
+        spots = self.guide()["spots"]
+        self.assertIsNone(spots["squares"])
+        self.assertEqual(spots["hotspots"], HOTSPOTS)
+
+    def test_the_range_year_fails_on_its_own(self):
+        self.mocks["get_national_season"].side_effect = RuntimeError("broke")
+        guide = self.guide(lat=None, lon=None)
+        self.assertIsNone(guide["national_season"])
+        self.assertEqual(guide["time_of_day"]["headline"], "Mid-morning")
 
 
 class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
@@ -348,8 +536,8 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
 
     def test_sections_appear_in_trip_planning_order(self):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
-        order = ["When to see it here", "Listen", "Where to look", "Behavior", "Photographing it",
-                 "About this species"]
+        order = ["Your best chance", "When to see it here", "What time of day", "Listen", "Where to look",
+                 "Behavior", "Photographing it", "About this species"]
         positions = [html.index(f">{heading}</h2>") for heading in order]
         self.assertEqual(positions, sorted(positions))
 
@@ -369,11 +557,117 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.assertContains(self.client.get(species_url(HAWK[0]), SEARCH),
                             "Don't play recordings to call birds in")
 
-    def test_without_a_place_there_is_no_season_section(self):
+    def test_without_a_place_the_year_is_across_the_us(self):
         response = self.client.get(species_url(HAWK[0]))
         self.assertNotContains(response, ">When to see it here</h2>")
+        self.assertContains(response, ">When to see it across the US</h2>")
+        self.assertNotContains(response, 'id="season-trip-mark"')
         self.assertContains(response, "Photographing it")
         assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_with_a_place_the_picker_waits_behind_change_place(self):
+        html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
+        self.assertIn('id="change-place" aria-expanded="false" aria-controls="place-picker"', html)
+        self.assertIn('id="place-picker" autocomplete="off" novalidate hidden>', html)
+        self.assertIn(f'value="{SEARCH["target_date"]}"', html)
+
+    def test_a_wide_area_names_its_miles_and_has_no_score(self):
+        html = self.client.get(species_url(HAWK[0]), {**SEARCH, "area": "wide"}).content.decode()
+        self.mocks["wide_radius_miles"].assert_called_once_with(38.935, -74.906)
+        self.assertIn("Around <strong>Cape May, New Jersey</strong>, within 75 miles", html)
+        self.assertIn(">When to see it within 75 miles</h2>", html)
+        self.assertIn("12-mile grid squares within 75 miles of Cape May, New Jersey", html)
+        self.assertIn("Within 31 miles of Cape May, New Jersey, the farthest eBird looks.", html)
+        # A score is for a planner's radius, so a wide area doesn't look one up
+        self.assertNotIn("<dt>Score</dt>", html)
+        self.mocks["fetch_species_counts"].assert_not_called()
+        self.mocks["fetch_recent_sightings"].assert_not_called()
+        self.assertIn('params.set("area", "wide")', html)
+        self.assertIn("radius: 75 * 1609.344", html)
+        assert_inline_scripts_parse(self, html)
+
+    def test_a_wide_area_stays_off_the_links_that_carry_the_radius(self):
+        html = self.client.get(species_url(HAWK[0]), {**SEARCH, "area": "wide"}).content.decode()
+        hrefs = re.findall(r'href="([^"]*)"', html)
+        self.assertTrue([h for h in hrefs if "radius=10" in h])
+        self.assertEqual([h for h in hrefs if "area=" in h], [])
+
+    def test_a_plain_radius_isnt_a_wide_area(self):
+        html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
+        self.mocks["wide_radius_miles"].assert_not_called()
+        self.assertIn("Near <strong>Cape May, New Jersey</strong>, within 10 miles", html)
+        self.assertNotIn('params.set("area"', html)
+        self.assertIn("<dt>Score</dt>", html)
+
+    def test_a_wide_area_without_the_data_to_size_it_is_a_plain_radius(self):
+        self.mocks["wide_radius_miles"].return_value = None
+        html = self.client.get(species_url(HAWK[0]), {**SEARCH, "area": "wide"}).content.decode()
+        self.assertIn("Near <strong>Cape May, New Jersey</strong>, within 10 miles", html)
+
+    def test_the_picker_offers_a_wide_area(self):
+        html = self.client.get(species_url(HAWK[0])).content.decode()
+        self.assertIn('data-radius="wide" aria-pressed="false">Wide area</button>', html)
+        self.assertIn('id="place-wide-help" hidden>', html)
+
+    def test_without_a_place_the_picker_is_open(self):
+        html = self.client.get(species_url(HAWK[0])).content.decode()
+        self.assertIn('id="place-picker" autocomplete="off" novalidate>', html)
+        self.assertNotIn('id="change-place"', html)
+        self.assertIn("Pick a place to see its best weeks and time of day there.", html)
+
+    def test_where_nearby_maps_with_leaflet(self):
+        response = self.client.get(species_url(HAWK[0]), SEARCH)
+        self.assertContains(response, ">Where nearby</h2>")
+        self.assertContains(response, "leaflet-1.9.4/leaflet.js")
+        self.assertContains(response, 'id="nearby-map"')
+        self.assertNotContains(response, "Owls are easily disturbed")
+
+    def test_a_bird_ebird_hides_says_so_instead_of_a_map(self):
+        self.mocks["get_taxonomy"].return_value = {"Great Gray Owl": "Strix nebulosa"}
+        response = self.client.get(species_url("Strix nebulosa"), SEARCH)
+        self.assertTrue(response.context["sensitive"])
+        self.assertContains(response, "Hidden by eBird to protect it.", count=1)
+        for gone in ('id="nearby-map"', "leaflet.js", 'id="place-picker"', ">When to see it here</h2>", 'id="time-status"'):
+            self.assertNotContains(response, gone)
+        # Its family's notes on the time of day still help
+        self.assertContains(response, response.context["field_notes"]["best_time"])
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_a_bird_ebird_hides_has_no_place_to_pick_either(self):
+        self.mocks["get_taxonomy"].return_value = {"Great Gray Owl": "Strix nebulosa"}
+        response = self.client.get(species_url("Strix nebulosa"))
+        self.assertContains(response, "Hidden by eBird to protect it.", count=1)
+        self.assertNotContains(response, 'id="place-picker"')
+        self.assertNotContains(response, ">When to see it across the US</h2>")
+
+    def test_owls_get_a_word_about_their_roosts(self):
+        response = self.client.get(species_url("Megascops asio"), SEARCH)
+        self.assertContains(response, "Owls are easily disturbed at their roosts")
+        self.assertContains(response, 'id="nearby-map"')
+
+    def test_a_bird_not_among_the_places_birds_keeps_its_name_and_photo(self):
+        self.mocks["get_taxonomy"].return_value = {"Broad-winged Hawk": "Buteo platypterus"}
+        self.mocks["get_taxon_profile"].return_value = {
+            "taxon_id": 5108, "common_name": "Broad-winged Hawk", "wikipedia_url": "https://en.wikipedia.org/wiki/B",
+            "photo_url": "https://inaturalist-open-data.s3.amazonaws.com/photos/2/medium.jpg"}
+        response = self.client.get(species_url("Buteo platypterus"), SEARCH)
+        self.assertContains(response, '<h1 class="display">Broad-winged Hawk</h1>', html=True)
+        self.assertContains(response, "photos/2/medium.jpg")
+        self.assertContains(response, "https://www.inaturalist.org/taxa/5108")
+
+    def test_a_bird_among_the_places_birds_needs_no_more_lookups(self):
+        self.client.get(species_url(HAWK[0]), SEARCH)
+        self.mocks["get_taxon_profile"].assert_not_called()
+
+    def test_without_a_place_there_is_no_where_nearby(self):
+        response = self.client.get(species_url(HAWK[0]))
+        self.assertNotContains(response, ">Where nearby</h2>")
+        self.assertNotContains(response, "leaflet.js")
+
+    def test_the_family_notes_stand_in_when_there_are_no_times(self):
+        response = self.client.get(species_url(HAWK[0]), SEARCH)
+        notes = response.context["field_notes"]
+        self.assertContains(response, f"BirdLens field notes for {notes['about']}: {notes['best_time']}")
 
     def test_page_asks_for_its_guide_with_the_search(self):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
@@ -406,8 +700,8 @@ class GeneralSpeciesPageTests(StubbedSourcesMixin, TestCase):
         response = self.page()
         for text in ("<dt>Score</dt>", "Few records near here", ">When to see it here</h2>", "How the score adds up"):
             self.assertNotContains(response, text)
-        self.assertContains(response, "Planning a trip?")
-        self.assertContains(response, f'href="{reverse("birds:home")}"')
+        self.assertContains(response, ">Your best chance</h2>")
+        self.assertContains(response, 'id="place-input"')
         self.mocks["fetch_recent_sightings"].assert_not_called()
         self.mocks["fetch_species_counts"].assert_not_called()
 

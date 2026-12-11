@@ -149,7 +149,9 @@ window.BirdLensPlaces = (function () {
         'stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
         '<circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>';
 
-    // Fill a suggestion list under a place box. onPick gets {name, lat, lon}.
+    // Fill a suggestion list under a place box. onPick gets {name, lat, lon,
+    // kind}: kind is the place search's type for it (state, county, city...),
+    // and missing for a past search.
     function attach(opts) {
         var input = opts.input, list = opts.list, onPick = opts.onPick;
         var box = input.closest(".combo") || input.parentNode;
@@ -181,7 +183,7 @@ window.BirdLensPlaces = (function () {
             b.addEventListener("click", function () {
                 input.value = place.name;
                 close();
-                onPick({name: place.name, lat: Number(place.lat), lon: Number(place.lon)});
+                onPick({name: place.name, lat: Number(place.lat), lon: Number(place.lon), kind: place.kind});
             });
             list.appendChild(b);
         }
@@ -202,7 +204,7 @@ window.BirdLensPlaces = (function () {
                     list.querySelectorAll(".suggestion").forEach(function (el) { shown[fold(el.getAttribute("data-name"))] = true; });
                     (data.results || []).forEach(function (r) {
                         if (list.children.length < 8 && !shown[fold(r.display_name)]) {
-                            add({name: r.display_name, lat: r.lat, lon: r.lon}, false);
+                            add({name: r.display_name, lat: r.lat, lon: r.lon, kind: r.raw && r.raw.addresstype}, false);
                         }
                     });
                     show();

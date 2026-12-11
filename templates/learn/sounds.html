@@ -185,6 +185,8 @@
                 (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="72" height="72" loading="lazy">' : '<span class="study-nophoto"></span>') +
                 '<div class="study-body"><p class="study-name"><a href="' + esc(b.detail_url) + '">' + esc(b.common_name) + "</a>" +
                 (wasMissed ? ' <span class="tag tag-missed">Missed</span>' : "") + "</p>" +
+                '<p class="study-when"><a href="' + esc(b.detail_url) + '#best">When to see it' +
+                (b.detail_url.indexOf("lat=") >= 0 ? " here" : "") + "</a></p>" +
                 studySound(b.sounds[0]) +
                 (b.sounds.length > 1
                     ? '<details class="study-more"><summary class="small">' + (b.sounds.length - 1) + " more recording" +

@@ -11,8 +11,12 @@ from birds.field_guide import (
     NOTE_FIELDS,
     get_field_notes,
     season_chart,
+    time_of_day_headline,
+    time_of_day_reported,
+    time_of_day_summary,
 )
 from birds.utils import US_BIRDS_PATH
+from sightings.services.time_of_day import PARTS
 
 TRIP = date(2026, 5, 12)  # ISO week 20
 
@@ -117,6 +121,102 @@ class SeasonChartTests(SimpleTestCase):
     def test_trip_outside_the_season(self):
         chart = season_chart(year(weeks(30, 34, 0.4)), TRIP)
         self.assertEqual(chart["trip_note"], "Not reported here in your trip's week in past years.")
+
+
+    def test_across_the_range_names_no_place_and_no_trip(self):
+        chart = season_chart(year(weeks(18, 22, 0.4)), TRIP, where="range")
+        self.assertEqual(chart["summary"], "Best across its US range from late April to late May; "
+                                           "peaks at 40% of checklists the week of April 27.")
+        self.assertEqual(chart["trip_note"], "")
+
+    def test_a_resident_across_the_range(self):
+        chart = season_chart(year({**weeks(1, 52, 0.3), **weeks(25, 30, 0.2)}), TRIP, where="range")
+        self.assertEqual(chart["summary"],
+                         "All year across its US range, reported on 20% to 30% of checklists each week.")
+
+
+    def test_headlines_say_the_best_weeks_in_a_few_words(self):
+        self.assertEqual(season_chart(year({**weeks(1, 52, 0.02), **weeks(18, 22, 0.4)}), TRIP)["headline"],
+                         "Late April to late May")
+        self.assertEqual(season_chart(year({**weeks(17, 20, 0.2), **weeks(36, 40, 0.3)}), TRIP)["headline"],
+                         "Mid-April to mid-May and late August to early October")
+        self.assertEqual(season_chart(year(weeks(1, 52, 0.3)), TRIP)["headline"], "All year")
+        self.assertEqual(season_chart(year({}), TRIP)["headline"], "Not reported")
+
+    def test_the_peak_week_is_given_for_the_time_of_day_to_use(self):
+        self.assertEqual(season_chart(year({**weeks(1, 52, 0.02), 38: 0.5}), TRIP)["peak_week"], 38)
+        self.assertIsNone(season_chart(year({}), TRIP)["peak_week"])
+
+    def test_the_single_best_week_is_named_when_it_has_a_season(self):
+        chart = season_chart(year({**weeks(1, 52, 0.02), 38: 0.5}), TRIP)
+        self.assertEqual(chart["peak_label"], chart["weeks"][37]["label"])
+        self.assertTrue(chart["peak_label"])
+        self.assertEqual(season_chart(year({}), TRIP)["peak_label"], "")
+        self.assertEqual(season_chart(year(weeks(1, 52, 0.3), checklists=5), TRIP)["peak_label"], "")
+
+
+def day_parts(rates, area="here", season="spring", checklists=100):
+    """time_of_day's answer: rates for its six parts (None for no checklists)."""
+    counts = checklists if isinstance(checklists, (list, tuple)) else [checklists] * 6
+    return {"season": season, "area": area, "parts": [
+        {"key": key, "label": label, "checklists": n, "detections": 0, "rate": r, "thin": n < 30}
+        for (key, label), r, n in zip(PARTS, rates, counts)]}
+
+
+class TimeOfDaySummaryTests(SimpleTestCase):
+    def test_a_dawn_bird_is_compared_with_the_rest_of_the_daylight(self):
+        summary = time_of_day_summary(day_parts([0.05, 0.41, 0.3, 0.17, 0.25, 0.0]))
+        self.assertEqual(summary, "Best in the first 2 hours after sunrise here in spring: reported on 41% "
+                                  "of checklists made then, against 17% at midday.")
+
+    def test_a_night_bird_is_compared_with_the_whole_day(self):
+        summary = time_of_day_summary(day_parts([0.1, 0.03, 0.01, 0.02, 0.04, 0.4], season="winter"))
+        self.assertEqual(summary, "Best after sunset here in winter: reported on 40% of checklists made then, "
+                                  "against 1% in mid-morning.")
+
+    def test_a_bird_found_all_day(self):
+        summary = time_of_day_summary(day_parts([0.0, 0.32, 0.3, 0.3, 0.31, 0.0], area="nearby"))
+        self.assertEqual(summary, "About as likely at any time of daylight around here in spring: "
+                                  "reported on 30% to 32% of checklists.")
+
+    def test_names_the_range_when_it_reads_the_range(self):
+        summary = time_of_day_summary(day_parts([0.0, 0.4, 0.2, 0.1, 0.2, 0.0], area="range"))
+        self.assertTrue(summary.startswith("Best in the first 2 hours after sunrise across its US range in spring"),
+                        summary)
+
+    def test_small_shares_keep_a_tenth_of_a_percent(self):
+        summary = time_of_day_summary(day_parts([0.001, 0.003, 0.009, 0.006, 0.002, 0.0005], area="range"))
+        self.assertEqual(summary, "Best in mid-morning across its US range in spring: reported on 0.9% of checklists "
+                                  "made then, against 0.2% in the last 2 hours before sunset.")
+        summary = time_of_day_summary(day_parts([0.0005, 0.001, 0.2, 0.001, 0.0002, 0.0]))
+        self.assertTrue(summary.endswith("against under 0.1% in the last 2 hours before sunset."), summary)
+
+    def test_thin_parts_are_left_out(self):
+        # 3 of 4 checklists before sunrise is 75%, but says little
+        summary = time_of_day_summary(day_parts([0.75, 0.4, 0.2, 0.1, 0.2, 0.0], checklists=[4] + [100] * 5))
+        self.assertTrue(summary.startswith("Best in the first 2 hours after sunrise"), summary)
+
+    def test_too_few_checklists_to_say(self):
+        summary = time_of_day_summary(day_parts([0.5, 0.4, 0.2, 0.1, 0.2, 0.0], checklists=[4, 4, 4, 4, 100, 100]))
+        self.assertEqual(summary, "Too few eBird checklists here in spring to say what time of day is best.")
+
+    def test_never_reported(self):
+        self.assertEqual(time_of_day_summary(day_parts([0.0] * 6)), "Not reported on eBird checklists here in spring.")
+        self.assertFalse(time_of_day_reported(day_parts([0.0] * 6)))
+
+    def test_says_when_the_parts_are_from_its_best_season(self):
+        tod = {**day_parts([0.0, 0.1, 0.3, 0.1, 0.05, 0.0], area="range", season="fall"), "best_season": True}
+        self.assertTrue(time_of_day_summary(tod).startswith(
+            "Best in mid-morning across its US range in fall, its best season: reported on 30%"))
+
+    def test_headlines(self):
+        self.assertEqual(time_of_day_headline(day_parts([0.05, 0.41, 0.3, 0.17, 0.25, 0.0])),
+                         "First 2 hours after sunrise")
+        self.assertEqual(time_of_day_headline(day_parts([0.0, 0.32, 0.3, 0.3, 0.31, 0.0])), "Any time of daylight")
+        self.assertEqual(time_of_day_headline(day_parts([0.0] * 6)), "Not reported")
+        self.assertEqual(time_of_day_headline(day_parts([0.1] * 6, checklists=4)), "Too few checklists to say")
+        self.assertTrue(time_of_day_reported(day_parts([0.0, 0.32, 0.3, 0.3, 0.31, 0.0])))
+        self.assertFalse(time_of_day_reported(None))
 
 
 class FieldNotesTests(SimpleTestCase):

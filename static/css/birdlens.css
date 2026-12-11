@@ -611,9 +611,6 @@ input[type=range] { accent-color: var(--accent); }
 .score-adds { list-style: none; margin-top: 6px; display: grid; gap: 2px; max-width: 280px; font-size: 14px; font-weight: 400; color: var(--ink-2); }
 .score-adds li { display: flex; justify-content: space-between; gap: 16px; }
 .score-adds-link { display: inline-block; margin-top: 4px; font-size: 14px; font-weight: 600; }
-.plan-prompt { margin-top: 24px; padding: 20px 22px; background: var(--surface); border-radius: var(--r-tile); }
-.plan-prompt p { max-width: 40ch; }
-.plan-prompt .btn { margin-top: 14px; }
 
 .prose-section { margin-top: 24px; }
 .prose { margin-top: 14px; font-size: 17px; line-height: 1.7; max-width: 70ch; }
@@ -680,6 +677,89 @@ input[type=range] { accent-color: var(--accent); }
     border: 1px solid var(--line); border-radius: 10px; white-space: nowrap; pointer-events: none; max-width: 100%;
 }
 .season-help { margin-top: 20px; max-width: 65ch; }
+
+/* Your best chance: the answers in a few words, and the place they're for */
+.best-place { margin-top: 8px; color: var(--ink-2); max-width: 65ch; }
+.best-place strong { color: var(--ink); font-weight: 600; }
+.best-place .link-btn { margin-left: 4px; }
+.best-area { margin-top: 4px; max-width: 65ch; }
+.best-facts {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 16px 28px;
+    margin-top: 20px; max-width: 760px; padding: 20px 22px; background: var(--surface-2); border-radius: var(--r-tile);
+}
+.best-row { display: contents; }
+.best-facts dt { color: var(--ink-2); padding-top: 3px; }
+.best-value { font-size: 19px; font-weight: 600; }
+.best-where { color: var(--ink-2); }
+.best-more { display: block; width: max-content; margin-top: 2px; font-size: 14px; }
+.place-picker { margin-top: 20px; max-width: 760px; }
+.place-wide-help { margin-top: 10px; max-width: 65ch; }
+.place-picker .plan-options { justify-content: flex-start; }
+.place-picker .form-status { text-align: left; }
+
+/* What time of day: one bar per part of the day, in that part's light
+   (as in the results page's light ribbon); the best is outlined and labelled */
+.tod-chart { display: grid; gap: 4px; margin-top: 20px; max-width: 760px; border-radius: 8px; }
+.tod-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+.tod-row {
+    display: grid; grid-template-columns: 15em minmax(0, 1fr) 4.5em; align-items: center; gap: 14px;
+    padding: 5px 8px; border-radius: 8px;
+}
+.tod-row.is-active { background: var(--surface-2); }
+.tod-label { font-size: 15px; }
+.tod-best {
+    margin-left: 6px; padding: 1px 8px; border-radius: var(--r-pill); white-space: nowrap;
+    font-size: 12px; font-weight: 700; color: var(--on-accent); background: var(--ink);
+}
+.tod-track { display: flex; align-items: center; height: 20px; }
+.tod-bar { display: block; height: 14px; border-radius: 0 4px 4px 0; }
+.tod-bar.tod-blue { background: var(--blue-light); }
+.tod-bar.tod-golden { background: var(--accent); }
+.tod-bar.tod-day { background: var(--day); }
+.tod-bar.is-thin { width: 24px; background: transparent; box-shadow: inset 0 0 0 1px var(--ink-2); }
+.tod-row.is-best .tod-bar { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tod-value { font-family: var(--mono); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.tod-tip { min-height: 1.5em; margin-top: 10px; font-size: 14px; max-width: 65ch; }
+.time-notes { margin-top: 12px; }
+
+/* Where nearby: a light map of past years' squares, and this month's hotspots */
+.nearby-lede { margin-top: 8px; max-width: 65ch; color: var(--ink-2); }
+.nearby-hidden { margin-top: 10px; max-width: 65ch; }
+.nearby-map {
+    height: 380px; margin-top: 18px; max-width: 860px;
+    border-radius: var(--r-tile); background: #f2f3ef;
+}
+.nearby-map.leaflet-container { font-family: var(--sans); }
+.nearby-map .leaflet-bar { border: none; box-shadow: 0 4px 14px rgba(10, 20, 18, .35); border-radius: 12px; overflow: hidden; }
+.nearby-map .leaflet-bar a { background: var(--surface); color: var(--ink); border-bottom-color: var(--line); }
+.nearby-map .leaflet-bar a:hover, .nearby-map .leaflet-bar a:focus { background: var(--surface-2); color: var(--ink); }
+.nearby-map .leaflet-tooltip {
+    font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: 0 4px 12px rgba(10, 20, 18, .35);
+}
+.nearby-map .leaflet-tooltip-top::before { border-top-color: var(--line); }
+.nearby-map .leaflet-tooltip-bottom::before { border-bottom-color: var(--line); }
+.nearby-map .leaflet-tooltip-left::before { border-left-color: var(--line); }
+.nearby-map .leaflet-tooltip-right::before { border-right-color: var(--line); }
+.nearby-key {
+    list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; max-width: 860px;
+    font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums;
+}
+.nearby-key li { display: inline-flex; align-items: center; gap: 6px; }
+/* A light ring, so the darkest blues still show on the dark page */
+.nearby-key i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; box-shadow: 0 0 0 1px rgba(242, 240, 230, .55); }
+.nearby-key i.key-none { box-shadow: inset 0 0 0 1px var(--ink-2); }
+.nearby-key i.key-thin { box-shadow: none; border: 1px dashed var(--ink-2); }
+.nearby-key i.key-search { box-shadow: none; border: 2px dashed var(--ink); border-radius: 50%; }
+.nearby-key i.key-spot { width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--ink); background: var(--accent); border-radius: 50%; }
+.nearby-list-h { margin-top: 28px; font-size: 20px; }
+.hotspots { list-style: none; margin-top: 10px; max-width: 760px; }
+.hotspot { padding: 12px 0; border-top: 1px solid var(--line); }
+.hotspot:first-child { border-top: none; }
+.hotspot-name { font-weight: 600; }
+.hotspot-meta { margin-top: 2px; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.hotspot-links { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+.hotspots-more { margin-top: 8px; }
 
 /* Listen */
 .sounds {
@@ -842,6 +922,7 @@ input[type=range] { accent-color: var(--accent); }
 .study-name { font-family: var(--serif); font-size: 22px; font-weight: 400; line-height: 1.2; }
 .study-name a { color: var(--ink); }
 .study-name a:hover { color: var(--accent-hover); }
+.study-when { margin-top: 2px; font-size: 14px; font-weight: 600; }
 .study-sound { margin-top: 10px; }
 .study-sound audio { display: block; width: 100%; max-width: 420px; margin-top: 4px; }
 .study-more { margin-top: 10px; }
@@ -879,6 +960,8 @@ input[type=range] { accent-color: var(--accent); }
 .bird-row-family, .bird-row-share { font-size: 14px; color: var(--ink-2); }
 .bird-row-share { font-family: var(--mono); font-size: 13px; }
 .bird-row-map { font-size: 14px; font-weight: 600; text-align: right; white-space: nowrap; }
+.bird-row-map a { display: block; }
+.bird-row-map a + a { margin-top: 2px; }
 .bird-more, .move-more { margin-top: 16px; }
 .bird-note { margin-top: 24px; max-width: 65ch; }
 
@@ -963,6 +1046,7 @@ input[type=range] { accent-color: var(--accent); }
 }
 .move-row-name:hover { color: var(--accent-hover); text-decoration: underline; text-decoration-thickness: 1px; }
 .move-row-detail { font-size: 14px; color: var(--ink-2); }
+.move-row-when { margin-left: 10px; font-weight: 600; white-space: nowrap; }
 .moving-empty { margin-top: 12px; max-width: 65ch; color: var(--ink-2); }
 .moving-empty .btn { margin-top: 14px; }
 
@@ -1210,6 +1294,12 @@ input[type=range] { accent-color: var(--accent); }
     .map-find-share { margin-left: 0; flex-basis: 100%; }
     .move-chart, .move-months { gap: 1px; }
     .move-months .m-alt, .season-months .m-alt { visibility: hidden; }
+    /* Each answer under its name; each part's name above its bar */
+    .best-facts { grid-template-columns: 1fr; gap: 2px; padding: 16px 18px; }
+    .best-row + .best-row dt { margin-top: 12px; }
+    .tod-row { grid-template-columns: minmax(0, 1fr) 4em; gap: 2px 10px; }
+    .tod-label { grid-column: 1 / -1; font-size: 14px; }
+    .nearby-map { height: 300px; }
     /* Tighter cells, and headings may wrap, so a place name keeps room to breathe */
     .data-table th, .data-table td { padding-left: 8px; padding-right: 8px; }
     .data-table th { white-space: normal; }

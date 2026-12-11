@@ -85,8 +85,26 @@ class CountTests(SimpleTestCase):
         self.assertEqual(pc.count_checklists({"Odd": [[[[1, 2]]]]}, WEEK_20), {})
 
 
+class PlaceCountTests(CountTests):
+    """count_at_places: checklists at a hotspot's own point, in the window."""
+
+    def test_counts_the_checklists_at_each_point_in_the_four_weeks(self):
+        self.assertEqual(pc.count_at_places([(38.95, -74.918), (38.942, -74.902)], WEEK_20), [5, 5])
+
+    def test_a_point_nobody_birded_counts_zero(self):
+        self.assertEqual(pc.count_at_places([(38.95, -74.918), (40.0, -80.0)], WEEK_20), [5, 0])
+
+    def test_points_round_as_the_file_does_halves_away_from_zero(self):
+        # -74.9175 is -74917.5 thousandths: DuckDB's round() makes it -74918, as the file has it
+        self.assertEqual(pc.count_at_places([(38.9504, -74.9175)], WEEK_20), [5])
+
+    def test_no_places_need_no_reading(self):
+        self.assertEqual(pc.count_at_places([], WEEK_20), [])
+
+
 class NoDataTests(SimpleTestCase):
     def test_no_file_means_no_counts(self):
         with tempfile.TemporaryDirectory() as folder, override_settings(BIRDLENS_DATA_DIR=folder):
             self.assertFalse(pc.available())
             self.assertIsNone(pc.count_checklists({"Tiger Mountain": [[OUTER]]}, WEEK_20))
+            self.assertIsNone(pc.count_at_places([(38.95, -74.918)], WEEK_20))
