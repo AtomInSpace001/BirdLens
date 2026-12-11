@@ -10,10 +10,11 @@
     <link rel="preload" href="{% static 'fonts/inter/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{% static 'fonts/instrument-serif/instrument-serif-latin-400-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{% static 'css/birdlens.css' %}">
+    {% if user.is_authenticated %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
     {% block head %}{% endblock %}
 </head>
 <body>
-{% with url_name=request.resolver_match.url_name %}
+{% with url_name=request.resolver_match.url_name app_name=request.resolver_match.app_name %}
 <a class="skip-link" href="#main">Skip to content</a>
 
 <div id="page-loader" role="status" aria-live="polite">
@@ -43,6 +44,13 @@ window.addEventListener("pageshow", function(e) {
             <li><a href="{% url 'birds:migration' %}"{% if url_name == 'migration' %} aria-current="page"{% endif %}>Migration</a></li>
             <li><a href="{% url 'birds:learn' %}"{% if url_name == 'learn' or url_name == 'learn_article' or url_name == 'ear_training' %} aria-current="page"{% endif %}>Learn</a></li>
         </ul>
+        {% if user.is_authenticated %}
+        <a class="nav-account" href="{% url 'users:account' %}"{% if app_name == 'users' %} aria-current="page"{% endif %}>
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="5.5" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 14c.6-2.9 2.7-4.5 5.25-4.5s4.65 1.6 5.25 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Account</a>
+        {% elif url_name != 'account_login' %}
+        <a class="nav-account" href="{% url 'account_login' %}{% if url_name != 'account_signup' and url_name != 'account_logout' %}?next={{ request.get_full_path|urlencode }}{% endif %}">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="5.5" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 14c.6-2.9 2.7-4.5 5.25-4.5s4.65 1.6 5.25 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Sign in</a>
+        {% endif %}
     </nav>
 </header>
 <script>
@@ -61,9 +69,29 @@ window.addEventListener("pageshow", function(e) {
 })();
 </script>
 
-<main id="main" class="page">
+<main id="main" class="page{% block page_class %}{% endblock %}">
+    {% if messages %}
+    <div class="flash-list" role="status">
+        {% for message in messages %}<p class="flash{% if message.level_tag %} flash-{{ message.level_tag }}{% endif %}">{{ message }}</p>{% endfor %}
+    </div>
+    {% endif %}
+    {% block content_top %}{% endblock %}
     {% block content %}{% endblock %}
 </main>
 {% endwith %}
+{% if user.is_authenticated %}
+<script>
+// Signing out or deleting the account also forgets this browser's past searches,
+// which came from the account: the next person here shouldn't see them
+document.addEventListener("submit", function(e) {
+    if (!e.target.matches("[data-forgets-places], form[action='{% url 'account_logout' %}']")) return;
+    try {
+        localStorage.removeItem("birdlens_places");
+        sessionStorage.removeItem("birdlens_places_synced");
+    } catch (err) { /* storage blocked */ }
+});
+</script>
+{% endif %}
+{% block body_end %}{% endblock %}
 </body>
 </html>

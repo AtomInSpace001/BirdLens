@@ -1,0 +1,22 @@
+# Only what the app needs goes into the image. Everything else, including
+# local databases, the venv, .env files and any eBird data, stays out.
+*
+
+!manage.py
+!requirements.txt
+!gunicorn.conf.py
+!config/
+!core/
+!birds/
+!locations/
+!sightings/
+!users/
+!templates/
+!static/
+!scripts/docker-entrypoint.sh
+
+# Not needed to run, even inside the folders above
+**/__pycache__
+**/*.pyc
+**/tests/
+**/*.parquet

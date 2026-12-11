@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Delete your account — BirdLens{% endblock %}
+{% block page_class %} auth-page auth-entrance{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{% url 'users:account' %}">Back to your account</a>
+<h1 class="display auth-title">Delete your account?</h1>
+<p class="auth-lede">This deletes your account and everything it keeps: the birds you've found and want to see, your trips, and your place history. It can't be undone.</p>
+<p class="muted">You'll confirm it's you with your password, or with Google, first. BirdLens itself keeps working without an account.</p>
+<form method="post" class="auth-buttons" data-forgets-places>
+    {% csrf_token %}
+    <button type="submit" class="btn btn-quiet btn-danger">Delete my account</button>
+    <a class="btn btn-quiet" href="{% url 'users:account' %}">Keep it</a>
+</form>
+{% endblock %}

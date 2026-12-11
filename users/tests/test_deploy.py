@@ -1,0 +1,51 @@
+"""What a deployment relies on: the health check and the deploy checks."""
+from unittest import mock
+
+from django.conf import settings
+from django.core.checks import run_checks
+from django.db import OperationalError
+from django.test import TestCase, override_settings
+
+from users.checks import CONSOLE_EMAIL
+
+
+class HealthCheckTests(TestCase):
+    def test_answers_ok_and_is_never_cached(self):
+        response = self.client.get("/healthz/")
+        self.assertEqual((response.status_code, response.content), (200, b"ok\n"))
+        self.assertEqual(response["Cache-Control"], "no-store")
+
+    @override_settings(ALLOWED_HOSTS=["birdlens.example.com"], SECURE_SSL_REDIRECT=True)
+    def test_answers_a_platform_probe_over_http_with_any_host(self):
+        response = self.client.get("/healthz/", HTTP_HOST="10.0.0.7:8000")
+        self.assertEqual(response.status_code, 200)
+        # The rest of the site still redirects and checks the host
+        self.assertEqual(self.client.get("/", HTTP_HOST="birdlens.example.com").status_code, 301)
+        with self.assertLogs("django.security.DisallowedHost", "ERROR"):
+            self.assertEqual(self.client.get("/", HTTP_HOST="10.0.0.7:8000").status_code, 400)
+
+    def test_says_so_when_the_database_is_down(self):
+        with mock.patch("core.health.connection.ensure_connection", side_effect=OperationalError("down")):
+            response = self.client.get("/healthz/")
+        self.assertEqual(response.status_code, 503)
+
+
+class DeployCheckTests(TestCase):
+    def warnings(self):
+        return [m.id for m in run_checks(include_deployment_checks=True) if m.id.startswith("users.")]
+
+    @override_settings(EMAIL_BACKEND=CONSOLE_EMAIL)
+    def test_warns_when_emails_would_only_reach_the_log(self):
+        self.assertEqual(self.warnings(), ["users.W001"])
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
+    def test_quiet_when_emails_are_sent(self):
+        self.assertEqual(self.warnings(), [])
+
+
+class SettingsTests(TestCase):
+    def test_a_google_email_never_signs_into_an_existing_account_by_itself(self):
+        self.assertFalse(settings.SOCIALACCOUNT_EMAIL_AUTHENTICATION)
+
+    def test_health_check_comes_before_the_security_middleware(self):
+        self.assertEqual(settings.MIDDLEWARE[0], "core.health.HealthCheckMiddleware")

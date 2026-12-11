@@ -86,8 +86,9 @@ class ColourTokenTests(SimpleTestCase):
         text_on = {  # WCAG AA for body text: 4.5:1
             "--ink": ["--bg", "--surface", "--surface-2", "--selected"],
             "--ink-2": ["--bg", "--surface", "--surface-2"],
-            "--accent": ["--bg", "--surface", "--surface-2"],
-            "--moss": ["--bg", "--surface", "--surface-2", "--selected"],
+            # Night: the Found and Want to see marks on bird photos
+            "--accent": ["--bg", "--surface", "--surface-2", "--night"],
+            "--moss": ["--bg", "--surface", "--surface-2", "--selected", "--night"],
             "--coral": ["--bg", "--surface"],  # never as text on tiles: 4.1:1 there
         }
         for fg, backgrounds in text_on.items():

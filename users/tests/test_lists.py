@@ -1,0 +1,196 @@
+"""Birds a person has found and wants to see, and how pages mark them."""
+import json
+from datetime import date, timedelta
+
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from birds.tests.helpers import StubbedSourcesMixin, assert_inline_scripts_parse
+from users.models import UserBird
+from users.tests.test_accounts import make_user
+
+OWL = "Strix varia"   # Barred Owl, on the US bird list
+UPDATE = reverse("users:bird_update", args=[OWL])
+
+
+def post(client, action, sci=OWL, json_answer=False, **fields):
+    headers = {"HTTP_ACCEPT": "application/json"} if json_answer else {}
+    return client.post(reverse("users:bird_update", args=[sci]), {"action": action, **fields}, **headers)
+
+
+class MarkingBirdsTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.client.force_login(self.user)
+
+    def test_found_on_the_visitors_own_day(self):
+        post(self.client, "found", found_on="2026-05-01")
+        bird = UserBird.objects.get(user=self.user)
+        self.assertEqual((bird.scientific_name, bird.common_name), (OWL, "Barred Owl"))
+        self.assertEqual(bird.found_on, date(2026, 5, 1))
+
+    def test_a_day_in_the_future_or_no_day_means_today(self):
+        post(self.client, "found", found_on=(timezone.localdate() + timedelta(days=30)).isoformat())
+        self.assertEqual(UserBird.objects.get().found_on, timezone.localdate())
+        post(self.client, "found", found_on="soon")
+        self.assertEqual(UserBird.objects.get().found_on, timezone.localdate())
+
+    def test_the_bird_list_names_the_bird_whatever_the_page_sent(self):
+        post(self.client, "save", common_name="<b>Hoot</b>")
+        self.assertEqual(UserBird.objects.get().common_name, "Barred Owl")
+
+    def test_a_bird_off_the_list_keeps_the_name_its_page_showed(self):
+        post(self.client, "found", sci="Anas platyrhynchos x rubripes", common_name="Mallard x  Black Duck")
+        self.assertEqual(UserBird.objects.get().common_name, "Mallard x Black Duck")
+
+    def test_a_name_that_isnt_a_bird_is_refused(self):
+        self.assertEqual(post(self.client, "found", sci="<script>").status_code, 404)
+        self.assertFalse(UserBird.objects.exists())
+
+    def test_saved_and_found_are_separate_and_a_bird_on_neither_is_dropped(self):
+        post(self.client, "save")
+        post(self.client, "found")
+        bird = UserBird.objects.get()
+        self.assertTrue(bird.saved and bird.found)
+        post(self.client, "not-found")
+        self.assertTrue(UserBird.objects.get().saved)
+        post(self.client, "unsave")
+        self.assertFalse(UserBird.objects.exists())
+
+    def test_forms_come_back_to_their_page(self):
+        response = post(self.client, "found", next="/species/Strix%20varia/?lat=1&lon=2")
+        self.assertRedirects(response, "/species/Strix%20varia/?lat=1&lon=2", fetch_redirect_response=False)
+
+    def test_never_back_to_another_site(self):
+        response = post(self.client, "found", next="https://example.org/")
+        self.assertRedirects(response, reverse("birds:species_detail", args=[OWL]), fetch_redirect_response=False)
+
+    def test_fetch_gets_the_new_state_and_the_buttons_redrawn(self):
+        response = post(self.client, "found", json_answer=True, found_on="2026-05-01")
+        answer = response.json()
+        self.assertEqual(answer["found"], True)
+        self.assertEqual(answer["found_on_text"], "May 1, 2026")
+        self.assertIn('id="bird-lists"', answer["html"])
+        self.assertIn("Found on May 1, 2026", answer["html"])
+        self.assertIn("csrfmiddlewaretoken", answer["html"])
+        self.assertIn("no-store", response["Cache-Control"])
+
+    def test_unknown_actions_and_gets_are_refused(self):
+        self.assertEqual(post(self.client, "eat").status_code, 400)
+        self.assertEqual(self.client.get(UPDATE).status_code, 405)
+
+    def test_another_persons_lists_are_their_own(self):
+        post(self.client, "found")
+        other = make_user("bo@example.com")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(reverse("users:my_birds")).json()["found"], [])
+
+
+class SignedOutMarkingTests(TestCase):
+    def test_a_form_goes_to_sign_in_and_back(self):
+        response = post(self.client, "found", next="/species/Strix%20varia/")
+        self.assertRedirects(response, "/accounts/login/?next=%2Fspecies%2FStrix%2520varia%2F",
+                             fetch_redirect_response=False)
+        self.assertFalse(UserBird.objects.exists())
+
+    def test_fetch_is_told_to_sign_in(self):
+        self.assertEqual(post(self.client, "found", json_answer=True).status_code, 401)
+
+    def test_my_birds_is_empty_and_never_cached_for_others(self):
+        response = self.client.get(reverse("users:my_birds"))
+        self.assertEqual(response.json(), {"signed_in": False, "found": [], "saved": []})
+        self.assertIn("private", response["Cache-Control"])
+
+
+class MyBirdsTests(TestCase):
+    def test_found_and_still_to_see_by_scientific_name(self):
+        user = make_user()
+        UserBird.objects.create(user=user, scientific_name="Strix varia", common_name="Barred Owl",
+                                found_on="2026-05-01", saved=True)
+        UserBird.objects.create(user=user, scientific_name="Bubo scandiacus", common_name="Snowy Owl", saved=True)
+        self.client.force_login(user)
+        answer = self.client.get(reverse("users:my_birds")).json()
+        # A bird found is no longer one to see
+        self.assertEqual(answer, {"signed_in": True, "found": ["Strix varia"], "saved": ["Bubo scandiacus"]})
+
+
+class BirdPageTests(StubbedSourcesMixin, TestCase):
+    taxon_profile = {"common_name": "Barred Owl", "photo_url": "", "taxon_id": 1, "wikipedia_url": ""}
+    url = reverse("birds:species_detail", args=[OWL])
+
+    def test_signed_out_the_buttons_lead_to_sign_in_and_back(self):
+        response = self.client.get(self.url)
+        self.assertEqual(self.url, "/species/Strix%20varia/")
+        self.assertContains(response, 'class="list-btn" href="/accounts/login/?next=/species/Strix%2520varia/"',
+                            count=2)
+        self.assertContains(response, "Sign in to keep lists")
+        self.assertNotContains(response, UPDATE)
+
+    def test_signed_in_the_buttons_are_a_form(self):
+        self.client.force_login(make_user())
+        response = self.client.get(self.url)
+        self.assertContains(response, f'action="{UPDATE}"')
+        self.assertContains(response, 'value="found"')
+        self.assertContains(response, 'aria-pressed="false"')
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_the_script_reads_the_forms_address_from_its_attribute(self):
+        # The buttons are named "action", so form.action is the buttons, not the address
+        self.client.force_login(make_user())
+        html = self.client.get(self.url).content.decode()
+        self.assertIn('name="action"', html)
+        self.assertNotIn("form.action", html)
+
+    def test_a_found_bird_says_when(self):
+        user = make_user()
+        UserBird.objects.create(user=user, scientific_name=OWL, common_name="Barred Owl", found_on="2026-05-01")
+        self.client.force_login(user)
+        response = self.client.get(self.url)
+        self.assertContains(response, "Found on May 1, 2026")
+        self.assertContains(response, 'value="not-found"')
+        self.assertNotContains(response, "Want to see</button>")
+
+
+class BirdsPageMarksTests(StubbedSourcesMixin, TestCase):
+    national_shares = {"Barred Owl": 0.012, "Snowy Owl": 0.001, "Great Horned Owl": 0.013}
+
+    def test_found_birds_carry_a_check_and_birds_to_see_say_so(self):
+        user = make_user()
+        UserBird.objects.create(user=user, scientific_name="Strix varia", common_name="Barred Owl", found_on="2026-05-01")
+        UserBird.objects.create(user=user, scientific_name="Bubo scandiacus", common_name="Snowy Owl", saved=True)
+        self.client.force_login(user)
+        html = self.client.get(reverse("birds:bird_index") + "?q=owl").content.decode()
+        barred = html[html.index(">Barred Owl<"):][:600]
+        self.assertIn("tag-found", barred)
+        snowy = html[html.index(">Snowy Owl<"):][:600]
+        self.assertIn("Want to see", snowy)
+        self.assertEqual(html.count('class="bird-row is-found"'), 1)
+
+    def test_signed_out_rows_are_unmarked(self):
+        html = self.client.get(reverse("birds:bird_index") + "?q=owl").content.decode()
+        self.assertNotIn("tag-found", html)
+
+
+class ResultsPageTests(StubbedSourcesMixin, TestCase):
+    url = reverse("birds:results") + "?lat=38.93&lon=-74.92&display_name=Cape+May&radius=5&target_date=2026-12-10"
+
+    def test_signed_in_the_cards_ask_for_the_persons_lists(self):
+        self.client.force_login(make_user())
+        response = self.client.get(self.url)
+        self.assertContains(response, f'var MY_BIRDS_URL = "{reverse("users:my_birds")}"')
+        self.assertContains(response, 'id="hide-found"')
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_signed_out_nothing_is_asked(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, "var MY_BIRDS_URL = null")
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_the_bird_list_itself_holds_nothing_personal(self):
+        # It's the same for everyone at a place, so it may be cached for everyone
+        self.client.force_login(make_user())
+        answer = self.client.get(reverse("birds:birds_data") + "?lat=38.93&lon=-74.92&radius=5").content
+        self.assertNotIn(b'"found"', answer)
+        self.assertNotIn(b'"saved"', answer)
+        json.loads(answer)

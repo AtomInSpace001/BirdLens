@@ -1,0 +1,39 @@
+# BirdLens with Postgres, as it runs in production, on one machine or server:
+#
+#   cp .env.example .env      # then fill it in (at least DJANGO_SECRET_KEY,
+#                             # DJANGO_ALLOWED_HOSTS and POSTGRES_PASSWORD)
+#   docker compose up --build
+#
+# The eBird data folder (rates20.parquet and friends) is mounted read-only from
+# BIRDLENS_DATA_HOST_DIR; without it, scores use iNaturalist and eBird only.
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://birdlens:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/birdlens
+    ports:
+      - "8000:8000"
+    volumes:
+      - ${BIRDLENS_DATA_HOST_DIR:-./no-local-data}:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: birdlens
+      POSTGRES_USER: birdlens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U birdlens -d birdlens"]
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  pgdata:

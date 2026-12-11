@@ -965,6 +965,208 @@ input[type=range] { accent-color: var(--accent); }
 .moving-empty .btn { margin-top: 14px; }
 
 /* --------------------------------------------------------------------------
+   Accounts: the nav link, messages, sign-in pages, the account page
+   -------------------------------------------------------------------------- */
+/* The page links sit to the right, then Sign in / Account in its own outline */
+.site-links { margin-left: auto; }
+.nav-account {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--r-pill);
+    border: 1px solid var(--line); color: var(--ink); text-decoration: none;
+    font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap;
+}
+.nav-account svg { width: 16px; height: 16px; flex: none; }
+.nav-account:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); }
+.nav-account[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.nav-account[aria-current="page"]:focus-visible { outline-color: var(--ink); }
+
+/* One-line notes after an action: "Signed in as …", "Trip saved" */
+.flash-list { display: grid; gap: 8px; margin-bottom: 24px; }
+.flash {
+    justify-self: start; padding: 10px 18px 10px 40px; border-radius: var(--r-pill);
+    background: var(--surface); color: var(--ink); font-size: 15px; position: relative;
+}
+.flash::before {
+    content: ""; position: absolute; left: 16px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+    border-radius: 50%; background: var(--moss);
+}
+.flash-error::before, .flash-warning::before { background: var(--coral); }
+
+.btn-danger { color: var(--coral); border-color: var(--coral); }
+.btn-danger:hover { color: var(--coral); border-color: var(--coral); background: rgba(244, 171, 149, .08); }
+.quiet-link { color: var(--ink-2); font-weight: 500; }
+.quiet-link:hover { color: var(--ink); }
+.inline-form { display: inline; }
+
+/* Sign in, sign up, password reset: one narrow card. Account settings: a wider one */
+.auth-page { max-width: 560px; }
+.auth-manage { max-width: 760px; }
+.auth-entrance > .flash-list, .auth-manage > .flash-list { margin-bottom: 18px; }
+.auth-page > .back-link { margin-bottom: 18px; }
+.auth-title { font-size: clamp(44px, 5vw, 60px); line-height: 1.02; margin-bottom: 14px; }
+.auth-lede { color: var(--ink-2); font-size: 17px; line-height: 1.6; margin-bottom: 26px; text-wrap: pretty; }
+.auth-page > p:not([class]) { color: var(--ink-2); margin-bottom: 18px; }
+.auth-page .subheading { margin: 30px 0 12px; }
+.auth-page form { display: grid; gap: 18px; }
+.auth-page .inline-form { display: inline; }
+.auth-field { display: grid; gap: 7px; }
+.auth-field label { font-weight: 600; font-size: 15px; }
+.auth-field input:not([type=checkbox]):not([type=radio]),
+.auth-field select, .auth-field textarea {
+    width: 100%; min-height: 50px; padding: 0 20px;
+    background: var(--surface); border: 1px solid var(--field-line); border-radius: var(--r-pill);
+    font-size: 17px; color: var(--ink);
+}
+.auth-field input::placeholder { color: var(--ink-2); opacity: 1; }
+.auth-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(245, 204, 114, .28); }
+.auth-field.has-error input { border-color: var(--coral); }
+.auth-field.is-check { display: flex; align-items: center; gap: 10px; }
+.auth-field.is-check label { font-weight: 500; }
+.auth-field input[type=checkbox], .auth-field input[type=radio] { width: 20px; height: 20px; accent-color: var(--accent); }
+.auth-help { font-size: 14px; color: var(--ink-2); }
+.auth-help ul { margin: 4px 0 0 18px; display: grid; gap: 2px; }
+.auth-page .errorlist { list-style: none; color: var(--coral); font-size: 14px; font-weight: 600; }
+.auth-alert {
+    padding: 12px 18px; border-radius: var(--r-tile); color: var(--coral);
+    background: rgba(244, 171, 149, .08); box-shadow: inset 0 0 0 1px var(--coral);
+}
+.auth-alert .errorlist { color: var(--coral); }
+.auth-page form .btn-primary { justify-self: start; min-width: 160px; }
+.auth-buttons, .auth-page form.auth-buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.auth-rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
+.auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 22px; font-size: 15px; color: var(--ink-2); }
+
+/* "Continue with Google", above the email form, and the rule between them */
+.provider-list { display: grid; gap: 10px; }
+.auth-page .provider-form { display: block; }
+.provider-btn { width: 100%; min-height: 50px; gap: 12px; }
+.provider-logo { width: 18px; height: 18px; flex: none; }
+.auth-or {
+    display: flex; align-items: center; gap: 14px; margin: 22px 0 18px;
+    font-size: 14px; color: var(--ink-2);
+}
+.auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+
+/* Email addresses: verified or not */
+.tag-verified { color: var(--moss); background: transparent; box-shadow: inset 0 0 0 1px var(--moss); }
+.tag-unverified { color: var(--ink-2); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* The account page */
+.account-hero { max-width: 760px; margin-bottom: 32px; }
+.account-hero .display { font-size: clamp(44px, 5.5vw, 72px); line-height: 1; margin-bottom: 16px; }
+.account-counts { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.account-counts a {
+    display: inline-flex; align-items: baseline; gap: 6px; padding: 9px 16px; border-radius: var(--r-pill);
+    background: var(--surface); color: var(--ink); text-decoration: none; font-size: 15px;
+}
+.account-counts a:hover { background: var(--surface-2); color: var(--ink); }
+.account-counts b { font-family: var(--mono); font-weight: 500; }
+.account-section { margin-top: 20px; scroll-margin-top: 20px; }
+.account-section > .heading { margin-bottom: 16px; }
+.account-section .subheading { margin: 18px 0 8px; font-size: 22px; }
+.account-section > .muted { max-width: 62ch; }
+
+.my-birds { list-style: none; display: grid; }
+.my-bird {
+    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: baseline;
+    padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.my-birds .my-bird:last-child { border-bottom: none; }
+.found-mark, .saved-mark { align-self: center; width: 22px; height: 22px; display: grid; place-items: center; }
+.found-mark { color: var(--moss); }
+.saved-mark { color: var(--accent); }
+.found-mark svg, .saved-mark svg { width: 16px; height: 16px; }
+.my-bird-names { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.my-bird-names a { font-family: var(--serif); font-size: 21px; color: var(--ink); text-decoration: none; }
+.my-bird-names a:hover { color: var(--accent-hover); text-decoration: underline; }
+.my-bird-names .sci { color: var(--ink-2); font-size: 15px; }
+.my-bird-when { font-family: var(--mono); font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.my-bird-actions { display: flex; gap: 16px; grid-column: 3 / 5; justify-self: end; }
+.more-birds { margin-top: 4px; }
+.more-birds > summary {
+    display: inline-flex; list-style: none; cursor: pointer; margin: 10px 0 6px;
+    color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: .18em; text-decoration-thickness: 1px;
+}
+.more-birds > summary::-webkit-details-marker { display: none; }
+.more-birds .when-open, .more-birds[open] .when-closed { display: none; }
+.more-birds[open] .when-open { display: inline; }
+.more-birds[open] > summary { order: 2; }
+.more-birds[open] { display: flex; flex-direction: column; }
+
+.trip-list, .place-history { list-style: none; display: grid; }
+.trip-item {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline;
+    padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.trip-item:last-child { border-bottom: none; }
+.trip-place { font-family: var(--serif); font-size: 21px; color: var(--ink); text-decoration: none; }
+.trip-place:hover { color: var(--accent-hover); text-decoration: underline; }
+.trip-when { grid-row: 2; font-size: 14px; color: var(--ink-2); }
+.trip-item form { grid-row: 1 / 3; grid-column: 2; align-self: center; }
+.place-history li {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 16px;
+    padding: 9px 0; border-bottom: 1px solid var(--line);
+}
+.place-history li:last-child { border-bottom: none; }
+.place-history a { min-width: 0; overflow-wrap: anywhere; }
+.place-history + .muted, .place-history + form { margin-top: 14px; }
+.account-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 24px; margin-bottom: 22px; }
+.account-facts dt { font-weight: 600; }
+.account-facts dd { color: var(--ink-2); overflow-wrap: anywhere; }
+.account-buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* A bird's page: Mark as found, Want to see */
+.bird-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 18px; }
+.bird-lists-form { display: contents; }
+.list-btn {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 18px;
+    border-radius: var(--r-pill); border: 1px solid var(--line); background: transparent; cursor: pointer;
+    color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; line-height: 1.2;
+}
+.list-btn svg { width: 16px; height: 16px; flex: none; }
+.list-btn:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); }
+.list-btn.is-saved { border-color: var(--accent); color: var(--accent); }
+.list-btn.is-saved:hover { color: var(--accent-hover); }
+.list-btn[disabled] { opacity: .65; cursor: progress; }
+.found-status {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 18px;
+    border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--moss); color: var(--moss);
+    font-size: 15px; font-weight: 600;
+}
+.found-status svg { width: 16px; height: 16px; flex: none; }
+.bird-lists-note { flex-basis: 100%; font-size: 14px; color: var(--ink-2); }
+.bird-lists-status { text-align: left; color: var(--ink-2); min-height: 0; margin-top: 8px; font-size: 14px; }
+.bird-lists-status:empty { display: none; }
+.bird-lists-status.is-error { color: var(--coral); }
+
+/* The Birds page: a found bird's check, a bird to see */
+.tag-found, .tag-want { display: inline-flex; align-items: center; gap: 4px; }
+.bird-row-names .tag { margin-left: 8px; vertical-align: 2px; }
+.tag-found { color: var(--moss); background: transparent; box-shadow: inset 0 0 0 1px var(--moss); }
+.tag-found svg { width: 12px; height: 12px; }
+.tag-want { color: var(--accent); background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Results: found birds carry a check on their photo and a moss edge */
+.tile.is-found { border-color: rgba(181, 214, 143, .45); }
+.tile.is-found:hover { border-color: var(--moss); }
+.tile-mark {
+    position: absolute; left: 10px; top: 10px; z-index: 1;
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 10px;
+    border-radius: var(--r-pill); background: rgba(28, 48, 45, .9);
+    font-size: 13px; font-weight: 700; line-height: 1.3;
+}
+.tile-mark svg { width: 14px; height: 14px; flex: none; }
+.tile-found { color: var(--moss); }
+.tile-want { color: var(--accent); }
+.found-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; color: var(--ink-2); }
+
+/* Results: Save trip beside New search */
+.results-actions { display: flex; flex-wrap: wrap; gap: 10px; flex-shrink: 0; margin-top: 30px; }
+.results-head .results-actions .new-search { margin-top: 0; }
+.save-trip svg { width: 16px; height: 16px; flex: none; }
+.save-trip.is-saved { border-color: var(--accent); color: var(--accent); }
+.save-trip.is-saved:hover { color: var(--accent-hover); }
+
+/* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
 @media (max-width: 900px) {
@@ -1070,6 +1272,22 @@ input[type=range] { accent-color: var(--accent); }
     /* Unusual visitors scroll sideways instead of stacking */
     .unusual-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); }
     .unusual-list li { flex-shrink: 0; }
+}
+
+/* Accounts on a phone: Sign in / Account beside the wordmark, the page links
+   in their own row beneath; lists fold their dates and buttons under the name */
+@media (max-width: 640px) {
+    .site-links { order: 2; margin-left: 0; }
+    .nav-account { margin-left: auto; padding: 8px 14px; font-size: 14px; }
+    .my-bird { grid-template-columns: 22px minmax(0, 1fr) auto; }
+    .my-bird-when { grid-column: 2; grid-row: 2; }
+    .my-bird > form { grid-column: 3; grid-row: 1; }
+    .my-bird-actions { grid-column: 2 / 4; grid-row: 2; justify-self: start; }
+    .auth-links { flex-direction: column; }
+    .results-actions { margin-top: 12px; }
+    .tile-mark { left: 6px; top: 6px; padding: 4px 10px 4px 8px; font-size: 12px; }
+    .account-facts { grid-template-columns: 1fr; gap: 2px; }
+    .account-facts dd + dt { margin-top: 10px; }
 }
 
 /* --------------------------------------------------------------------------

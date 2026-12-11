@@ -1,0 +1,5 @@
+{% extends "allauth/layouts/base.html" %}
+{# Email addresses, password, connected accounts: reached from the account page #}
+{% block page_class %} auth-page auth-manage{% endblock %}
+{% block content_top %}<a class="back-link" href="{% url 'users:account' %}">Back to your account</a>{% endblock %}
+{% block content %}{% endblock %}

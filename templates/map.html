@@ -628,7 +628,9 @@ function renderRecent(current) {
     var now = ul.querySelector('[aria-current="true"]');
     if (hadFocus && now) now.focus();
 }
+var searchedHere = false;
 function rememberPlace(lat, lon, name) {
+    searchedHere = true;
     Places.record({name: name, lat: lat, lon: lon});
     var seen = recentPlaces.some(function(p) { return p.name === name; });
     recentPlaces = recentPlaces.map(function(p) {
@@ -638,6 +640,13 @@ function rememberPlace(lat, lon, name) {
     renderRecent(name);
 }
 renderRecent(null);
+// Signed in: places searched on other devices arrive once the account answers,
+// unless this visit has already used the chips (they don't move under the pointer)
+Places.onChange(function() {
+    if (searchedHere) return;
+    recentPlaces = Places.recent(5);
+    renderRecent(null);
+});
 
 var searchBtn = document.getElementById("search-btn");
 var mapStatus = document.getElementById("map-status");

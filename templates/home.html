@@ -152,6 +152,8 @@
     }
 
     renderHistory();
+    // Signed in: places searched on other devices arrive once the account answers
+    Places.onChange(renderHistory);
 
     // Suggestions: past searches as you type, then matching places
     var placeSearch = Places.attach({

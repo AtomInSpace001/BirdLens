@@ -59,6 +59,8 @@ jobs:
             tests: sightings.tests.test_local_rates sightings.tests.test_scorer sightings.tests.test_sources sightings.tests.test_taxon_profile birds.tests.test_ranking
           - feature: Look and feel
             tests: birds.tests.test_theme
+          - feature: Accounts
+            tests: users
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -127,10 +129,26 @@ jobs:
   production:
     name: Production build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    # Production runs on Postgres, so this job does too
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: birdlens
+          POSTGRES_USER: birdlens
+          POSTGRES_PASSWORD: birdlens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U birdlens -d birdlens"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       DJANGO_DEBUG: "0"
       DJANGO_ALLOWED_HOSTS: 127.0.0.1,localhost
+      DATABASE_URL: postgres://birdlens:birdlens@127.0.0.1:5432/birdlens
+      # Sign-up sends a confirmation email; here it goes nowhere
+      DJANGO_EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -144,13 +162,21 @@ jobs:
         run: echo "DJANGO_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" >> "$GITHUB_ENV"
       - name: Deployment checklist
         run: python manage.py check --deploy --fail-level WARNING
+      - name: Account tests on Postgres
+        env:
+          DJANGO_DEBUG: "1"  # the tests talk plain HTTP
+        run: python manage.py test users --verbosity 2
       - name: Collect static files
         run: python manage.py collectstatic --noinput
+      - name: Migrate and make the cache table
+        run: |
+          python manage.py migrate --noinput
+          python manage.py createcachetable
       - name: Serve with Gunicorn and load the pages
         env:
           DJANGO_SECURE_SSL_REDIRECT: "0"  # this check talks plain HTTP
         run: |
-          gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 2 > gunicorn.log 2>&1 &
+          gunicorn config.wsgi --config gunicorn.conf.py > gunicorn.log 2>&1 &
           echo $! > gunicorn.pid
           for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/ && break; sleep 0.5; done
           for path in / /map/ /results/; do
@@ -167,8 +193,36 @@ jobs:
           test -n "$leaflet"
           curl -fsS -o /dev/null "http://127.0.0.1:8000$leaflet"
           echo "$leaflet -> 200"
+      - name: Sign up, mark a bird found, delete the account
+        run: python scripts/smoke_test.py http://127.0.0.1:8000 --forwarded-https
       - name: Gunicorn log
         if: always()
         run: |
           cat gunicorn.log 2>/dev/null || true
           kill "$(cat gunicorn.pid 2>/dev/null)" 2>/dev/null || true
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the image
+        run: docker build --tag birdlens:ci .
+      - name: Run it and load the pages
+        run: |
+          docker run --detach --name birdlens --publish 8000:8000 \
+            --env DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+            --env DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost \
+            --env DJANGO_SECURE_SSL_REDIRECT=0 \
+            --env DJANGO_EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend \
+            birdlens:ci
+          for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8000/healthz/ && break; sleep 1; done
+          python3 scripts/smoke_test.py http://127.0.0.1:8000 --forwarded-https
+      - name: The image holds no local data or secrets
+        run: |
+          docker run --rm --entrypoint sh birdlens:ci -c \
+            'test ! -e db.sqlite3 && test ! -e .env && test ! -e venv && test -z "$(find /app /data -name "*.parquet")"'
+      - name: Container log
+        if: always()
+        run: docker logs birdlens 2>&1 || true

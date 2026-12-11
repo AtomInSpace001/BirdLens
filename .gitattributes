@@ -1,0 +1,5 @@
+# Files that run inside the Linux container keep Unix line endings, even when
+# checked out on Windows
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf

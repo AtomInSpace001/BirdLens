@@ -23,3 +23,15 @@ flatbuffers==25.12.19
 # Production: static files served by the app itself, and a WSGI server
 whitenoise==6.12.0
 gunicorn==27.0.1
+
+# Accounts: email and password, and Google (django-allauth, with what its
+# Google sign-in needs)
+django-allauth[socialaccount]==65.23.1
+oauthlib==4.0.1
+PyJWT==2.15.1
+cryptography==51.0.1
+
+# Production database: DATABASE_URL picks it; Postgres through psycopg
+dj-database-url==3.1.2
+psycopg==3.3.10
+psycopg-binary==3.3.10

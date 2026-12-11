@@ -1,0 +1,27 @@
+{% comment %}
+A bird page's list buttons: Mark as found, and Want to see. Signed out, they
+lead to sign in and back. users.views.bird_update_view redraws this after
+each change, so the page and the update always agree.
+Needs: scientific_name, common_name, my_bird (None when signed out), back.
+{% endcomment %}
+<div class="bird-lists" id="bird-lists">
+{% if my_bird is None %}
+    <a class="list-btn" href="{% url 'account_login' %}?next={{ back|urlencode }}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Mark as found</a>
+    <a class="list-btn" href="{% url 'account_login' %}?next={{ back|urlencode }}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Want to see</a>
+    <p class="bird-lists-note">Sign in to keep lists of the birds you've found and want to see.</p>
+{% else %}
+    <form method="post" action="{% url 'users:bird_update' scientific_name %}" class="bird-lists-form">
+        {% csrf_token %}
+        <input type="hidden" name="common_name" value="{{ common_name }}">
+        <input type="hidden" name="next" value="{{ back }}">
+        <input type="hidden" name="found_on" value="" data-today>
+        {% if my_bird.found %}
+        <span class="found-status"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Found on {{ my_bird.found_on_text }}</span>
+        <button type="submit" name="action" value="not-found" class="link-btn quiet-link">Undo<span class="sr-only">: take it off the birds you've found</span></button>
+        {% else %}
+        <button type="submit" name="action" value="found" class="list-btn"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Mark as found</button>
+        <button type="submit" name="action" value="{% if my_bird.saved %}unsave{% else %}save{% endif %}" class="list-btn{% if my_bird.saved %} is-saved{% endif %}" aria-pressed="{% if my_bird.saved %}true{% else %}false{% endif %}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="{% if my_bird.saved %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Want to see</button>
+        {% endif %}
+    </form>
+{% endif %}
+</div>

@@ -33,7 +33,27 @@
             New to bird photography? <a href="{% url 'birds:learn' %}">Start here</a>
         </p>
     </div>
-    <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
+    <div class="results-actions">
+        {% if user.is_authenticated %}
+        <form method="post" action="{% url 'users:trip_save' %}" id="save-trip">
+            {% csrf_token %}
+            <input type="hidden" name="place_name" value="{{ display_name }}">
+            <input type="hidden" name="lat" value="{{ lat }}">
+            <input type="hidden" name="lon" value="{{ lon }}">
+            <input type="hidden" name="radius" value="{{ radius }}">
+            <input type="hidden" name="date" value="{{ target_date }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if trip_saved %}
+            <a class="btn btn-quiet save-trip is-saved" href="{% url 'users:account' %}#trips"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Trip saved</a>
+            {% else %}
+            <button type="submit" class="btn btn-quiet save-trip"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Save trip</button>
+            {% endif %}
+        </form>
+        {% else %}
+        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Save trip</a>
+        {% endif %}
+        <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
+    </div>
 </header>
 
 {# ── Conditions: light ribbon + weather ──────────────────────────────────── #}
@@ -129,6 +149,10 @@
                     aria-pressed="false" onclick="applyFilter(this)">Photogenic</button>
         </div>
     </div>
+    <p class="found-line" id="found-line" hidden>
+        <span id="found-count"></span>
+        <button type="button" class="chip" id="hide-found" aria-pressed="false">Hide birds you've found</button>
+    </p>
     <p class="water-note" id="water-notice" hidden>No water within this radius, so waterbirds rank lower.</p>
     <p class="water-note" id="data-notice" hidden></p>
     <p class="water-note" id="history-notice" hidden>This day is more than four weeks away, so rankings come from past years' records for this time of year, not this week's sightings.</p>
@@ -177,9 +201,10 @@
 }());
 
 // ── Filter state ─────────────────────────────────────────────────────────────
-var _fType = "cat", _fVal = "all";
+var _fType = "cat", _fVal = "all", _hideFound = false;
 
 function _cardVisible(el) {
+    if (_hideFound && el.classList.contains("is-found")) return false;
     if (_fVal === "all") return true;
     if (_fType === "photo") return el.dataset.photoAppeal === "high";
     return el.dataset.cat === _fVal;
@@ -346,6 +371,37 @@ document.addEventListener("DOMContentLoaded", function() {
                         .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     }
     var CONF = { high: 3, medium: 2, low: 1 };
+    var CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    var BOOKMARK = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+    // Signed in: the birds this person has found and wants to see, by scientific name
+    var MY_BIRDS_URL = {% if user.is_authenticated %}"{% url 'users:my_birds' %}"{% else %}null{% endif %};
+    var mine = {found: {}, saved: {}};
+    var mineLoaded = !MY_BIRDS_URL ? Promise.resolve() :
+        fetch(MY_BIRDS_URL, {credentials: "same-origin"})
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(d) {
+                if (!d) return;
+                (d.found || []).forEach(function(s) { mine.found[s] = true; });
+                (d.saved || []).forEach(function(s) { mine.saved[s] = true; });
+            })
+            .catch(function() { /* the list still shows, unmarked */ });
+
+    function showFoundLine() {
+        var n = pool.filter(function(c) { return mine.found[c.scientific_name]; }).length;
+        if (!n) return;
+        document.getElementById("found-count").textContent =
+            n === pool.length ? "You've found all of them." : "You've found " + n + " of them.";
+        document.getElementById("found-line").hidden = false;
+    }
+    document.getElementById("hide-found").addEventListener("click", function() {
+        _hideFound = !_hideFound;
+        this.setAttribute("aria-pressed", _hideFound ? "true" : "false");
+        this.classList.toggle("is-selected", _hideFound);
+        document.querySelectorAll(".species-card-link").forEach(function(el) {
+            el.style.display = _cardVisible(el) ? "" : "none";
+        });
+    });
 
     function evidence(c) {
         if (c.has_recent && c.has_historical) return "Seen recently and in past years";
@@ -377,10 +433,17 @@ document.addEventListener("DOMContentLoaded", function() {
         var label = (c.common_name || c.scientific_name) + ", " + c.scientific_name +
                     ". Score " + score.toFixed(2) + ", " + conf + " confidence.";
 
-        return '<a href="' + esc(c.detail_url) + '" class="tile species-card-link' + (c.habitat_filtered ? " is-dim" : "") + '"'
+        // The person's own lists: a found bird is marked found, one they want to see says so
+        var found = !!mine.found[c.scientific_name];
+        var wanted = !found && !!mine.saved[c.scientific_name];
+        var mark = "";
+        if (found) { mark = '<span class="tile-mark tile-found">' + CHECK + 'Found</span>'; label += " You've found it."; }
+        else if (wanted) { mark = '<span class="tile-mark tile-want">' + BOOKMARK + 'Want to see</span>'; label += " On your want-to-see list."; }
+
+        return '<a href="' + esc(c.detail_url) + '" class="tile species-card-link' + (c.habitat_filtered ? " is-dim" : "") + (found ? " is-found" : "") + '"'
             + ' data-cat="' + esc(c.category) + '" data-photo-appeal="' + esc(c.photo_appeal) + '"'
             + ' aria-label="' + esc(label) + '">'
-            + '<div class="tile-photo">' + photo + '</div>'
+            + '<div class="tile-photo">' + photo + mark + '</div>'
             + '<div class="tile-body">'
             +   '<h3 class="tile-name">' + esc(c.common_name || c.scientific_name) + '</h3>'
             +   '<p class="tile-sci sci">' + esc(c.scientific_name) + '</p>'
@@ -455,11 +518,13 @@ document.addEventListener("DOMContentLoaded", function() {
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.json();
         })
+        .then(function(data) { return mineLoaded.then(function() { return data; }); })
         .then(function(data) {
             grid.querySelectorAll(".sk-tile").forEach(function(el) { el.remove(); });
             pool = data.cards || [];
             var total = data.total_species != null ? data.total_species : pool.length;
             heading.textContent = total + " species to look for";
+            showFoundLine();
 
             if (!data.has_water) document.getElementById("water-notice").hidden = false;
             if (data.uses_recent_sightings === false) document.getElementById("history-notice").hidden = false;
@@ -487,6 +552,34 @@ document.addEventListener("DOMContentLoaded", function() {
             errBox.textContent = "Couldn't load birds for this place. Check your connection, then reload the page.";
             errBox.hidden = false;
         });
+}());
+
+// ── Save trip: kept without reloading; the button becomes a link to the trips ─
+(function() {
+    var form = document.getElementById("save-trip");
+    var button = form && form.querySelector("button");
+    if (!button || !window.fetch) return;
+    form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        button.disabled = true;
+        fetch(form.getAttribute("action"), {method: "POST", body: new FormData(form), credentials: "same-origin",
+                            headers: {"Accept": "application/json"}})
+            .then(function(r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+            .then(function() {
+                var link = document.createElement("a");
+                link.className = "btn btn-quiet save-trip is-saved";
+                link.href = "{% url 'users:account' %}#trips";
+                link.innerHTML = button.innerHTML.replace('fill="none"', 'fill="currentColor"');
+                link.lastChild.textContent = "Trip saved";
+                button.replaceWith(link);
+                link.focus();
+            })
+            .catch(function() {
+                // Fall back to the plain form, which comes back to this page
+                button.disabled = false;
+                form.submit();
+            });
+    });
 }());
 
 // ── About this place ─────────────────────────────────────────────────────────

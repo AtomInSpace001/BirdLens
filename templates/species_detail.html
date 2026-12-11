@@ -31,6 +31,8 @@
         {% if field_notes.family %}<p class="kicker family-line">Family: {{ field_notes.about }}</p>{% endif %}
         <h1 class="display">{{ common_name|default:scientific_name }}</h1>
         <p class="sci">{{ scientific_name }}</p>
+        {% include "users/_bird_lists.html" %}
+        <p class="form-status bird-lists-status" id="bird-lists-status" role="status"></p>
 
         {% if lat is not None %}
         <p class="presence">
@@ -423,6 +425,57 @@
             if (season) season.textContent = "Couldn't load past years' checklists. Reload the page to try again.";
             document.getElementById("listen-status").textContent = "Couldn't load recordings. Reload the page to try again.";
         });
+}());
+</script>
+<script>
+// Found and Want to see: saved without reloading the page. The buttons come
+// back drawn by the server, from the same template the page used.
+(function() {
+    var status = document.getElementById("bird-lists-status");
+    var SAID = {
+        "found": "Added to the birds you've found.",
+        "not-found": "Taken off the birds you've found.",
+        "save": "Added to the birds you want to see.",
+        "unsave": "Taken off the birds you want to see."
+    };
+    function today() {
+        var d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+    function wire(focusAfter) {
+        var box = document.getElementById("bird-lists");
+        box.querySelectorAll("input[data-today]").forEach(function(input) { input.value = today(); });
+        var form = box.querySelector("form");
+        if (focusAfter) {
+            var first = box.querySelector("button, a");
+            if (first) first.focus();
+        }
+        if (!form || !window.fetch) return;
+        form.addEventListener("submit", function(e) {
+            var button = e.submitter;
+            if (!button || !button.name) return;
+            e.preventDefault();
+            var data = new FormData(form);
+            data.append(button.name, button.value);
+            var buttons = form.querySelectorAll("button");
+            buttons.forEach(function(b) { b.disabled = true; });
+            fetch(form.getAttribute("action"), {method: "POST", body: data, credentials: "same-origin",
+                                headers: {"Accept": "application/json"}})
+                .then(function(r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+                .then(function(answer) {
+                    box.outerHTML = answer.html;
+                    wire(true);
+                    status.classList.remove("is-error");
+                    status.textContent = SAID[button.value] || "";
+                })
+                .catch(function() {
+                    buttons.forEach(function(b) { b.disabled = false; });
+                    status.classList.add("is-error");
+                    status.textContent = "Couldn't save that. Check your connection and try again.";
+                });
+        });
+    }
+    wire(false);
 }());
 </script>
 {% endblock %}

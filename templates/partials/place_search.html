@@ -2,7 +2,9 @@
 Place search shared by Plan a shoot and the Hotspot map, like a search engine's box:
 an empty box offers the places searched most, typing shows matching past searches
 at once and then matching places from the place search. Past searches are kept
-in this browser only, and both pages read and add to the same list.
+in this browser, and both pages read and add to the same list. Signed in, the
+list is also kept with the account (users/places.py), so it follows the person
+to other devices; "My location" never leaves the device that found it.
 {% endcomment %}
 <script>
 window.BirdLensPlaces = (function () {
@@ -11,6 +13,10 @@ window.BirdLensPlaces = (function () {
     var MAX = 30;
     var HERE = "My location";            // its coordinates go stale, so it's never suggested
     var GEOCODE_URL = "{% url 'locations:geocode' %}";
+    var SYNC_URL = {% if user.is_authenticated %}"{% url 'users:places' %}"{% else %}null{% endif %};
+    var SYNCED_KEY = "birdlens_places_synced";   // this tab's last sync, in sessionStorage
+    var SYNC_EVERY = 2 * 60 * 1000;
+    var listeners = [];
 
     function read(key) {
         try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (e) { return null; }
@@ -66,6 +72,37 @@ window.BirdLensPlaces = (function () {
         if (date) entry.date = date;
         list.push(entry);
         write(trim(list));
+        // The page may be leaving for the results: keepalive lets the request finish
+        if (place.name !== HERE) sync(true);
+    }
+
+    // Signed in: send this browser's list, keep the account's merged one.
+    // Sending the same list twice changes nothing on the server.
+    function sync(leaving) {
+        if (!SYNC_URL || !window.fetch) return;
+        var token = document.querySelector('meta[name="csrf-token"]');
+        fetch(SYNC_URL, {
+            method: "POST", credentials: "same-origin", keepalive: !!leaving,
+            headers: {"Content-Type": "application/json", "X-CSRFToken": token ? token.content : ""},
+            body: JSON.stringify({places: load().filter(suggestible)})
+        })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data || !Array.isArray(data.places)) return;
+                var here = load().filter(function (p) { return !suggestible(p); });
+                write(trim(data.places.filter(valid).concat(here)));
+                try { sessionStorage.setItem(SYNCED_KEY, String(Date.now())); } catch (e) { /* storage blocked */ }
+                listeners.forEach(function (fn) { fn(); });
+            })
+            .catch(function () { /* this browser's list still works */ });
+    }
+    // Pages that show recent places redraw them when the account's list arrives
+    function onChange(fn) { listeners.push(fn); }
+
+    if (SYNC_URL) {
+        var last = 0;
+        try { last = Number(sessionStorage.getItem(SYNCED_KEY)) || 0; } catch (e) { /* storage blocked */ }
+        if (Date.now() - last > SYNC_EVERY) sync(false);
     }
 
     function fold(s) {
@@ -216,6 +253,6 @@ window.BirdLensPlaces = (function () {
     }
 
     return {record: record, recent: recent, mostSearched: mostSearched, matching: matching,
-            find: find, attach: attach};
+            find: find, attach: attach, onChange: onChange};
 }());
 </script>

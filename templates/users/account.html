@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Your account — BirdLens{% endblock %}
+
+{% block content %}
+<section class="account-hero">
+    <p class="kicker">Your BirdLens</p>
+    <h1 class="display">Your <em>birds</em>, trips and places</h1>
+    <p class="lede">Signed in as {{ user.email|default:user.username }}. Everything here follows you to any device you sign in on.</p>
+    <ul class="account-counts" aria-label="At a glance">
+        <li><a href="#found"><b>{{ found|length }}</b> {% if found|length == 1 %}bird{% else %}birds{% endif %} found</a></li>
+        <li><a href="#saved"><b>{{ saved|length }}</b> to see</a></li>
+        <li><a href="#trips"><b>{{ upcoming_trips|length }}</b> upcoming {% if upcoming_trips|length == 1 %}trip{% else %}trips{% endif %}</a></li>
+    </ul>
+</section>
+
+<section class="card account-section" id="found" aria-labelledby="found-h">
+    <h2 class="heading" id="found-h">Birds you've found</h2>
+    {% if found %}
+    <ol class="my-birds">
+        {% for b in found_first %}{% include "users/_found_bird.html" %}{% endfor %}
+    </ol>
+    {% if found_rest %}
+    <details class="more-birds">
+        <summary><span class="when-closed">Show all {{ found|length }}</span><span class="when-open">Show fewer</span></summary>
+        <ol class="my-birds" start="{{ found_first|length|add:1 }}">
+            {% for b in found_rest %}{% include "users/_found_bird.html" %}{% endfor %}
+        </ol>
+    </details>
+    {% endif %}
+    {% else %}
+    <p class="muted">None yet. When you see a bird, open its page and press <b>Mark as found</b>. Found birds get a check on every list, so the ones you still need stand out.</p>
+    {% endif %}
+</section>
+
+<section class="card account-section" id="saved" aria-labelledby="saved-h">
+    <h2 class="heading" id="saved-h">Birds you want to see</h2>
+    {% if saved %}
+    <ol class="my-birds">
+        {% for b in saved %}
+        <li class="my-bird">
+            <span class="saved-mark" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+            <span class="my-bird-names">
+                <a href="{% url 'birds:species_detail' b.scientific_name %}">{{ b.common_name }}</a>
+                <span class="sci">{{ b.scientific_name }}</span>
+            </span>
+            <span class="my-bird-actions">
+                <form method="post" action="{% url 'users:bird_update' b.scientific_name %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="found">
+                    <input type="hidden" name="found_on" value="" data-today>
+                    <input type="hidden" name="next" value="{% url 'users:account' %}#saved">
+                    <button type="submit" class="link-btn">Found it<span class="sr-only">: {{ b.common_name }}</span></button>
+                </form>
+                <form method="post" action="{% url 'users:bird_update' b.scientific_name %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="unsave">
+                    <input type="hidden" name="next" value="{% url 'users:account' %}#saved">
+                    <button type="submit" class="link-btn quiet-link">Remove<span class="sr-only"> {{ b.common_name }} from birds you want to see</span></button>
+                </form>
+            </span>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="muted">None yet. Press <b>Want to see</b> on a bird's page to keep it here until you find it.</p>
+    {% endif %}
+</section>
+
+<section class="card account-section" id="trips" aria-labelledby="trips-h">
+    <h2 class="heading" id="trips-h">Trips</h2>
+    {% if upcoming_trips or past_trips %}
+    {% if upcoming_trips %}
+    <h3 class="subheading">Coming up</h3>
+    <ul class="trip-list">
+        {% for t in upcoming_trips %}{% include "users/_trip.html" %}{% endfor %}
+    </ul>
+    {% endif %}
+    {% if past_trips %}
+    <h3 class="subheading">Past</h3>
+    <ul class="trip-list">
+        {% for t in past_trips %}{% include "users/_trip.html" %}{% endfor %}
+    </ul>
+    {% endif %}
+    {% else %}
+    <p class="muted">None yet. On a place's results, press <b>Save trip</b> to keep the place, the day and how far around it.</p>
+    {% endif %}
+</section>
+
+<section class="card account-section" id="places" aria-labelledby="places-h">
+    <h2 class="heading" id="places-h">Places you've searched</h2>
+    {% if places %}
+    <ul class="place-history">
+        {% for p in places %}
+        <li><a href="{{ p.results_url }}">{{ p.name }}</a><span class="muted small">{{ p.last_used|date:"M j" }}{% if p.count > 1 %} · {{ p.count }} searches{% endif %}</span></li>
+        {% endfor %}
+    </ul>
+    {% if place_count > places|length %}<p class="muted small">And {{ place_count|add:"-10" }} more, offered as you type in a place search.</p>{% endif %}
+    <form method="post" action="{% url 'users:places_clear' %}" class="inline-form" data-forgets-places>
+        {% csrf_token %}
+        <button type="submit" class="btn btn-quiet">Clear place history</button>
+    </form>
+    {% else %}
+    <p class="muted">None yet. Places you search for on Plan a shoot or the Hotspot map are kept here and offered as you type, on every device.</p>
+    {% endif %}
+</section>
+
+<section class="card account-section" id="settings" aria-labelledby="settings-h">
+    <h2 class="heading" id="settings-h">Signing in</h2>
+    <dl class="account-facts">
+        <dt>Email</dt>
+        <dd>{{ user.email|default:"None" }} <a href="{% url 'account_email' %}">Change</a></dd>
+        <dt>Password</dt>
+        <dd>{% if has_password %}<a href="{% url 'account_change_password' %}">Change password</a>{% else %}None yet. <a href="{% url 'account_set_password' %}">Set a password</a>{% endif %}</dd>
+        <dt>Google</dt>
+        <dd>{% if google_connected %}Connected.{% else %}Not connected.{% endif %} <a href="{% url 'socialaccount_connections' %}">Manage</a></dd>
+    </dl>
+    <div class="account-buttons">
+        <form method="post" action="{% url 'account_logout' %}" class="inline-form">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-quiet">Sign out</button>
+        </form>
+        <a class="btn btn-quiet btn-danger" href="{% url 'users:delete_account' %}">Delete account</a>
+    </div>
+</section>
+
+<script>
+// A bird found today is found on the visitor's own today, not the server's
+document.querySelectorAll("input[data-today]").forEach(function(input) {
+    var d = new Date();
+    input.value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+});
+</script>
+{% endblock %}

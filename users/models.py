@@ -1,2 +1,132 @@
+"""BirdLens accounts and what they keep.
 
-# Create your models here.
+Signing in is optional: every page works without an account. An account keeps
+a person's searched places, saved trips, and the birds they've found or want
+to see, so these follow them between devices.
+"""
+from django.conf import settings
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+from django.db.models.functions import Lower
+from django.urls import reverse
+from django.utils.http import urlencode
+
+
+def results_url(place_name: str, lat: float, lon: float, radius: int | None = None, day=None) -> str:
+    """The planner's results for a place, as the planner itself links to them."""
+    params = {"lat": lat, "lon": lon, "display_name": place_name}
+    if radius:
+        params["radius"] = radius
+    if day:
+        params["target_date"] = day.isoformat()
+    return reverse("birds:results") + "?" + urlencode(params)
+
+
+class User(AbstractUser):
+    """A BirdLens account. People sign in with their email address or with
+    Google; the username is only for the admin site, and is filled in for
+    them when they sign up."""
+
+    # Set when someone clears their place history, so a device that still
+    # has the old list can't send it back
+    places_cleared_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            # One account per email, whatever its capitals. Blank emails (an
+            # admin made from the command line without one) don't count.
+            models.UniqueConstraint(
+                Lower("email"),
+                condition=~models.Q(email=""),
+                name="users_user_email_unique",
+                violation_error_message="An account with this email address already exists.",
+            ),
+        ]
+
+
+class PlaceSearch(models.Model):
+    """A place this person searched for, kept with how often and how lately,
+    like the browser's own list of past searches (birdlens_places)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="place_searches")
+    name = models.CharField(max_length=300)
+    lat = models.FloatField()
+    lon = models.FloatField()
+    # The planner's radius in miles and visit day, when the search came from it
+    radius = models.PositiveSmallIntegerField(null=True, blank=True)
+    date = models.DateField(null=True, blank=True)
+    count = models.PositiveIntegerField(default=1)
+    last_used = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-last_used"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name"], name="users_placesearch_one_per_name"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def results_url(self) -> str:
+        """Birds here today, as far around it as it was last searched."""
+        return results_url(self.name, self.lat, self.lon, self.radius)
+
+
+class Trip(models.Model):
+    """A saved search: a place, how far around it, and the day of the visit.
+    The bird list itself isn't stored; opening the trip runs the search again."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trips")
+    place_name = models.CharField(max_length=300)
+    lat = models.FloatField()
+    lon = models.FloatField()
+    radius = models.PositiveSmallIntegerField()
+    date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "lat", "lon", "radius", "date"], name="users_trip_one_per_search",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.place_name}, {self.date}"
+
+    @property
+    def results_url(self) -> str:
+        return results_url(self.place_name, self.lat, self.lon, self.radius, self.date)
+
+    @property
+    def short_name(self) -> str:
+        """The place's first two parts: "Cape May Point, Cape May County"."""
+        return ",".join(self.place_name.split(",")[:2])
+
+
+class UserBird(models.Model):
+    """A bird on someone's lists: found (with the day they found it) and/or
+    saved to see later. A row with neither is deleted."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="birds")
+    scientific_name = models.CharField(max_length=120)
+    common_name = models.CharField(max_length=120)
+    found_on = models.DateField(null=True, blank=True)
+    saved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["common_name"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "scientific_name"], name="users_userbird_one_per_bird"),
+        ]
+
+    def __str__(self):
+        return self.common_name
+
+    @property
+    def found(self) -> bool:
+        return self.found_on is not None

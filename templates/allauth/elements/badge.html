@@ -1,0 +1,1 @@
+{% load allauth %}<span class="tag{% if 'success' in attrs.tags %} tag-verified{% elif 'warning' in attrs.tags %} tag-unverified{% endif %}">{% slot %}{% endslot %}</span>

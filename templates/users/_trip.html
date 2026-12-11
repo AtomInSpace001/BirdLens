@@ -1,0 +1,8 @@
+<li class="trip-item">
+    <a class="trip-place" href="{{ t.results_url }}">{{ t.short_name }}</a>
+    <span class="trip-when">{{ t.date|date:"l, F j, Y" }} · within {{ t.radius }} miles</span>
+    <form method="post" action="{% url 'users:trip_delete' t.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="link-btn quiet-link">Delete<span class="sr-only"> the trip to {{ t.short_name }} on {{ t.date|date:"F j" }}</span></button>
+    </form>
+</li>

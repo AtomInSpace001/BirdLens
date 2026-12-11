@@ -1,0 +1,36 @@
+{% extends "account/base_entrance.html" %}
+{% load allauth account %}
+{% block head_title %}Sign in{% endblock head_title %}
+{% block content %}
+    <p class="kicker">Your BirdLens</p>
+    {% element h1 %}Sign in{% endelement %}
+    <p class="auth-lede">An account keeps the birds you've found, the ones you want to see, your trips and your places, on every device. BirdLens works the same without one.</p>
+
+    {% if SOCIALACCOUNT_ENABLED %}
+        {% include "socialaccount/snippets/provider_list.html" with process="login" %}
+    {% endif %}
+
+    {% if not SOCIALACCOUNT_ONLY %}
+        {% include "account/snippets/or_email.html" %}
+        {% url 'account_login' as login_url %}
+        {% element form form=form method="post" action=login_url tags="entrance,login" %}
+            {% slot body %}
+                {% csrf_token %}
+                {% element fields form=form unlabeled=False %}{% endelement %}
+                {{ redirect_field }}
+            {% endslot %}
+            {% slot actions %}
+                {% element button type="submit" tags="prominent,login" %}Sign in{% endelement %}
+            {% endslot %}
+        {% endelement %}
+        {# The password field's own help already links to the reset page #}
+        <p class="auth-links">
+            <span>New to BirdLens? <a href="{{ signup_url }}">Create an account</a></span>
+        </p>
+    {% endif %}
+
+    {% if LOGIN_BY_CODE_ENABLED %}
+        {% element hr %}{% endelement %}
+        {% element button href=request_login_code_url tags="outline" %}Email me a sign-in code{% endelement %}
+    {% endif %}
+{% endblock content %}

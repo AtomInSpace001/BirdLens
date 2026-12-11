@@ -1,0 +1,28 @@
+{% extends "account/base_entrance.html" %}
+{% load allauth %}
+{% block head_title %}Create an account{% endblock head_title %}
+{% block content %}
+    <p class="kicker">Your BirdLens</p>
+    {% element h1 %}Create an account{% endelement %}
+    <p class="auth-lede">Keep the birds you've found, the ones you want to see, your trips and your places, on every device. It's free, and BirdLens works the same without one.</p>
+
+    {% if SOCIALACCOUNT_ENABLED %}
+        {% include "socialaccount/snippets/provider_list.html" with process="login" %}
+    {% endif %}
+
+    {% if not SOCIALACCOUNT_ONLY %}
+        {% include "account/snippets/or_email.html" %}
+        {% url 'account_signup' as action_url %}
+        {% element form form=form method="post" action=action_url tags="entrance,signup" %}
+            {% slot body %}
+                {% csrf_token %}
+                {% element fields form=form unlabeled=False %}{% endelement %}
+                {{ redirect_field }}
+            {% endslot %}
+            {% slot actions %}
+                {% element button tags="prominent,signup" type="submit" %}Create account{% endelement %}
+            {% endslot %}
+        {% endelement %}
+    {% endif %}
+    <p class="auth-links"><span>Already have an account? <a href="{{ login_url }}">Sign in</a></span></p>
+{% endblock content %}

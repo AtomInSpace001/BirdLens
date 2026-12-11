@@ -53,6 +53,7 @@ from sightings.services.inaturalist import (
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
 from core.lookups import run_all
+from users.lists import found_and_saved, state_for
 from sightings.services.local_rates import (
     RENAMED,
     get_local_checklists,
@@ -456,6 +457,9 @@ def results_view(request):
         "lat": lat,
         "lon": lon,
         "display_name": display_name,
+        # Signed in: whether this search is already one of their trips
+        "trip_saved": request.user.is_authenticated and request.user.trips.filter(
+            lat=lat, lon=lon, radius=radius, date=target_date).exists(),
         "radius": radius,
         "radius_options": RADIUS_OPTIONS,
         "target_date": target_date.isoformat(),
@@ -635,6 +639,9 @@ def species_detail_view(request, scientific_name):
         })
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
+    # Mark as found / Want to see: this person's state, or None when signed out
+    context["my_bird"] = state_for(request.user, scientific_name)
+    context["back"] = request.get_full_path()
     if has_migration_data(_dataset_names(scientific_name, "")):
         context["migration_url"] = _migration_url(scientific_name, _search_from(request))
     return render(request, "species_detail.html", context)
@@ -757,9 +764,11 @@ BIRDS_SHOWN = 30          # birds a list shows before "Show all"
 MAP_SEARCH_SHOWN = 8      # birds the Migration page's search lists
 
 
-def _bird_rows(birds, shares: dict, week: int | None = None) -> list[dict]:
+def _bird_rows(birds, shares: dict, week: int | None = None, user=None) -> list[dict]:
     """What a list row shows for each bird: its names, family and group,
-    how commonly it's reported, and links to its page and migration map."""
+    how commonly it's reported, links to its page and migration map, and,
+    for someone signed in, whether they've found it or want to see it."""
+    found, saved = found_and_saved(user) if user is not None else (set(), set())
     rows = []
     for bird in birds:
         share = national_share(bird, shares)
@@ -774,6 +783,8 @@ def _bird_rows(birds, shares: dict, week: int | None = None) -> list[dict]:
             "share_text": share_text(bird, share) if shares else "",
             "detail_url": reverse("birds:species_detail", args=[bird.scientific_name]),
             "map_url": map_url,
+            "found": bird.scientific_name in found,
+            "saved": bird.scientific_name in saved,
         })
     return rows
 
@@ -835,7 +846,7 @@ def bird_index_view(request):
             for key, name in (("", "All"), *GROUPS)
             if not query or not key or key == group or counts.get(key)
         ],
-        "rows": _bird_rows(shown, shares),
+        "rows": _bird_rows(shown, shares, user=request.user),
         "total": f"{len(in_group):,}",
         "more": len(in_group) - len(shown),
         "show_all_url": _birds_url(query, group, show_all=True),

@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 import os
 from pathlib import Path
 
+import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -60,9 +61,18 @@ INSTALLED_APPS = [
     'locations',
     'sightings',
     'users',
+
+    # Sign-in: email and password, and Google (django-allauth)
+    'allauth',
+    'allauth.account',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.google',
 ]
 
 MIDDLEWARE = [
+    # First, so a platform's health probe is answered before the host check
+    # and the HTTPS redirect
+    'core.health.HealthCheckMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -70,12 +80,14 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
 ]
 
 if not DEBUG:
     # Serves collected static files in production without a separate web
     # server. In development, runserver serves them straight from static/.
-    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
+    MIDDLEWARE.insert(MIDDLEWARE.index('django.middleware.security.SecurityMiddleware') + 1,
+                      'whitenoise.middleware.WhiteNoiseMiddleware')
 
 ROOT_URLCONF = 'config.urls'
 
@@ -100,12 +112,95 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# DATABASE_URL picks the database, e.g. postgres://user:pass@host:5432/birdlens
+# or sqlite:////var/lib/birdlens/db.sqlite3. Without it: db.sqlite3 here.
+if os.environ.get("DATABASE_URL"):
+    DATABASES = {
+        "default": dj_database_url.parse(
+            os.environ["DATABASE_URL"],
+            conn_max_age=int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60")),
+            conn_health_checks=True,
+            ssl_require=_env_bool("DJANGO_DB_SSL_REQUIRE", False),
+        )
+    }
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
+
+# Cache: species scores, seasonal sightings, and allauth's limits on sign-in
+# attempts. Production shares one cache across every worker and server, kept
+# in the database (`manage.py createcachetable` makes its table). Local runs
+# keep it in memory.
+if _env_bool("DJANGO_DATABASE_CACHE", not DEBUG):
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "birdlens_cache",
+            "OPTIONS": {"MAX_ENTRIES": int(os.environ.get("DJANGO_CACHE_MAX_ENTRIES", "5000"))},
+        }
+    }
+
+
+# Accounts. Signing in is optional; an account keeps places, trips and birds.
+AUTH_USER_MODEL = "users.User"
+AUTHENTICATION_BACKENDS = [
+    # Usernames, for the admin site
+    "django.contrib.auth.backends.ModelBackend",
+    # Email addresses and Google, for everyone else
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+LOGIN_URL = "account_login"
+LOGIN_REDIRECT_URL = "users:account"
+ACCOUNT_LOGOUT_REDIRECT_URL = "birds:home"
+
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+ACCOUNT_FORMS = {"login": "users.forms.BirdLensLoginForm"}
+# A link to confirm the address is sent, but nothing waits on it
+ACCOUNT_EMAIL_VERIFICATION = os.environ.get("DJANGO_ACCOUNT_EMAIL_VERIFICATION", "optional")
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
+ACCOUNT_EMAIL_SUBJECT_PREFIX = "BirdLens: "
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = "http" if DEBUG else "https"
+ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
+
+# Google: shown only when both are set (console.cloud.google.com, an OAuth
+# client for a web application; the redirect URI is
+# https://<your domain>/accounts/google/login/callback/)
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+SOCIALACCOUNT_PROVIDERS = {
+    "google": {
+        "SCOPE": ["profile", "email"],
+        "AUTH_PARAMS": {"access_type": "online"},
+        "OAUTH_PKCE_ENABLED": True,
+        "APPS": [{"client_id": GOOGLE_CLIENT_ID, "secret": GOOGLE_CLIENT_SECRET, "key": ""}]
+        if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET else [],
     }
 }
+# Never sign someone in to an existing account just because a provider says
+# the email matches: they sign in with their password and connect Google there
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_STORE_TOKENS = False
+
+
+# Email: sign-up confirmations and password resets. Production sets an SMTP
+# server; without one, emails are only written to the log (see `check --deploy`).
+EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "")
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_PORT = int(os.environ.get("DJANGO_EMAIL_PORT", "587"))
+    EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = _env_bool("DJANGO_EMAIL_USE_TLS", True)
+    EMAIL_TIMEOUT = 10
+else:
+    EMAIL_BACKEND = os.environ.get("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", "BirdLens <noreply@localhost>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 
 # Password validation
@@ -172,6 +267,16 @@ if not DEBUG:
     # turn it on deliberately once the domain is final.
     SILENCED_SYSTEM_CHECKS = ["security.W021"]
 
+    # Everything to standard output, where hosts collect it. Errors include
+    # their tracebacks.
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"plain": {"format": "{levelname} {name}: {message}", "style": "{"}},
+        "handlers": {"stdout": {"class": "logging.StreamHandler", "formatter": "plain"}},
+        "root": {"handlers": ["stdout"], "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO")},
+    }
+
 
 # BirdLens data sources
 EBIRD_API_KEY = os.environ.get("EBIRD_API_KEY", "")
@@ -182,4 +287,4 @@ XENO_CANTO_API_KEY = os.environ.get("XENO_CANTO_API_KEY", "")
 # Folder holding rates20.parquet and denom20.parquet (local eBird encounter
 # rates). When either file is missing, scoring falls back to iNaturalist and
 # recent eBird data.
-BIRDLENS_DATA_DIR = os.environ.get("BIRDLENS_DATA_DIR", str(Path.home() / "BirdLensData"))
+BIRDLENS_DATA_DIR = os.environ.get("BIRDLENS_DATA_DIR") or str(Path.home() / "BirdLensData")
