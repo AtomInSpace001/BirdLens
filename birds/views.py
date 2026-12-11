@@ -227,7 +227,7 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
                  else f"the {n} grid squares your search touches (each 12 miles across)")
         local_note = (
             f"eBird checklists come from {where}, "
-            f"{_month_day(start)} to {_month_day(end)} in each year from 2013 to 2023."
+            f"{_month_day(start)} to {_month_day(end)} in each year from 2010 to 2025."
         )
 
     return {
@@ -399,7 +399,7 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         "expected_score": round(scores.get("expected", 0.0), 6),
         "confidence": scores.get("confidence", ""),
         "last_seen_date": ebird_info.get("last_seen_date"),
-        # Past years: iNaturalist records or local eBird checklists (2013-2023)
+        # Past years: iNaturalist records or local eBird checklists (2010-2025)
         "has_historical": scores.get("baseline", 0) > 0 or scores.get("local_rate", 0) > 0,
         "has_recent": scores.get("recent", 0) > 0,
         "habitat_filtered": False,

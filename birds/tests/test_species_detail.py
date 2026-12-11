@@ -223,7 +223,7 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.assertGreater(len(cells), 1)
         self.assertIn(f"the {len(cells)} grid squares your search touches", note)
         self.assertIn(f"{start.strftime('%B')} {start.day} to {end.strftime('%B')} {end.day}", note)
-        self.assertIn("2013 to 2023", note)
+        self.assertIn("2010 to 2025", note)
 
     def test_waterbird_breakdown_shows_the_penalty(self):
         response = self.page(SWAN[0])

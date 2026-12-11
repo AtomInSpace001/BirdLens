@@ -33,7 +33,7 @@ def compute_expected_scores(
       ≥ 50 checklists  → local encounter rate used directly [0, 1].
                           This is the most accurate signal: fraction of
                           effort-filtered eBird checklists that reported the
-                          species in this exact cell-week, 2013-2023.
+                          species in this exact cell-week, 2010-2025.
       10–49 checklists → weighted blend of local rate + iNat percentile rank.
                           Weight shifts from iNat (at 10 ck) to local (at 50 ck).
       < 10 / no data   → iNat percentile rank only (observer-bias-corrected,

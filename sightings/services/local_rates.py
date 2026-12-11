@@ -13,7 +13,7 @@ Results are keyed by the dataset's eBird common names; callers map them to
 scientific names via the taxonomy cache, plus RENAMED for names eBird has
 since changed.
 
-Data source: eBird Basic Dataset (June 2026), 2013-2023, CONUS only.
+Data source: eBird Basic Dataset (June 2026), 2010-2025, CONUS only.
 Grid: 20 km cells; wk 1-52 with 4-week centered rolling window.
 """
 import math
@@ -184,7 +184,7 @@ def _local_survey(
 
 
 def get_local_checklists(lat: float, lon: float, radius_km: float, target_date: date) -> int | None:
-    """Checklists submitted near the place in the target week, 2013-2023.
+    """Checklists submitted near the place in the target week, 2010-2025.
 
     0 where nobody birded (or outside the lower 48, which the data doesn't
     cover); None when the data files are missing or unreadable, so callers
@@ -196,7 +196,7 @@ def get_local_checklists(lat: float, lon: float, radius_km: float, target_date: 
 
 def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict] | None:
     """One bird's year near the place: for each week, how many checklists
-    were submitted in the searched cells (2013-2023) and how many reported it.
+    were submitted in the searched cells (2010-2025) and how many reported it.
 
     names: the bird's names in the dataset, i.e. its current eBird name and
     any older name it has in RENAMED (the dataset predates some renames).
@@ -267,7 +267,7 @@ def _tracked_species() -> frozenset[str]:
 
 def get_national_shares() -> dict[str, float]:
     """How commonly each bird is reported across the lower 48: the share of
-    all checklists in the data (every cell and week, 2013-2023) that report it.
+    all checklists in the data (every cell and week, 2010-2025) that report it.
 
     Keyed by the dataset's common names (see RENAMED); birds in NOT_COVERED
     are left out. Read once per process; {} when the files are missing or

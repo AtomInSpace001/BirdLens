@@ -92,7 +92,7 @@ class SeasonChartTests(SimpleTestCase):
 
     def test_never_reported(self):
         chart = season_chart(year({}), TRIP)
-        self.assertEqual(chart["summary"], "Not reported on eBird checklists here from 2013 to 2023.")
+        self.assertEqual(chart["summary"], "Not reported on eBird checklists here from 2010 to 2025.")
         self.assertEqual(chart["trip_note"], "")
 
     def test_too_few_checklists_to_say(self):

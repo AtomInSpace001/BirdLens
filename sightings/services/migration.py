@@ -1,7 +1,7 @@
 """A bird's year across the lower 48, for its migration map.
 
 From the same local eBird data as the rest of BirdLens (rates20 and
-denom20: 20 km cells, ISO weeks, 2013-2023), pooled into 60 km blocks of
+denom20: 20 km cells, ISO weeks, 2010-2025), pooled into 60 km blocks of
 3 x 3 cells so that each block rests on enough checklists:
 
 - the range, week by week: the share of checklists in each block that

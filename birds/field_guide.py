@@ -165,7 +165,7 @@ def _summary(bars, usable, peak, year) -> str:
     if len(usable) < MIN_USABLE_WEEKS:
         return "Too few eBird checklists here to show when it's around."
     if peak["rate"] == 0:
-        return "Not reported on eBird checklists here from 2013 to 2023."
+        return "Not reported on eBird checklists here from 2010 to 2025."
     low = min(b["rate"] for b in usable)
     if low >= BEST_SHARE * peak["rate"]:
         return (f"Here all year, reported on {_percent(low)} to {_percent(peak['rate'])} "
