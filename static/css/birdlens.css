@@ -493,6 +493,8 @@ input[type=range] { accent-color: var(--accent); }
 .land-name { font-weight: 600; line-height: 1.35; }
 .land-links { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 2px; font-size: 14px; font-weight: 600; }
 .land-type, .place-none { font-size: 14px; color: var(--ink-2); }
+.land-count { font-family: var(--mono); font-size: 14px; color: var(--ink); }
+.lands-note { margin: -4px 0 16px; max-width: 560px; font-size: 14px; color: var(--ink-2); }
 .place-sources { margin-top: 24px; font-size: 13px; color: var(--ink-2); }
 
 /* Species section */

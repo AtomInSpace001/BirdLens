@@ -1,13 +1,15 @@
 """The "About this place" profile: land cover, terrain, region, public lands
 and overview, each from its own service, with every request mocked."""
+import tempfile
 from datetime import date
 from unittest import mock
 
 import requests
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from core import lookups
 from locations.services import place_profile as pp
+from sightings.tests.test_park_checklists import HOLE, OUTER, WEEK_20, write_points
 
 CAPE_MAY = (38.935, -74.906)
 
@@ -99,10 +101,10 @@ class ProfileTestCase(SimpleTestCase):
         sleep.start()
         self.addCleanup(sleep.stop)
 
-    def profile(self, radius_km=8, **overrides):
+    def profile(self, radius_km=8, day=None, **overrides):
         self.services = FakeServices(**overrides)
         with mock.patch.object(pp.requests, "get", self.services):
-            return pp.get_place_profile(*CAPE_MAY, radius_km)
+            return pp.get_place_profile(*CAPE_MAY, radius_km, day)
 
 
 class LandCoverTests(ProfileTestCase):
@@ -198,9 +200,9 @@ class PublicLandsTests(ProfileTestCase):
         self.assertEqual(self.profile()["public_lands"], [
             # Its second parcel is the one inside the search, so it points there
             {"name": "Cape May National Wildlife Refuge", "type": "National wildlife refuge", "restricted": True,
-             "state": None, "lat": 39.0, "lon": -74.9},
+             "state": None, "lat": 39.0, "lon": -74.9, "checklists": None},
             {"name": "Higbee Beach Wildlife Management Area", "type": "State conservation land", "restricted": False,
-             "state": None, "lat": 38.95475, "lon": -74.95474},
+             "state": None, "lat": 38.95475, "lon": -74.95474, "checklists": None},
         ])
 
     def test_asks_for_each_places_centre(self):
@@ -282,13 +284,13 @@ class PublicLandsTests(ProfileTestCase):
                                     outlines=requests.ConnectionError("down"))
         self.assertEqual((place["name"], place["lat"]), ("Tiger Mountain", None))
         # ...for now: the failure isn't kept as the answer, so the outlines are asked again later
-        self.assertNotIn(("land_points", CAPE_MAY + (16,)), pp._lookups._answers)
-        self.assertIn(("land_points", CAPE_MAY + (16,)), pp._lookups._failed_at)
+        self.assertNotIn(("land_outlines", CAPE_MAY + (16,), False), pp._lookups._answers)
+        self.assertIn(("land_outlines", CAPE_MAY + (16,), False), pp._lookups._failed_at)
 
     def test_no_time_left_skips_the_outlines_but_keeps_the_list(self):
         answer = {"features": [land("Tiger Mountain", "SCA", 3000)]}
         with mock.patch.object(pp.requests, "get", FakeServices(lands=answer)) as services:
-            lands = pp._public_lands_with_points(*CAPE_MAY, 16, CAPE_MAY + (16,), deadline=pp.time.monotonic())
+            lands = pp._public_lands_with_details(*CAPE_MAY, 16, CAPE_MAY + (16,), deadline=pp.time.monotonic())
         self.assertEqual([x["name"] for x in lands], ["Tiger Mountain"])
         self.assertEqual(len(services.called(pp.PUBLIC_LANDS_URL)), 1)
 
@@ -340,6 +342,94 @@ class PublicLandsTests(ProfileTestCase):
 
     def test_none_nearby_is_an_empty_list(self):
         self.assertEqual(self.lands(), [])
+
+
+class ParkChecklistTests(ProfileTestCase):
+    """With a day and the checklist data, each park says how many eBird checklists
+    were submitted inside it in the four weeks around that day."""
+    QUIET = [[-74.85, 38.90], [-74.85, 38.91], [-74.84, 38.91], [-74.84, 38.90], [-74.85, 38.90]]
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        # In the park: 5 + 11 in the window, 7 outside it; north of the park: 13
+        write_points(self.folder, [(38950, -74918, 20, 5), (38950, -74910, 19, 11), (38950, -74918, 30, 7),
+                                   (38970, -74910, 20, 13),
+                                   (39550, -74450, 20, 50)])   # 75 km away, in FAR
+
+    def lands(self, *places, outlines=None, day=WEEK_20, data=True):
+        def answer(params):
+            if params.get("returnGeometry") == "true":
+                return outlines
+            return {"features": list(places)}
+        with override_settings(BIRDLENS_DATA_DIR=self.folder if data else self.folder + "-none"):
+            return self.profile(radius_km=16, day=day, lands=answer)["public_lands"]
+
+    def outline(self, name, *rings):
+        return {"attributes": {"Unit_Nm": name}, "geometry": {"rings": list(rings)}}
+
+    def outline_calls(self):
+        return [c for c in self.services.called(pp.PUBLIC_LANDS_URL) if c[2].get("returnGeometry") == "true"]
+
+    TIGER = land("Tiger Mountain", "SCA", 3000, centre=(38.95, -74.91), state="NJ")
+    BOG = land("Celery Bog", "LP", 30, centre=(38.905, -74.845), state="NJ")
+
+    def test_each_park_gets_its_checklists(self):
+        tiger, bog = self.lands(self.TIGER, self.BOG, outlines={"features": [
+            self.outline("Tiger Mountain", OUTER), self.outline("Celery Bog", self.QUIET)]})
+        self.assertEqual((tiger["checklists"], bog["checklists"]), (16, 0))
+
+    def test_asks_for_every_parks_outline_at_once_and_closely(self):
+        self.lands(self.TIGER, self.BOG, outlines={"features": []})
+        (_, _, params, _), = self.outline_calls()
+        self.assertEqual(params["where"], "Unit_Nm IN ('Celery Bog', 'Tiger Mountain')")
+        self.assertEqual(params["maxAllowableOffset"], pp.OUTLINE_DETAIL)
+
+    def test_a_missing_point_comes_from_the_same_outlines(self):
+        tiger, = self.lands(land("Tiger Mountain", "SCA", 3000, state="NJ"),
+                            outlines={"features": [self.outline("Tiger Mountain", OUTER)]})
+        self.assertEqual((tiger["lat"], tiger["lon"], tiger["checklists"]), (38.95, -74.91, 16))
+        self.assertEqual(len(self.outline_calls()), 1)
+
+    def test_pieces_far_from_the_search_are_left_out(self):
+        # One PAD-US record whose pieces lie in different counties
+        tiger, = self.lands(self.TIGER, outlines={"features": [
+            self.outline("Tiger Mountain", OUTER, PublicLandsTests.FAR)]})
+        self.assertEqual(tiger["checklists"], 16)
+
+    def test_a_hole_stays_with_the_piece_around_it(self):
+        tiger, = self.lands(self.TIGER, outlines={"features": [self.outline("Tiger Mountain", OUTER, HOLE)]})
+        self.assertEqual(tiger["checklists"], 5)   # the 11 in the hole are on land the park doesn't own
+
+    def test_a_park_with_only_far_pieces_has_no_count(self):
+        tiger, = self.lands(self.TIGER, outlines={"features": [self.outline("Tiger Mountain", PublicLandsTests.FAR)]})
+        self.assertIsNone(tiger["checklists"])
+
+    def test_a_park_without_an_outline_has_no_count(self):
+        tiger, bog = self.lands(self.TIGER, self.BOG, outlines={"features": [self.outline("Tiger Mountain", OUTER)]})
+        self.assertEqual((tiger["checklists"], bog["checklists"]), (16, None))
+
+    def test_parks_outside_the_lower_48_have_no_count(self):
+        park, = self.lands(land("Tiger Mountain", "SCA", 3000, centre=(38.95, -74.91), state="AK"),
+                           outlines={"features": [self.outline("Tiger Mountain", OUTER)]})
+        self.assertIsNone(park["checklists"])
+
+    def test_no_day_means_no_counts_and_no_outlines_for_parks_with_a_point(self):
+        tiger, bog = self.lands(self.TIGER, self.BOG, outlines={"features": []}, day=None)
+        self.assertEqual((tiger["checklists"], bog["checklists"]), (None, None))
+        self.assertEqual(self.outline_calls(), [])
+
+    def test_no_data_means_no_counts_and_no_outlines_for_parks_with_a_point(self):
+        tiger, = self.lands(self.TIGER, outlines={"features": [self.outline("Tiger Mountain", OUTER)]}, data=False)
+        self.assertIsNone(tiger["checklists"])
+        self.assertEqual(self.outline_calls(), [])
+
+    def test_a_failed_outline_lookup_costs_the_counts_not_the_list(self):
+        tiger, bog = self.lands(self.TIGER, self.BOG, outlines=requests.ConnectionError("down"))
+        self.assertEqual([(p["name"], p["checklists"]) for p in (tiger, bog)],
+                         [("Tiger Mountain", None), ("Celery Bog", None)])
 
 
 class OverviewTests(ProfileTestCase):

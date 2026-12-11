@@ -16,6 +16,7 @@ import requests
 
 from core.lookups import LookupCache, run_all
 from locations.services.geocoder import HEADERS as NOMINATIM_HEADERS
+from sightings.services import park_checklists
 
 LAND_COVER_URL = (
     "https://ic.imagery1.arcgis.com/arcgis/rest/services/"
@@ -136,6 +137,12 @@ MAX_LANDS = 6
 # parcel's centre far away. Prefer a parcel centred inside the search; failing that, take
 # the biggest one's centre only if it's this close to the search's edge.
 CENTRE_SLACK_KM = 25
+# How closely outlines follow a place's edge, in degrees (about 50 m). Coarser outlines
+# shrink or erase small parks, and their checklists with them.
+OUTLINE_DETAIL = 0.0005
+# PAD-US covers these, but the eBird checklist data is the lower 48 only: their
+# parks get no checklist count rather than a false zero
+OUTSIDE_CHECKLIST_DATA = {"AK", "HI", "PR", "VI", "GU", "AS", "MP"}
 
 # Each part's answers by (part, place), with a pause after a failure
 _lookups = LookupCache()
@@ -286,7 +293,7 @@ def _number(value):
 
 def _public_lands(lat, lon, radius_km):
     """The parks and refuges in the search, best first. Each keeps "_names", the
-    PAD-US names of all its parcels, for _land_points to ask about."""
+    PAD-US names of all its parcels, for _land_outlines to ask about."""
     data = _get_json(PUBLIC_LANDS_URL, {
         "geometry": f"{lon},{lat}",
         "geometryType": "esriGeometryPoint",
@@ -349,11 +356,10 @@ def _public_lands(lat, lon, radius_km):
     return [{k: v for k, v in land.items() if k not in ("_rank", "_away")} for land in ranked]
 
 
-def _land_points(lat, lon, radius_km, wanted, timeout):
-    """PAD-US gives no centre for some places, and only a far one for others. For
-    those (wanted: (key, PAD-US names) pairs), ask for their rough outlines inside
-    the search and take the middle of the biggest piece, so "Find birds here" can
-    still search them. Returns {key: (lat, lon)}; raises if the service fails."""
+def _land_outlines(lat, lon, radius_km, wanted, timeout):
+    """The outlines of the places in `wanted` ((key, PAD-US names) pairs): every
+    parcel of theirs that reaches into the search, as {key: [parcel, ...]}, each
+    parcel a list of rings of [lon, lat] points. Raises if the service fails."""
     key_of = {original: key for key, names in wanted for original in names}
     quoted = ", ".join("'" + name.replace("'", "''") + "'" for name in sorted(key_of))
     data = _get_json(PUBLIC_LANDS_URL, {
@@ -366,12 +372,12 @@ def _land_points(lat, lon, radius_km, wanted, timeout):
         "units": "esriSRUnit_Kilometer",
         "outFields": "Unit_Nm",
         "returnGeometry": "true",
-        "maxAllowableOffset": 0.002,   # about 200 m: rough outlines keep the answer small
+        "maxAllowableOffset": OUTLINE_DETAIL,
         "geometryPrecision": 4,
         "outSR": 4326,
         "f": "json",
     }, timeout=timeout)
-    best = {}  # key -> (area, point)
+    outlines = {}
     for feature in data.get("features") or []:
         if not isinstance(feature, dict):
             continue
@@ -379,13 +385,74 @@ def _land_points(lat, lon, radius_km, wanted, timeout):
         geometry = feature.get("geometry")
         if key is None or not isinstance(geometry, dict):
             continue
-        for ring in geometry.get("rings") or []:
+        rings = [ring for ring in geometry.get("rings") or [] if isinstance(ring, list)]
+        if rings:
+            outlines.setdefault(key, []).append(rings)
+    return outlines
+
+
+def _pieces_near(parcels, lat, lon, radius_km):
+    """The parts of a place's outline that reach into the search. PAD-US keeps a
+    wildlife area complex as one record whose pieces can lie in different
+    counties; checklists 80 km away say nothing about this trip. An outer ring is
+    kept when its box comes within the search, and a hole goes with the outer
+    ring around it, so land the place doesn't own stays out."""
+    near = []
+    for rings in parcels:
+        boxes = []
+        for ring in rings:
+            box, twice_area = _ring_box(ring)
+            if box is not None:
+                boxes.append((ring, box, twice_area < 0))   # Esri outer rings run clockwise
+        outers = [box for _, box, outer in boxes if outer and _box_km_away(lat, lon, box) <= radius_km]
+        kept = []
+        for ring, box, outer in boxes:
+            if box in outers if outer else any(_box_within(box, o) for o in outers):
+                kept.append(ring)
+        if kept:
+            near.append(kept)
+    return near
+
+
+def _ring_box(ring):
+    """A ring's ((west, south), (east, north)) and twice its signed area, or
+    (None, 0) if it isn't a usable ring."""
+    if not isinstance(ring, list) or len(ring) < 4:
+        return None, 0
+    points = []
+    for vertex in ring:
+        if not isinstance(vertex, (list, tuple)) or len(vertex) < 2 or not (_number(vertex[0]) and _number(vertex[1])):
+            return None, 0
+        points.append((float(vertex[0]), float(vertex[1])))
+    twice_area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]))
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return ((min(xs), min(ys)), (max(xs), max(ys))), twice_area
+
+
+def _box_km_away(lat, lon, box):
+    """How far the search's centre is from the nearest edge of a box (0 inside it)."""
+    (west, south), (east, north) = box
+    return _km_away(lat, lon, min(max(lat, south), north), min(max(lon, west), east))
+
+
+def _box_within(inner, outer):
+    return (outer[0][0] <= inner[0][0] and outer[0][1] <= inner[0][1]
+            and inner[1][0] <= outer[1][0] and inner[1][1] <= outer[1][1])
+
+
+def _outline_point(parcels, lat, lon, radius_km):
+    """PAD-US gives no centre for some places, and only a far one for others. For
+    those, the middle of the biggest piece of their outline inside the search, so
+    "Find birds here" can still search them. None if no piece is inside."""
+    best_area, best = 0, None
+    for rings in parcels:
+        for ring in rings:
             point, area = _ring_middle(ring)
             if point is None or _km_away(lat, lon, *point) > radius_km:
                 continue
-            if area > best.get(key, (0, None))[0]:
-                best[key] = (area, point)
-    return {key: (round(point[0], 5), round(point[1], 5)) for key, (_, point) in best.items()}
+            if area > best_area:
+                best_area, best = area, point
+    return None if best is None else (round(best[0], 5), round(best[1], 5))
 
 
 def _ring_middle(ring):
@@ -425,24 +492,42 @@ def _inside(x, y, points):
     return inside
 
 
-def _public_lands_with_points(lat, lon, radius_km, circle, deadline):
-    """The public lands, with a point found for any that PAD-US gave none. The
-    outlines are their own lookup, cached and backed off on their own, and only
-    asked while there's time left: a slow answer costs the points, never the list."""
+def _public_lands_with_details(lat, lon, radius_km, circle, deadline, day=None):
+    """The public lands, with a point found for any that PAD-US gave none and, for
+    a day, how many eBird checklists each got in the four weeks around it
+    ("checklists", None where it can't be counted).
+
+    Outlines are asked for every place when there's checklist data to count with,
+    and otherwise only for places that need a point. They're their own lookup,
+    cached and backed off on their own, and only asked while there's time left: a
+    slow answer costs the points and counts, never the list."""
     lands = _lookups.lookup(("public_lands", circle), _public_lands, lat, lon, radius_km)
     if lands is None:
         return None
-    wanted = tuple((land["name"], tuple(sorted(land["_names"]))) for land in lands if land["lat"] is None)
-    points = {}
+    counting = day is not None and park_checklists.available()
+    wanted = tuple((land["name"], tuple(sorted(land["_names"]))) for land in lands
+                   if counting or land["lat"] is None)
+    outlines = {}
     left = deadline - time.monotonic()
     if wanted and left > 2:
-        points = _lookups.lookup(("land_points", circle), _land_points, lat, lon, radius_km, wanted,
-                                 (min(TIMEOUT[0], left), left)) or {}
+        outlines = _lookups.lookup(("land_outlines", circle, counting), _land_outlines, lat, lon, radius_km,
+                                   wanted, (min(TIMEOUT[0], left), left)) or {}
+    counts = None
+    if counting and outlines:
+        weeks = tuple(park_checklists.window_weeks(day))
+        near = {name: _pieces_near(parcels, lat, lon, radius_km) for name, parcels in outlines.items()}
+        counts = _lookups.lookup(("land_checklists", circle, weeks), park_checklists.count_checklists,
+                                 {name: pieces for name, pieces in near.items() if pieces}, day)
     out = []
     for land in lands:
+        name, state = land["name"], land["state"]
         land = {k: v for k, v in land.items() if not k.startswith("_")}
-        if land["lat"] is None and land["name"] in points:
-            land["lat"], land["lon"] = points[land["name"]]
+        if land["lat"] is None and name in outlines:
+            point = _outline_point(outlines[name], lat, lon, radius_km)
+            if point:
+                land["lat"], land["lon"] = point
+        land["checklists"] = (counts.get(name) if counts is not None and state
+                              and state not in OUTSIDE_CHECKLIST_DATA else None)
         out.append(land)
     return out
 
@@ -491,9 +576,11 @@ def _overview(lat, lon):
     }
 
 
-def get_place_profile(lat: float, lon: float, radius_km: int) -> dict:
+def get_place_profile(lat: float, lon: float, radius_km: int, day: date | None = None) -> dict:
     """Everything the results page says about a place. Parts that could not
-    be looked up are None (public_lands is an empty list when there are none)."""
+    be looked up are None (public_lands is an empty list when there are none).
+    With a day, each public land also says how many eBird checklists it got in
+    the four weeks around it."""
     point = (round(lat, 3), round(lon, 3))
     circle = point + (radius_km,)
 
@@ -507,6 +594,6 @@ def get_place_profile(lat: float, lon: float, radius_km: int) -> dict:
         "terrain": job("terrain", circle, _terrain, lat, lon, radius_km),
         "region": job("region", point, _region, lat, lon),
         # Not cached as one: it caches its two lookups itself
-        "public_lands": lambda: _public_lands_with_points(lat, lon, radius_km, circle, deadline),
+        "public_lands": lambda: _public_lands_with_details(lat, lon, radius_km, circle, deadline, day),
         "overview": job("overview", point, _overview, lat, lon),
     }, timeout=OVERALL_TIMEOUT)

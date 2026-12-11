@@ -598,6 +598,9 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     }
     function miles(n) { return n + (n === 1 ? " mile" : " miles"); }
+    function checklists(n) {
+        return n === 0 ? "No checklists" : n.toLocaleString("en-US") + (n === 1 ? " checklist" : " checklists");
+    }
 
     // A park's birds: a new search at its centre, within 2 miles, on this trip's date
     var tripDate = JSON.parse(document.getElementById("gh-data").textContent).targetDate;
@@ -650,6 +653,13 @@ document.addEventListener("DOMContentLoaded", function() {
 
         if (p.public_lands) {
             var list = '<h3 class="subheading place-sub">Parks and refuges nearby</h3>';
+            var counted = p.public_lands.some(function(land) { return land.checklists != null; });
+            if (counted) {
+                // The four weeks around the trip's day, as the bird list counts them
+                var day = new Date(tripDate + "T12:00:00").toLocaleDateString("en-US", {month: "long", day: "numeric"});
+                list += '<p class="lands-note">Checklists: how many eBird checklists birders submitted on each park\'s land near your search in the four weeks around ' +
+                    esc(day) + ", added up over the years 2010 to 2025.</p>";
+            }
             if (p.public_lands.length) {
                 list += '<ul class="lands">';
                 p.public_lands.forEach(function(land) {
@@ -659,8 +669,9 @@ document.addEventListener("DOMContentLoaded", function() {
                         '<span class="sr-only"> (opens in a new tab)</span></a>';
                     list += '<li><span class="land-name">' + esc(land.name) + "</span>" +
                         '<span class="land-type">' + esc(land.type) +
-                        (land.restricted ? ' · limited access, check the rules before you go' : "") +
-                        '</span><span class="land-links">' + links + "</span></li>";
+                        (land.restricted ? ' · limited access, check the rules before you go' : "") + "</span>" +
+                        (land.checklists != null ? '<span class="land-count">' + esc(checklists(land.checklists)) + "</span>" : "") +
+                        '<span class="land-links">' + links + "</span></li>";
                 });
                 list += "</ul>";
             } else {
@@ -669,6 +680,7 @@ document.addEventListener("DOMContentLoaded", function() {
             lands.innerHTML = list;
             lands.hidden = false;
             credits.push("Public lands: USGS PAD-US");
+            if (counted) credits.push("Checklists: eBird Basic Dataset, June 2026");
         }
 
         if (!html && p.public_lands == null) { section.hidden = true; return; }
@@ -680,7 +692,7 @@ document.addEventListener("DOMContentLoaded", function() {
         body.hidden = false;
     }
 
-    fetch("{% url 'birds:place_profile' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}")
+    fetch("{% url 'birds:place_profile' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}&target_date={{ target_date }}")
         .then(function(r) {
             if (!r.ok) throw new Error("HTTP " + r.status);
             return r.json();

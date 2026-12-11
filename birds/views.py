@@ -582,7 +582,8 @@ def place_profile_view(request):
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return JsonResponse({"error": "Invalid lat/lon"}, status=400)
     radius = _parse_radius(request.GET.get("radius", ""))
-    profile = get_place_profile(lat, lon, round(radius * KM_PER_MILE))
+    target_date = _parse_target_date(request.GET.get("target_date", ""))
+    profile = get_place_profile(lat, lon, round(radius * KM_PER_MILE), target_date)
     return JsonResponse({"radius_miles": radius, **profile})
 
 

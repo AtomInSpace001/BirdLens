@@ -158,9 +158,16 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         response = self.get(radius="10")
         self.assertContains(response, 'id="place-profile"')
         self.assertContains(response, "Looking up this place")
-        self.assertContains(response, reverse("birds:place_profile") + "?lat=38.935&lon=-74.906&radius=10")
+        # The trip's date, so each park's checklists are counted for the weeks around it
+        self.assertContains(response, reverse("birds:place_profile") +
+                            "?lat=38.935&lon=-74.906&radius=10&target_date=2026-12-06")
         # Looked up by its own request, never while the page renders
         self.mocks["get_place_profile"].assert_not_called()
+
+    def test_parks_show_their_checklists_when_counted(self):
+        html = self.get().content.decode()
+        self.assertIn('class="land-count"', html)
+        self.assertIn("land.checklists != null", html)
 
 
     def test_about_this_place_links_to_it_on_google_maps(self):
@@ -178,8 +185,8 @@ class PlaceProfileApiTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(response.json(), {"radius_miles": 5, **PLACE_PROFILE})
 
     def test_radius_is_converted_to_kilometres(self):
-        self.client.get(self.url, {"lat": "38.935", "lon": "-74.906", "radius": "20"})
-        self.mocks["get_place_profile"].assert_called_once_with(38.935, -74.906, 32)
+        self.client.get(self.url, {"lat": "38.935", "lon": "-74.906", "radius": "20", "target_date": "2026-05-10"})
+        self.mocks["get_place_profile"].assert_called_once_with(38.935, -74.906, 32, date(2026, 5, 10))
 
     def test_unknown_radius_uses_the_default(self):
         data = self.client.get(self.url, {"lat": "38.935", "lon": "-74.906", "radius": "7"}).json()
