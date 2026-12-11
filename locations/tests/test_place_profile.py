@@ -200,9 +200,9 @@ class PublicLandsTests(ProfileTestCase):
         self.assertEqual(self.profile()["public_lands"], [
             # Its second parcel is the one inside the search, so it points there
             {"name": "Cape May National Wildlife Refuge", "type": "National wildlife refuge", "restricted": True,
-             "state": None, "lat": 39.0, "lon": -74.9, "checklists": None},
+             "state": None, "lat": 39.0, "lon": -74.9, "spread": False, "checklists": None},
             {"name": "Higbee Beach Wildlife Management Area", "type": "State conservation land", "restricted": False,
-             "state": None, "lat": 38.95475, "lon": -74.95474, "checklists": None},
+             "state": None, "lat": 38.95475, "lon": -74.95474, "spread": False, "checklists": None},
         ])
 
     def test_asks_for_each_places_centre(self):
@@ -221,6 +221,8 @@ class PublicLandsTests(ProfileTestCase):
             land("Coastal Wildlife Area Complex", "SCA", 300, "RA", centre=(38.96, -74.93)),
             radius_km=16)
         self.assertEqual((place["lat"], place["lon"]), (38.96, -74.93))
+        # Its name covers parts far away, so a map opens at this part instead
+        self.assertTrue(place["spread"])
 
     def test_a_centre_far_outside_the_search_is_left_out(self):
         place, = self.lands(land("Coastal Wildlife Area Complex", "SCA", 5000, "RA", centre=(39.65, -74.9)),
@@ -247,6 +249,8 @@ class PublicLandsTests(ProfileTestCase):
             outlines={"features": [self.outline("Tiger Mountain", self.FAR, self.INSIDE)]})
         self.assertEqual((tiger["lat"], tiger["lon"]), (38.95, -74.91))   # the piece inside the search
         self.assertEqual((bog["lat"], bog["lon"]), (38.95, -74.9))
+        # A centre it was given is one PAD-US didn't have: no telling how far it spreads
+        self.assertEqual((tiger["spread"], bog["spread"]), (True, False))
         outline_call = self.services.called(pp.PUBLIC_LANDS_URL)[1][2]
         self.assertEqual(outline_call["where"], "Unit_Nm IN ('Tiger Mountain')")
 

@@ -610,11 +610,17 @@ document.addEventListener("DOMContentLoaded", function() {
         }).toString();
     }
     // Google Maps finds a park by name, which gets you its entrances and directions; the
-    // park's own state keeps it from finding a namesake elsewhere. Without a state, pin
-    // the park's point; failing that, search the name alone.
+    // park's own state keeps it from finding a namesake elsewhere. A park spread far past
+    // the search (a wildlife area complex, a national forest) has parts all over the state
+    // by that name, so its search opens at its part in the search, which Google lists
+    // first. Without a state, pin the park's point; failing that, search the name alone.
     function mapsUrl(land) {
         var q = land.name;
         if (land.type === "State park" && !/\bpark\b/i.test(q)) q += " State Park";
+        if (land.spread && land.lat != null && land.lon != null) {
+            return "https://www.google.com/maps/search/" + encodeURIComponent(q) +
+                "/@" + land.lat + "," + land.lon + ",13z";
+        }
         if (land.state) q += ", " + land.state;
         else if (land.lat != null && land.lon != null) q = land.lat + "," + land.lon;
         return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);

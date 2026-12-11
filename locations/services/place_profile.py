@@ -342,6 +342,9 @@ def _public_lands(lat, lon, radius_km):
                 "state": state if re.fullmatch(r"[A-Z]{2}", state) else None,
                 "lat": None,
                 "lon": None,
+                # Spread far past the search (a wildlife area complex, a national forest):
+                # its name covers parts elsewhere too, so a map should open at its part here
+                "spread": away is None or away > radius_km + CENTRE_SLACK_KM,
                 "_rank": (a.get("GIS_Acres") or 0) * (WILD_BOOST if kind in WILD_TYPES else 1),
                 "_away": None,
                 "_names": set(),
