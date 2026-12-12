@@ -15,6 +15,7 @@ same ranking as identify/. The photos never leave the computer.
 import base64
 import binascii
 import io
+import ipaddress
 import json
 import math
 import time
@@ -54,17 +55,35 @@ def _no_store(response):
     return response
 
 
+def _address(entry: str) -> str | None:
+    """An address from X-Forwarded-For, without the port some proxies add
+    (Azure App Service sends "203.0.113.5:54321", a new port on every
+    connection); None if it isn't an address."""
+    entry = entry.strip()
+    if entry.startswith("[") and "]" in entry:   # "[2001:db8::1]:443"
+        entry = entry[1:entry.index("]")]
+    elif entry.count(":") == 1:                  # IPv4 with a port; a bare IPv6 has several colons
+        entry = entry.split(":")[0]
+    try:
+        return str(ipaddress.ip_address(entry))
+    except ValueError:
+        return None
+
+
 def _client(request) -> str:
     """Who's asking, for the hourly limits: the account, or else the visitor's
     address. Behind TRUSTED_PROXY_HOPS proxies, that's the entry the outermost
     one added to X-Forwarded-For (entries before it are whatever the visitor
-    sent); with none, the header is ignored."""
+    sent); with none, the header is ignored. An entry that isn't an address
+    counts as the connection's, the proxy's, so it can't dodge the limit."""
     if request.user.is_authenticated:
         return f"user{request.user.pk}"
     hops = max(0, int(getattr(settings, "TRUSTED_PROXY_HOPS", 0)))
     entries = [e.strip() for e in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if e.strip()]
     if hops and len(entries) >= hops:
-        return "ip" + entries[-hops]
+        address = _address(entries[-hops])
+        if address:
+            return "ip" + address
     return "ip" + request.META.get("REMOTE_ADDR", "")
 
 

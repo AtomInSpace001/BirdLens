@@ -238,6 +238,26 @@ class ClientAddressTests(TestCase):
         with self.settings(TRUSTED_PROXY_HOPS=2):
             self.assertEqual(views._client(self.request("203.0.113.7")), "ip10.0.0.9")
 
+    def test_a_port_the_proxy_adds_is_dropped(self):
+        # Azure App Service adds the visitor's port, a new one on each connection;
+        # with it kept, every connection would get a fresh hourly limit
+        with self.settings(TRUSTED_PROXY_HOPS=1):
+            self.assertEqual(views._client(self.request("203.0.113.7:54321")), "ip203.0.113.7")
+            self.assertEqual(views._client(self.request("203.0.113.7:61000")), "ip203.0.113.7")
+            self.assertEqual(views._client(self.request("[2001:db8::1]:443")), "ip2001:db8::1")
+            self.assertEqual(views._client(self.request("2001:db8::1")), "ip2001:db8::1")
+
+    def test_an_entry_that_isnt_an_address_counts_as_the_connection(self):
+        with self.settings(TRUSTED_PROXY_HOPS=1):
+            self.assertEqual(views._client(self.request("6.6.6.6, not-an-address")), "ip10.0.0.9")
+
+    def test_sign_in_limits_also_drop_the_port(self):
+        # allauth reads the same header (ALLAUTH_TRUSTED_PROXY_COUNT follows
+        # TRUSTED_PROXY_HOPS) and must cope with Azure's port too, or refuse sign-ins
+        from allauth.account.adapter import get_adapter
+        with self.settings(ALLAUTH_TRUSTED_PROXY_COUNT=1):
+            self.assertEqual(get_adapter().get_client_ip(self.request("6.6.6.6, 203.0.113.7:54321")), "203.0.113.7")
+
 
 class RankTests(ViewTestCase):
     def rank(self, photos, version=VERSION):

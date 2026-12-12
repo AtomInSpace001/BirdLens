@@ -64,7 +64,7 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
 - **In the browser:** the sort page runs the models with [ONNX Runtime Web](https://onnxruntime.ai/) 1.31.1 (Microsoft, MIT licence), in [static/vendor/onnxruntime-web-1.31.1/](static/vendor/onnxruntime-web-1.31.1/) without its source map. Each browser downloads the models once from `/photo-id/model/` (about 230 MB) and keeps them. The downloads are marked immutable, so a CDN or caching proxy in front of BirdLens can serve them from its cache.
 
 ## Deploying
-BirdLens deploys as one Docker image to any host that runs containers (Fly.io, Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
+BirdLens deploys as one Docker image to any host that runs containers (Azure App Service, as [below](#on-azure), Fly.io, Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
 
 ### Settings
 Set these in the host's environment:
@@ -113,6 +113,49 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again. Photo ID adds about 360 MB in use (440 MB committed) to each worker once someone uses it, so with it give two workers about 3 GB.
 - **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of BirdLens add to `X-Forwarded-For`. The hourly limits on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
 - **More than one server:** use Postgres. The cache (scores, sightings, sign-in rate limits) is kept in the database, so every server shares it.
+
+### On Azure
+Azure App Service runs the image as it is. You need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), not Docker: Azure builds the image itself. Pick your own names for the parts in angle brackets.
+
+- **The server:** a Linux App Service plan. B2 (3.5 GB) fits two workers with Photo ID; B3 (7 GB) leaves room to spare.
+- **The data:** an Azure Files share, mounted at `/data`.
+- **The database:** Azure Database for PostgreSQL. Don't keep SQLite on the share: databases on network shares can corrupt.
+
+```sh
+az group create -n birdlens -l westus2
+
+# Build the image in Azure, from this folder (.dockerignore keeps data and secrets out)
+az acr create -g birdlens -n <registry> --sku Basic --admin-enabled true
+az acr build -r <registry> -t birdlens:1 .
+
+# The eBird data and Photo ID models, copied once to a file share
+az storage account create -g birdlens -n <storage> --sku Standard_LRS
+az storage share-rm create -g birdlens --storage-account <storage> -n birdlens-data --quota 5
+az storage file upload-batch --account-name <storage> -d birdlens-data -s "<your BirdLensData folder>"
+
+# The database (note the admin name and password it prints)
+az postgres flexible-server create -g birdlens -n <db> --tier Burstable --sku-name Standard_B1ms --database-name birdlens --public-access 0.0.0.0
+
+# The app, with the share at /data
+az appservice plan create -g birdlens -n birdlens-plan --is-linux --sku B2
+az webapp create -g birdlens -p birdlens-plan -n <app> --container-image-name <registry>.azurecr.io/birdlens:1
+az webapp config storage-account add -g birdlens -n <app> --custom-id data --storage-type AzureFiles \
+  --account-name <storage> --share-name birdlens-data --mount-path /data \
+  --access-key "$(az storage account keys list -g birdlens -n <storage> --query [0].value -o tsv)"
+az webapp config set -g birdlens -n <app> --generic-configurations '{"healthCheckPath": "/healthz/"}'
+az webapp config appsettings set -g birdlens -n <app> --settings \
+  WEBSITES_PORT=8000 TRUSTED_PROXY_HOPS=1 DJANGO_DB_SSL_REQUIRE=1 \
+  DJANGO_ALLOWED_HOSTS=<app>.azurewebsites.net DJANGO_CSRF_TRUSTED_ORIGINS=https://<app>.azurewebsites.net \
+  DATABASE_URL="postgres://<admin>:<password>@<db>.postgres.database.azure.com:5432/birdlens" \
+  DJANGO_SECRET_KEY="<a long random string>" EBIRD_API_KEY="<your key>"
+```
+
+Add the email, Google and xeno-canto settings from [Settings](#settings) the same way. If the app can't pull its image, give it the registry's login with `az webapp config container set`. To ship a new version, build it with a new tag (`birdlens:2`) and point the app at it with the same command.
+
+What's particular to Azure:
+- **Visitors' addresses:** App Service's proxy adds each visitor's port to `X-Forwarded-For` (`203.0.113.5:54321`). BirdLens and allauth drop the port, so `TRUSTED_PROXY_HOPS=1` is right.
+- **Data speed:** the share is a network drive, and every eBird query reads the files on it. Check a few bird pages and searches after the first deploy. If they're slow, a larger App Service plan or a Premium file share helps.
+- **Cost:** in December 2026, Azure's price list put B2 at $0.034 an hour (about $25 a month) and B3 at $0.067. The share costs cents a month; the database and registry are extra. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/) for your region.
 
 ### Before a public launch
 eBird's data and API are free for non-commercial use. A public site should have the Cornell Lab's permission first: see the [eBird API terms](https://www.birds.cornell.edu/home/ebird-api-terms-of-use/) and the [eBird data access terms](https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use).
