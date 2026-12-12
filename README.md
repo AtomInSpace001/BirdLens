@@ -67,7 +67,7 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
 - **In the browser:** the sort page runs the models with [ONNX Runtime Web](https://onnxruntime.ai/) 1.31.1 (Microsoft, MIT licence), in [static/vendor/onnxruntime-web-1.31.1/](static/vendor/onnxruntime-web-1.31.1/) without its source map. Each browser downloads the models once from `/photo-id/model/` (about 230 MB) and keeps them. The downloads are marked immutable, so a CDN or caching proxy in front of LeBird can serve them from its cache.
 
 ## Deploying
-LeBird deploys as one Docker image to any host that runs containers (Azure App Service, as [below](#on-azure), Fly.io, Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
+LeBird deploys as one Docker image to any host that runs containers (Azure App Service and Fly.io, as [below](#on-azure), Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
 
 ### Settings
 Set these in the host's environment:
@@ -159,6 +159,74 @@ What's particular to Azure:
 - **Visitors' addresses:** App Service's proxy adds each visitor's port to `X-Forwarded-For` (`203.0.113.5:54321`). LeBird and allauth drop the port, so `TRUSTED_PROXY_HOPS=1` is right.
 - **Data speed:** the share is a network drive, and every eBird query reads the files on it. Check a few bird pages and searches after the first deploy. If they're slow, a larger App Service plan or a Premium file share helps.
 - **Cost:** in December 2026, Azure's price list put B2 at $0.034 an hour (about $25 a month) and B3 at $0.067. The share costs cents a month; the database and registry are extra. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/) for your region.
+
+### On Fly.io
+Fly.io runs the image on one Machine with a volume for the data. You need [flyctl](https://fly.io/docs/flyctl/install/), not Docker: `fly deploy` builds the image on Fly's builders. Pick your own names for the parts in angle brackets.
+
+- **The server:** shared-cpu-2x with 3 GB fits two workers with Photo ID. It stays running: a stopped Machine would have to load the data again for the next visitor.
+- **The data and the database:** a Fly Machine can mount only one volume, so the eBird data and the SQLite database share it, at `/data`. Fly volumes are disks in the Machine's own server, which SQLite is safe on.
+
+Save this as `fly.toml` beside the Dockerfile:
+
+```toml
+app = "<app>"
+primary_region = "<region>"   # `fly platform regions` lists them
+
+[env]
+  BIRDLENS_DATA_DIR = "/data/lebird"
+  TRUSTED_PROXY_HOPS = "2"
+  DJANGO_ALLOWED_HOSTS = "<app>.fly.dev"
+  DJANGO_CSRF_TRUSTED_ORIGINS = "https://<app>.fly.dev"
+
+[mounts]
+  source = "lebird_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+
+  [[http_service.checks]]
+    grace_period = "60s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz/"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "3gb"
+```
+
+Then, from this folder:
+
+```sh
+fly auth login
+fly apps create <app>
+fly volumes create lebird_data --size 5 --region <region>   # it warns about having one volume: answer yes
+
+fly secrets set DJANGO_SECRET_KEY="<a long random string>" EBIRD_API_KEY="<your key>"
+fly deploy
+
+# The eBird data and Photo ID models, copied once to the volume, then handed to the app's user
+fly ssh sftp put -R "<your BirdLensData folder>" /data/lebird
+fly ssh console -C "mkdir -p /data/db"
+fly ssh console -C "chown -R birdlens /data"
+
+# From now on, keep the database on the volume (this restarts the app)
+fly secrets set DATABASE_URL=sqlite:////data/db/db.sqlite3
+```
+
+The first deploy starts with a throwaway database inside the Machine: the volume isn't ready for one until the last three commands. Add the email, Google and xeno-canto settings from [Settings](#settings) with `fly secrets set` too. To ship a new version, run `fly deploy` again.
+
+What's particular to Fly.io:
+- **Visitors' addresses:** Fly's docs say its proxy adds the app's own address at the end of `X-Forwarded-For`, after the visitor's, so `TRUSTED_PROXY_HOPS` is 2 here, not 1. This hasn't been tried on Fly yet. If Photo ID tells everyone at once that they've reached the hourly limit, the setting is too low.
+- **New data:** `fly ssh sftp put` never overwrites a file, and won't copy into a folder that exists. Remove the old copy first (`fly ssh console -C "rm -rf /data/lebird"`), then copy the new folder with the same `fly ssh sftp put` and run the `chown` command again.
+- **Backups:** Fly keeps a snapshot of the volume from each day, for 5 days. A volume lives on one server and isn't copied anywhere else, so keep your own copy of the database too, or use Postgres (Fly's Managed Postgres, or any other) by setting `DATABASE_URL` to it.
+- **Speed:** shared CPUs are slowed down under steady heavy use. If bird pages and searches are slow, a `performance` Machine size helps.
+- **Cost:** in December 2026, Fly's price list put shared-cpu-2x at $4.39 a month with 512 MB, plus $6 a month for each extra GB of memory. That makes about $19 a month for 3 GB, worked out from those prices rather than quoted by Fly. The 5 GB volume costs $0.75 a month. Check [Fly's pricing](https://fly.io/docs/about/pricing/) for your region.
 
 ### Before a public launch
 eBird's data and API are free for non-commercial use. A public site should have the Cornell Lab's permission first: see the [eBird API terms](https://www.birds.cornell.edu/home/ebird-api-terms-of-use/) and the [eBird data access terms](https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use).
