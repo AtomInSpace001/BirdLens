@@ -36,6 +36,7 @@ def inat_result(sci, common, count, taxon_id=1):
             "name": sci,
             "preferred_common_name": common,
             "default_photo": {"medium_url": f"https://static.inaturalist.org/photos/{taxon_id}/medium.jpg",
+                              "license_code": "cc-by-nc",
                               "attribution": "(c) Ann Lee, some rights reserved (CC BY-NC)"},
             "wikipedia_url": f"https://en.wikipedia.org/wiki/{sci.replace(' ', '_')}",
         },
@@ -144,6 +145,7 @@ class StubbedSourcesMixin:
         self.addCleanup(cache.clear)
         stubs = {
             "fetch_recent_sightings": {"return_value": list(self.ebird_records)},
+            "add_usable_photos": {"return_value": True},   # iNat photos for birds whose main one has no licence
             "fetch_species_counts": {"return_value": (list(self.inat_all), list(self.inat_season))},
             "get_local_rates": {"return_value": dict(self.local_rates)},
             "get_local_checklists": {"return_value": self.local_checklists},

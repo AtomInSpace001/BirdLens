@@ -768,6 +768,24 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, "photos/2/medium.jpg")
         self.assertContains(response, "https://www.inaturalist.org/taxa/5108")
 
+    def test_a_bird_given_another_photo_shows_it_with_its_credit(self):
+        def another(metadata):
+            metadata[HAWK[0]].update(photo_url="https://inaturalist-open-data.s3.amazonaws.com/photos/77/medium.jpg",
+                                     photo_credit="\u00a9 Bo Ek (CC BY)")
+            return True
+        self.mocks["add_usable_photos"].side_effect = another
+        response = self.client.get(species_url(HAWK[0]), SEARCH)
+        self.assertContains(response, "photos/77/large.jpg")
+        self.assertContains(response, 'href="https://www.inaturalist.org/photos/77" target="_blank" rel="noopener">\u00a9 Bo Ek (CC BY)</a>')
+
+    def test_missing_photos_are_looked_for_again_soon(self):
+        for found, seconds in ((True, 15 * 60), (False, 2 * 60)):
+            with self.subTest(found=found), mock.patch("birds.views.cache") as cache:
+                cache.get.return_value = None
+                self.mocks["add_usable_photos"].return_value = found
+                self.client.get(species_url(HAWK[0]), SEARCH)
+                self.assertEqual(cache.set.call_args.args[2], seconds)
+
     def test_a_bird_among_the_places_birds_needs_no_more_lookups(self):
         self.client.get(species_url(HAWK[0]), SEARCH)
         self.mocks["get_taxon_profile"].assert_not_called()

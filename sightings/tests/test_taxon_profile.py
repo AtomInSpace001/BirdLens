@@ -2,10 +2,17 @@
 from unittest import mock
 
 import requests
+from django.core.cache import cache
 from django.test import SimpleTestCase
 
 from sightings.services import inaturalist
-from sightings.services.inaturalist import get_taxon_profile, photo_credit
+from sightings.services.inaturalist import (
+    add_usable_photos,
+    get_inat_metadata,
+    get_taxon_profile,
+    get_usable_photos,
+    photo_credit,
+)
 
 
 class FakeResponse:
@@ -21,15 +28,87 @@ class FakeResponse:
 
 def taxon(name, iconic="Aves", **extra):
     return {"id": 5212, "name": name, "iconic_taxon_name": iconic, "preferred_common_name": "Red-tailed Hawk",
-            "default_photo": {"medium_url": "https://example.org/medium.jpg",
+            "default_photo": {"medium_url": "https://example.org/medium.jpg", "license_code": "cc-by-nc",
                               "attribution": "(c) Ann Lee, some rights reserved (CC BY-NC)"},
             "wikipedia_url": "https://en.wikipedia.org/wiki/Red-tailed_hawk", **extra}
 
 
-class TaxonProfileTests(SimpleTestCase):
+def photo(number, licence, name="Ann Lee"):
+    rights = f"some rights reserved ({licence.upper()})" if licence else "all rights reserved"
+    return {"url": f"https://static.inaturalist.org/photos/{number}/square.jpg", "license_code": licence,
+            "attribution": f"(c) {name}, {rights}, uploaded by {name}"}
+
+
+def photos_answer(**by_id):
+    """iNaturalist's answer about birds' photos: t5212=[photo(...), ...]."""
+    return FakeResponse({"results": [{"id": int(key[1:]), "taxon_photos": [{"photo": p} for p in photos]}
+                                     for key, photos in by_id.items()]})
+
+
+class FreshCachesMixin:
     def setUp(self):
-        inaturalist._taxa.clear()
-        self.addCleanup(inaturalist._taxa.clear)
+        for clear in (inaturalist._taxa.clear, cache.clear):
+            clear()
+            self.addCleanup(clear)
+
+
+class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
+    """Only photos whose licence lets LeBird show them, with another of the
+    bird's photos standing in for one that's all rights reserved."""
+
+    def ask(self, ids, answer):
+        kwargs = {"side_effect": answer} if isinstance(answer, (Exception, list)) else {"return_value": answer}
+        with mock.patch.object(inaturalist.requests, "get", **kwargs) as get:
+            found = get_usable_photos(ids)
+        self.get = get
+        return found
+
+    def test_takes_the_first_photo_with_a_licence(self):
+        found = self.ask([1], photos_answer(t1=[photo(10, None), photo(11, "cc-by-nc-nd"), photo(12, "cc-by", "Bo Ek"),
+                                                photo(13, "cc0")]))
+        self.assertEqual(found, {1: {"photo_url": "https://static.inaturalist.org/photos/12/medium.jpg",
+                                     "photo_credit": "\u00a9 Bo Ek (CC-BY)"}})
+
+    def test_a_bird_with_no_usable_photo_has_none_and_isnt_asked_about_again(self):
+        nothing = {"photo_url": "", "photo_credit": ""}
+        self.assertEqual(self.ask([1, 2], photos_answer(t1=[photo(10, None)])), {1: nothing, 2: nothing})
+        self.assertEqual(self.ask([1, 2], photos_answer()), {1: nothing, 2: nothing})
+        self.get.assert_not_called()
+
+    def test_asks_for_thirty_birds_at_a_time(self):
+        self.ask(range(1, 66), photos_answer())
+        asked = sorted(len(call.args[0].rsplit("/", 1)[1].split(",")) for call in self.get.call_args_list)
+        self.assertEqual(asked, [5, 30, 30])
+        self.assertIn("license_code", self.get.call_args.kwargs["params"]["fields"])
+
+    def test_a_failure_leaves_the_bird_out_and_pauses(self):
+        self.assertEqual(self.ask([1], requests.Timeout("slow")), {})
+        self.assertEqual(self.ask([1], photos_answer(t1=[photo(10, "cc0")])), {})
+        self.get.assert_not_called()
+
+    def test_a_places_birds_keep_licensed_photos_and_get_another_for_the_rest(self):
+        birds = [{"count": 1, "taxon": {"id": i, "name": name, "default_photo": p}} for i, name, p in (
+            (1, "Licensed bird", photo(10, "cc-by-sa")), (2, "Reserved bird", photo(20, None)), (3, "No photo", None))]
+        metadata = get_inat_metadata(birds)
+        self.assertEqual([m["photo_url"] for m in metadata.values()],
+                         ["https://static.inaturalist.org/photos/10/medium.jpg", "", ""])
+        with mock.patch.object(inaturalist.requests, "get",
+                               return_value=photos_answer(t2=[photo(20, None), photo(21, "cc-by-nc")])) as get:
+            self.assertTrue(add_usable_photos(metadata))
+        self.assertTrue(get.call_args.args[0].endswith("/2,3"))
+        self.assertEqual([m["photo_url"] for m in metadata.values()],
+                         ["https://static.inaturalist.org/photos/10/medium.jpg",
+                          "https://static.inaturalist.org/photos/21/medium.jpg", ""])
+        self.assertEqual(metadata["Reserved bird"]["photo_credit"], "\u00a9 Ann Lee (CC-BY-NC)")
+
+    def test_when_inaturalist_cant_be_asked_a_reserved_photo_still_isnt_shown(self):
+        metadata = get_inat_metadata([{"count": 1, "taxon": {"id": 2, "name": "A a", "default_photo": photo(20, None)}}])
+        with mock.patch.object(inaturalist.requests, "get", side_effect=requests.ConnectionError("down")):
+            self.assertFalse(add_usable_photos(metadata))
+        self.assertEqual((metadata["A a"]["photo_url"], metadata["A a"]["photo_credit"]), ("", ""))
+
+
+class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
 
     def lookup(self, *results, sci="Buteo jamaicensis"):
         with mock.patch.object(inaturalist.requests, "get", return_value=FakeResponse({"results": list(results)})) as get:
@@ -51,8 +130,19 @@ class TaxonProfileTests(SimpleTestCase):
     def test_no_match_gives_nothing(self):
         self.assertIsNone(self.lookup(taxon("Buteo lineatus")))
 
+    def test_a_photo_without_a_licence_is_swapped_for_one_with(self):
+        reserved = FakeResponse({"results": [taxon("Buteo jamaicensis", default_photo=photo(20, None))]})
+        with mock.patch.object(inaturalist.requests, "get",
+                               side_effect=[reserved, photos_answer(t5212=[photo(20, None), photo(21, "cc-by")])]):
+            answer = get_taxon_profile("Buteo jamaicensis")
+        self.assertEqual(answer["photo_url"], "https://static.inaturalist.org/photos/21/medium.jpg")
+        self.assertEqual(answer["photo_credit"], "\u00a9 Ann Lee (CC-BY)")
+        self.assertEqual(answer["common_name"], "Red-tailed Hawk")
+
     def test_a_bird_without_a_photo_still_has_a_name(self):
-        answer = self.lookup(taxon("Buteo jamaicensis", default_photo=None))
+        with mock.patch.object(inaturalist.requests, "get", side_effect=[
+                FakeResponse({"results": [taxon("Buteo jamaicensis", default_photo=None)]}), photos_answer()]):
+            answer = get_taxon_profile("Buteo jamaicensis")
         self.assertEqual((answer["photo_url"], answer["photo_credit"]), ("", ""))
         self.assertEqual(answer["common_name"], "Red-tailed Hawk")
 
@@ -62,6 +152,10 @@ class TaxonProfileTests(SimpleTestCase):
             ("(c) Ann Lee, some rights reserved (CC BY-NC), uploaded by Ann Lee", "\u00a9 Ann Lee (CC BY-NC)"),
             ("Ann Lee, no rights reserved (CC0)", "Ann Lee, no rights reserved (CC0)"),
             ("no rights reserved, uploaded by Ann Lee", "Ann Lee, no rights reserved"),
+            ("U.S. Geological Survey, no known copyright restrictions (public domain)",
+             "U.S. Geological Survey (public domain)"),
+            ("\nphoto credit Ann Lee/USFWS, no known copyright restrictions (public domain)",
+             "Ann Lee/USFWS (public domain)"),
             (None, ""),
         ):
             with self.subTest(attribution):

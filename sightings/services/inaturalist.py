@@ -3,15 +3,29 @@ import re
 from datetime import date
 
 import requests
+from django.core.cache import cache
 
-from core.lookups import LookupCache
+from core.lookups import LookupCache, run_all
 
 INAT_SPECIES_COUNTS_URL = "https://api.inaturalist.org/v1/observations/species_counts"
 INAT_TAXA_URL = "https://api.inaturalist.org/v1/taxa"
+# The newer API sends only the fields asked for: 70 KB for 30 birds' photos, not 2 MB
+INAT_TAXON_PHOTOS_URL = "https://api.inaturalist.org/v2/taxa/"
+INAT_TAXON_PHOTOS_FIELDS = "(id:!t,taxon_photos:(photo:(url:!t,license_code:!t,attribution:!t)))"
 HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 
 # A bird's name, photo and links change rarely; keep them a week
 _taxa = LookupCache(ttl=7 * 24 * 3600)
+
+# Licences that let LeBird show a photo with its credit. About a quarter of the
+# US birds' main photos on iNaturalist have none ("all rights reserved").
+# No-derivatives ones are left out too, as tiles crop their photos. The NC ones
+# are for non-commercial use only: drop them if LeBird ever earns money.
+USABLE_LICENCES = frozenset({"cc0", "pd", "cc-by", "cc-by-nc", "cc-by-sa", "cc-by-nc-sa"})
+PHOTOS_PER_REQUEST = 30          # birds iNaturalist answers for at once
+PHOTOS_TTL = 7 * 24 * 3600
+PHOTOS_PAUSE = 2 * 60            # after a failure, before asking again
+_PHOTOS_PAUSED = "inat-photos-paused"
 
 SEASONS = {
     "Winter": {12, 1, 2},
@@ -128,7 +142,8 @@ def compute_baseline_score(
 def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
     """
     Extract per-species metadata from species_counts results.
-    Uses taxon.default_photo.medium_url for photos.
+    Uses taxon.default_photo.medium_url for photos, where its licence allows;
+    add_usable_photos finds another photo for the rest.
     Returns {scientific_name: {"common_name", "photo_url", "photo_credit", "taxon_id",
     "local_count", "wikipedia_url"}}
     """
@@ -140,13 +155,9 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
         if not sci_name:
             continue
 
-        default_photo = taxon.get("default_photo") or {}
-        photo_url = default_photo.get("medium_url") or default_photo.get("url")
-
         metadata[sci_name] = {
             "common_name": taxon.get("preferred_common_name", ""),
-            "photo_url": photo_url,
-            "photo_credit": photo_credit(default_photo.get("attribution")),
+            **_usable_photo([taxon.get("default_photo")]),
             "taxon_id": taxon.get("id"),
             "local_count": result.get("count", 0),
             "wikipedia_url": taxon.get("wikipedia_url", ""),
@@ -155,12 +166,65 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
     return metadata
 
 
+def _usable_photo(photos: list[dict | None]) -> dict:
+    """The first of these iNaturalist photos that LeBird may show, with its
+    credit: {"photo_url", "photo_credit"}, both "" when there's none."""
+    for photo in photos:
+        if photo and (photo.get("license_code") or "").lower() in USABLE_LICENCES:
+            url = photo.get("medium_url") or photo.get("url") or ""
+            return {"photo_url": photo_size(url, "medium") or url, "photo_credit": photo_credit(photo.get("attribution"))}
+    return {"photo_url": "", "photo_credit": ""}
+
+
+def _fetch_usable_photos(taxon_ids: list[int]) -> dict[int, dict]:
+    response = requests.get(INAT_TAXON_PHOTOS_URL + ",".join(map(str, taxon_ids)),
+                            params={"fields": INAT_TAXON_PHOTOS_FIELDS}, headers=HEADERS, timeout=(4, 8))
+    response.raise_for_status()
+    # In the order iNaturalist's curators put them, best first
+    found = {taxon.get("id"): _usable_photo([p.get("photo") for p in taxon.get("taxon_photos") or []])
+             for taxon in response.json().get("results") or []}
+    return {taxon_id: found.get(taxon_id) or _usable_photo([]) for taxon_id in taxon_ids}
+
+
+def get_usable_photos(taxon_ids) -> dict[int, dict]:
+    """A photo LeBird may show for each of these birds, from all of the bird's
+    photos on iNaturalist: {taxon_id: {"photo_url", "photo_credit"}}. Both are
+    "" for a bird with none. A bird iNaturalist couldn't be asked about is missing."""
+    keys = {f"inat-photo:{taxon_id}": taxon_id for taxon_id in taxon_ids}
+    found = {keys[key]: photo for key, photo in cache.get_many(list(keys)).items()}
+    missing = sorted(set(keys.values()) - set(found))
+    if missing and not cache.get(_PHOTOS_PAUSED):
+        batches = [missing[i:i + PHOTOS_PER_REQUEST] for i in range(0, len(missing), PHOTOS_PER_REQUEST)]
+        answers = run_all({i: (lambda ids=ids: _fetch_usable_photos(ids)) for i, ids in enumerate(batches)},
+                          timeout=10, workers=3)
+        for answer in answers.values():
+            if answer is None:
+                cache.set(_PHOTOS_PAUSED, True, PHOTOS_PAUSE)
+            else:
+                cache.set_many({f"inat-photo:{taxon_id}": photo for taxon_id, photo in answer.items()}, PHOTOS_TTL)
+                found.update(answer)
+    return found
+
+
+def add_usable_photos(metadata: dict[str, dict]) -> bool:
+    """Give the birds in get_inat_metadata's answer that have no photo one that
+    LeBird may show. False if iNaturalist couldn't be asked about some of them."""
+    wanted = {m["taxon_id"]: m for m in metadata.values() if m["taxon_id"] and not m["photo_url"]}
+    found = get_usable_photos(wanted)
+    for taxon_id, photo in found.items():
+        wanted[taxon_id].update(photo)
+    return len(found) == len(wanted)
+
+
 def get_taxon_profile(scientific_name: str) -> dict | None:
     """A bird's iNaturalist name, photo and links, for its page when there's
     no search to take them from: {"taxon_id", "common_name", "photo_url",
     "photo_credit", "wikipedia_url"}, or None if iNaturalist has no bird by
     that name or can't be reached."""
-    return _taxa.lookup(scientific_name, _taxon_profile, scientific_name)
+    profile = _taxa.lookup(scientific_name, _taxon_profile, scientific_name)
+    if profile and profile["taxon_id"] and not profile["photo_url"]:
+        profile = {**profile, **get_usable_photos([profile["taxon_id"]]).get(profile["taxon_id"], {})}
+    return profile
 
 
 def photo_credit(attribution: str) -> str:
@@ -173,6 +237,7 @@ def photo_credit(attribution: str) -> str:
         credit = "\u00a9" + re.sub(r",\s*uploaded by .*$", "", credit[3:], flags=re.I)
     # The name first, as in every other credit
     credit = re.sub(r"^no rights reserved,\s*uploaded by (.+)$", r"\1, no rights reserved", credit, flags=re.I)
+    credit = re.sub(r"^photo credit:?\s+", "", credit, flags=re.I).replace(", no known copyright restrictions (", " (")
     return re.sub(r",\s*(all|some) rights reserved", "", credit, flags=re.I).strip()
 
 
@@ -184,12 +249,10 @@ def _taxon_profile(scientific_name: str) -> dict | None:
     wanted = scientific_name.strip().lower()
     for taxon in response.json().get("results") or []:
         if (taxon.get("name") or "").lower() == wanted and taxon.get("iconic_taxon_name") == "Aves":
-            photo = taxon.get("default_photo") or {}
             return {
                 "taxon_id": taxon.get("id"),
                 "common_name": taxon.get("preferred_common_name") or "",
-                "photo_url": photo.get("medium_url") or photo.get("url") or "",
-                "photo_credit": photo_credit(photo.get("attribution")),
+                **_usable_photo([taxon.get("default_photo")]),
                 "wikipedia_url": taxon.get("wikipedia_url") or "",
             }
     return None

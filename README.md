@@ -48,6 +48,11 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
 - Someone with a password account who later uses Google signs in with their password first, then connects Google from the account page. A Google login never takes over an existing account on its own.
 - Deleting an account asks for the password (or Google) again, then removes everything it kept.
 
+## Bird photos
+Bird photos come from iNaturalist, and only ones whose licence allows showing them with a credit: CC0, public domain, CC BY, CC BY-SA, CC BY-NC and CC BY-NC-SA (`USABLE_LICENCES` in [sightings/services/inaturalist.py](sightings/services/inaturalist.py)). When a bird's main photo has no licence ("all rights reserved") or forbids changes, the first of its other photos that does allow it stands in; a bird with none shows no photo. Those answers are kept for a week.
+- **Credits:** results tiles and bird pages name the photographer and the licence. Small thumbnails don't, and link to the bird's page, which does.
+- **Earning money:** most of these photos are CC BY-NC, for non-commercial use only. Take the two `nc` licences out of `USABLE_LICENCES` before running ads or charging for anything.
+
 ## News and facts
 The Learn page, and home below the planner, show a "Did you know?" fact and a few recent bird headlines, in a random order.
 - **Facts** are in [birds/data/bird_facts.json](birds/data/bird_facts.json), each with the page it was checked against. Add one only with a source that says it.

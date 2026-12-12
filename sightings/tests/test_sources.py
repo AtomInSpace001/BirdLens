@@ -156,8 +156,9 @@ class InaturalistTests(SimpleTestCase):
 
     def test_metadata_prefers_the_medium_photo(self):
         meta = get_inat_metadata([
-            taxon_result("A a", 3, common="Alpha", photo={"medium_url": "m.jpg", "url": "s.jpg"}),
-            taxon_result("B b", 2, photo={"url": "s.jpg"}),
+            taxon_result("A a", 3, common="Alpha",
+                         photo={"medium_url": "m.jpg", "url": "s.jpg", "license_code": "cc-by"}),
+            taxon_result("B b", 2, photo={"url": "s.jpg", "license_code": "cc0"}),
             taxon_result("C c", 1, photo=None),
             {"count": 1, "taxon": {"name": ""}},
         ])
@@ -166,7 +167,7 @@ class InaturalistTests(SimpleTestCase):
         self.assertEqual(meta["A a"]["common_name"], "Alpha")
         self.assertEqual(meta["A a"]["local_count"], 3)
         self.assertEqual(meta["B b"]["photo_url"], "s.jpg")
-        self.assertIsNone(meta["C c"]["photo_url"])
+        self.assertEqual(meta["C c"]["photo_url"], "")
 
     @mock.patch("sightings.services.inaturalist.requests.get")
     def test_fetch_asks_for_all_years_then_the_season(self, get):

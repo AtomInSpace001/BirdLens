@@ -68,6 +68,7 @@ from sightings.services.ebird import (
 )
 from sightings.services.inaturalist import (
     INAT_SPECIES_COUNTS_URL,
+    add_usable_photos,
     fetch_species_counts,
     compute_baseline_score,
     get_inat_metadata,
@@ -120,6 +121,7 @@ RECENT_NO_WEIGHT_DAYS = 28
 # A search's species scores are reused for this long, so opening a bird from
 # the list doesn't repeat every lookup the list just made.
 SCORES_CACHE_SECONDS = 15 * 60
+NO_PHOTOS_CACHE_SECONDS = 2 * 60   # while some birds' photos couldn't be looked up
 
 
 def _parse_radius(raw: str) -> int:
@@ -411,11 +413,13 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         local_rates or None,
         recency_weight=recency_weight,
     )
+    inat_meta = get_inat_metadata(inat_all)
+    has_photos = add_usable_photos(inat_meta)
     result = _ScoredSpecies(
         expected=expected,
         ebird_records=ebird_records,
         ebird_meta=get_ebird_metadata(ebird_records),
-        inat_meta=get_inat_metadata(inat_all),
+        inat_meta=inat_meta,
         local_rates=local_rates,
         has_water=check_water_habitat(lat, lon, radius_km),
         local_checklists=_local_checklists(lat, lon, radius_km, target_date),
@@ -423,7 +427,7 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         uses_recent=uses_recent,
     )
     if complete:
-        cache.set(cache_key, result, SCORES_CACHE_SECONDS)
+        cache.set(cache_key, result, SCORES_CACHE_SECONDS if has_photos else NO_PHOTOS_CACHE_SECONDS)
     return result
 
 
