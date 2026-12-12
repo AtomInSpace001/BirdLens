@@ -48,7 +48,8 @@ function el(tag) {
     return node;
 }
 globalThis.window = globalThis;
-globalThis.addEventListener = () => {};
+const onWindow = {};
+globalThis.addEventListener = (type, fn) => { (onWindow[type] = onWindow[type] || []).push(fn); };
 globalThis.innerWidth = 1400; globalThis.innerHeight = 900;
 globalThis.location = new URL("https://lebird.test/species/Corvus%20brachyrhynchos/");
 globalThis.getComputedStyle = () => ({paddingTop: "0", paddingBottom: "0", borderTopWidth: "0", borderBottomWidth: "0"});
@@ -122,13 +123,13 @@ class EffectsScriptTests(SimpleTestCase):
             return out;
         """), [False, False, True, True])
 
-    def test_the_photo_shows_after_two_seconds_on_a_birds_link(self):
+    def test_the_photo_shows_after_half_a_second_on_a_birds_link(self):
         out = self.run_js(f"""
             const a = link("{DOVE}?lat=47.7&lon=-122"), out = [];
             over(a);
-            await wait(1100); out.push([asked.length, peeks()]);
-            await wait(800);  out.push([asked.length, peeks()]);
-            await wait(150);  out.push([asked.length, peeks()]);
+            await wait(100); out.push([asked.length, peeks()]);
+            await wait(350); out.push([asked.length, peeks()]);
+            await wait(100); out.push([asked.length, peeks()]);
             const card = doc.body.children[0];
             doc.fire("keydown", {{key: "Escape"}}); out.push([asked.length, peeks()]);
             return {{out, asked, words: card.children[1].children.map((p) => p.textContent), hidden: card.getAttribute("aria-hidden")}};
@@ -141,12 +142,40 @@ class EffectsScriptTests(SimpleTestCase):
     def test_leaving_early_asks_for_nothing_and_a_photo_is_asked_for_once(self):
         self.assertEqual(self.run_js(f"""
             const a = link("{DOVE}"), page = link("/birds/"), out = [];
-            over(a); await wait(1000); over(page); await wait(5000); out.push([asked.length, peeks()]);
+            over(a); await wait(100); over(page); await wait(5000); out.push([asked.length, peeks()]);
             over(a); await wait(2100); out.push([asked.length, peeks()]);
             over(page); out.push([asked.length, peeks()]);
             over(a); await wait(2100); out.push([asked.length, peeks()]);
             return out;
         """), [[0, 0], [1, 1], [1, 0], [1, 1]])
+
+    def test_scrolling_hides_it_and_it_starts_again_under_a_still_pointer(self):
+        self.assertEqual(self.run_js(f"""
+            const a = link("{DOVE}"), out = [];
+            doc.elementFromPoint = () => a;
+            over(a); await wait(600); out.push(peeks());
+            onWindow.scroll.forEach((fn) => fn()); out.push(peeks());
+            await wait(500); out.push(peeks());
+            await wait(200); out.push(peeks());
+            return out;
+        """), [1, 0, 0, 1])
+
+    def test_the_keyboard_keeps_its_turn_until_the_pointer_moves(self):
+        self.assertEqual(self.run_js(f"""
+            const a = link("{DOVE}"), page = link("/birds/"), out = [];
+            doc.elementFromPoint = () => page;
+            over(page);                                        // a mouse left lying on the page
+            doc.fire("focusin", {{target: a}});
+            onWindow.scroll.forEach((fn) => fn());             // the page scrolls to the link
+            over(page);                                        // which browsers report as a pointer event
+            await wait(700); out.push(peeks());
+            doc.fire("keydown", {{key: "Escape"}}); onWindow.scroll.forEach((fn) => fn());
+            await wait(700); out.push(peeks());                // sent away, so it stays away
+            doc.fire("focusout", {{target: a}}); doc.fire("focusin", {{target: a}});
+            await wait(600); out.push(peeks());
+            doc.fire("pointermove", {{target: page, pointerType: "mouse", clientX: 300, clientY: 300}}); out.push(peeks());
+            return out;
+        """), [1, 0, 1, 0])
 
     def test_a_migration_maps_link_shows_the_bird_too(self):
         self.assertEqual(self.run_js(f"""

@@ -247,12 +247,14 @@
 
     // ── A look at the bird: rest the pointer on a bird's link ────────────────
 
-    var SHOW_AFTER = 2000;   // how long the pointer rests before the photo shows
-    var ASK_AFTER = 1200;    // and before it's fetched, so it's ready by then
+    var SHOW_AFTER = 500;    // how long the pointer rests before the photo shows
+    var ASK_AFTER = 150;     // and before it's fetched, so it's ready by then
     var photos = {};         // what's been fetched, by bird
     var resting = null;      // the link the pointer (or the keyboard) is on
     var dismissed = null;    // a link whose photo was sent away, until the pointer leaves it
     var timers = [], peek = null, at = { x: 0, y: 0 };
+    var mouse = null, focused = null;    // where the pointer is; a link the keyboard is on, until the pointer moves
+    var scrolled = null;                 // a timer for when scrolling stops
 
     function birdAt(path) {
         var found = /^(.*\/species\/[^/]+\/)(?:migration\/)?$/.exec(path);
@@ -339,9 +341,16 @@
     // Phones have no pointer to rest, so there a tap just opens the bird
     function look(e) {
         if (e.pointerType !== "mouse") return;
-        at.x = e.clientX;
-        at.y = e.clientY;
-        var link = e.target.closest ? e.target.closest("a[href]") : null;
+        // The page can scroll under a pointer that hasn't moved: the keyboard keeps its turn
+        if (focused && mouse && mouse.x === e.clientX && mouse.y === e.clientY) return;
+        focused = null;
+        mouse = { x: e.clientX, y: e.clientY };
+        pointAt(e.target);
+    }
+    function pointAt(target) {
+        at.x = mouse.x;
+        at.y = mouse.y;
+        var link = target && target.closest ? target.closest("a[href]") : null;
         if (link !== dismissed) dismissed = null;
         if (link === resting || (link && link === dismissed)) return;
         leave();
@@ -350,11 +359,20 @@
     }
     document.addEventListener("pointerover", look, { passive: true });
     document.addEventListener("pointermove", look, { passive: true });
-    root.addEventListener("pointerleave", leave);
+    root.addEventListener("pointerleave", function() { mouse = null; leave(); });
     function dismiss() { dismissed = resting; leave(); }
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", function(e) { if (e.key === "Escape" || e.key === "Enter") dismiss(); });
-    window.addEventListener("scroll", leave, { passive: true, capture: true });
+    // Scrolling moves links under a pointer that's holding still: once it stops,
+    // start again with whatever is there now, or with the link the keyboard is on
+    window.addEventListener("scroll", function() {
+        leave();
+        clearTimeout(scrolled);
+        scrolled = setTimeout(function() {
+            if (focused) { if (focused !== dismissed) focusOn(focused); }
+            else if (mouse) pointAt(document.elementFromPoint(mouse.x, mouse.y));
+        }, 120);
+    }, { passive: true, capture: true });
     window.addEventListener("blur", leave);
     window.addEventListener("pagehide", leave);
 
@@ -362,13 +380,18 @@
     document.addEventListener("focusin", function(e) {
         var link = e.target.closest ? e.target.closest("a[href]") : null;
         if (!link || !link.matches(":focus-visible")) return;
+        focused = link;
+        dismissed = null;
+        focusOn(link);
+    });
+    function focusOn(link) {
         leave();
         var box = link.getBoundingClientRect(), bird = birdOf(link);
         at.x = box.left;
         at.y = box.top;
         if (bird) rest(link, bird);
-    });
-    document.addEventListener("focusout", leave);
+    }
+    document.addEventListener("focusout", function() { focused = null; leave(); });
 
     window.LeBirdFx = { fold: fold, unfold: unfold, swap: swap, appear: appear };
 }());

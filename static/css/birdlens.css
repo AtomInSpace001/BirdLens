@@ -1815,6 +1815,55 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
     }
 }
 
+/* The header's links play the same panels the other way round: amber halves
+   slide in from above and below and meet behind the label, whose halves turn
+   dark as they arrive, then part again when the pointer leaves. The page you're
+   on is already filled, so it stays as it is. The halves overlap and run 1px past the
+   foot, as rounding would otherwise shave the pill's lower edge. */
+@media (forced-colors: none) {
+    .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]) {
+        background-color: transparent;
+        background-image: linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent));
+        background-size: 100% calc(50% + 2px);
+        background-position: 0 -140%, 0 240%;
+        background-repeat: no-repeat;
+        background-origin: border-box;
+        transition: background-position .55s var(--ease-out), color .25s, border-color .25s;
+    }
+    .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):focus-visible {
+        background-position: 0 0, 0 calc(100% + 1px); color: var(--on-accent); border-color: var(--accent);
+    }
+    @media (hover: hover) and (pointer: fine) {
+        .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):hover {
+            background-position: 0 0, 0 calc(100% + 1px); color: var(--on-accent); border-color: var(--accent);
+        }
+    }
+    /* The split label, where the browser can (see above); the middle layer is the label at rest */
+    @supports ((background-clip: text, border-box) or (-webkit-background-clip: text, border-box)) and (not (-moz-appearance: none)) {
+        .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]) {
+            background-image:
+                linear-gradient(var(--on-accent), var(--on-accent)),
+                linear-gradient(var(--on-accent), var(--on-accent)),
+                linear-gradient(var(--ink), var(--ink)),
+                linear-gradient(var(--accent), var(--accent)),
+                linear-gradient(var(--accent), var(--accent));
+            background-size: 100% calc(50% + 2px), 100% calc(50% + 2px), 100% 100%, 100% calc(50% + 2px), 100% calc(50% + 2px);
+            background-position: 0 -140%, 0 240%, 0 0, 0 -140%, 0 240%;
+            -webkit-background-clip: text, text, text, border-box, border-box;
+            background-clip: text, text, text, border-box, border-box;
+            -webkit-text-fill-color: transparent;
+        }
+        .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):focus-visible {
+            background-position: 0 0, 0 calc(100% + 1px), 0 0, 0 0, 0 calc(100% + 1px);
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):hover {
+                background-position: 0 0, 0 calc(100% + 1px), 0 0, 0 0, 0 calc(100% + 1px);
+            }
+        }
+    }
+}
+
 /* Cards lift towards the pointer; a tile's photo eases in closer */
 @media (hover: hover) and (pointer: fine) {
     .tile, .guide-item, .recent-item {
