@@ -537,6 +537,12 @@ input[type=range] { accent-color: var(--accent); }
 .tile:hover .tile-name { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
 .tile-photo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 16px; background: var(--surface-2); }
 .tile-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Who took it, along the photo's foot: one line, over a shade that keeps it readable */
+.tile-credit {
+    position: absolute; inset: auto 0 0; padding: 20px 9px 7px;
+    background: linear-gradient(transparent, rgba(16, 29, 27, .66) 18px, rgba(16, 29, 27, .82));
+    font-size: 11px; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere;   /* wraps, so the licence always shows */
+}
 .tile-photo .no-photo {
     height: 100%; display: flex; align-items: center; justify-content: center;
     color: var(--ink-2); font-size: 14px;
@@ -596,6 +602,10 @@ input[type=range] { accent-color: var(--accent); }
 .species-photo { position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2) 50% / cover no-repeat; }
 .species-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .species-photo .no-photo { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.species-figure { min-width: 0; }
+.photo-credit { margin-top: 10px; padding: 0 6px; font-size: 13px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.photo-credit a { color: inherit; }
+.photo-credit a:hover { color: var(--ink); }
 .species-info .display { font-size: clamp(42px, 4.8vw, 68px); }
 .species-info .sci { font-size: 24px; color: var(--ink-2); margin-top: 8px; }
 .species-info .presence { margin-top: 20px; font-size: 17px; }

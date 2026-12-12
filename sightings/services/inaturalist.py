@@ -35,6 +35,13 @@ def photo_size(url: str, size: str) -> str:
     return _PHOTO_SIZE.sub(lambda m: f"/{size}.{m.group(2)}{m.group(3)}", url, count=1)
 
 
+def photo_page(url: str) -> str:
+    """An iNaturalist photo's own page, with its photographer and licence; ""
+    for a URL that isn't one of iNaturalist's photos."""
+    found = re.search(r"//[^/]*inaturalist[^/]*/photos/(\d+)/", url or "")
+    return f"https://www.inaturalist.org/photos/{found.group(1)}" if found else ""
+
+
 def _season_for_month(month: int) -> str:
     for season, months in SEASONS.items():
         if month in months:
@@ -122,7 +129,8 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
     """
     Extract per-species metadata from species_counts results.
     Uses taxon.default_photo.medium_url for photos.
-    Returns {scientific_name: {"common_name", "photo_url", "taxon_id", "local_count", "wikipedia_url"}}
+    Returns {scientific_name: {"common_name", "photo_url", "photo_credit", "taxon_id",
+    "local_count", "wikipedia_url"}}
     """
     metadata: dict[str, dict] = {}
 
@@ -138,6 +146,7 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
         metadata[sci_name] = {
             "common_name": taxon.get("preferred_common_name", ""),
             "photo_url": photo_url,
+            "photo_credit": photo_credit(default_photo.get("attribution")),
             "taxon_id": taxon.get("id"),
             "local_count": result.get("count", 0),
             "wikipedia_url": taxon.get("wikipedia_url", ""),
@@ -162,6 +171,8 @@ def photo_credit(attribution: str) -> str:
     if credit.lower().startswith("(c)"):
         # It names the photographer, so who uploaded it isn't needed as well
         credit = "\u00a9" + re.sub(r",\s*uploaded by .*$", "", credit[3:], flags=re.I)
+    # The name first, as in every other credit
+    credit = re.sub(r"^no rights reserved,\s*uploaded by (.+)$", r"\1, no rights reserved", credit, flags=re.I)
     return re.sub(r",\s*(all|some) rights reserved", "", credit, flags=re.I).strip()
 
 

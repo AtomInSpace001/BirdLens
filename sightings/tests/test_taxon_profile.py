@@ -61,7 +61,7 @@ class TaxonProfileTests(SimpleTestCase):
             ("(c) Ann Lee, all rights reserved", "\u00a9 Ann Lee"),
             ("(c) Ann Lee, some rights reserved (CC BY-NC), uploaded by Ann Lee", "\u00a9 Ann Lee (CC BY-NC)"),
             ("Ann Lee, no rights reserved (CC0)", "Ann Lee, no rights reserved (CC0)"),
-            ("no rights reserved, uploaded by Ann Lee", "no rights reserved, uploaded by Ann Lee"),
+            ("no rights reserved, uploaded by Ann Lee", "Ann Lee, no rights reserved"),
             (None, ""),
         ):
             with self.subTest(attribution):

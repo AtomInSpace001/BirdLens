@@ -35,7 +35,8 @@ def inat_result(sci, common, count, taxon_id=1):
             "id": taxon_id,
             "name": sci,
             "preferred_common_name": common,
-            "default_photo": {"medium_url": f"https://static.inaturalist.org/photos/{taxon_id}/medium.jpg"},
+            "default_photo": {"medium_url": f"https://static.inaturalist.org/photos/{taxon_id}/medium.jpg",
+                              "attribution": "(c) Ann Lee, some rights reserved (CC BY-NC)"},
             "wikipedia_url": f"https://en.wikipedia.org/wiki/{sci.replace(' ', '_')}",
         },
     }

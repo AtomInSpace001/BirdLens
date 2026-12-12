@@ -62,6 +62,13 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, 'srcset="https://static.inaturalist.org/photos/5108/medium.jpg 500w, '
                                       'https://static.inaturalist.org/photos/5108/large.jpg 1024w"')
 
+    def test_the_photo_credits_its_photographer(self):
+        self.assertContains(self.get(), 'Photo: <a href="https://www.inaturalist.org/photos/5108" target="_blank" '
+                                        'rel="noopener">© Ann Lee (CC BY-NC)</a>, iNaturalist</figcaption>')
+
+    def test_no_photo_means_no_credit(self):
+        self.assertNotContains(self.get(sci=BUNTING[0]), "<figcaption")
+
     def test_links_to_inaturalist_and_wikipedia(self):
         response = self.get()
         self.assertContains(response, 'href="https://www.inaturalist.org/taxa/5108"')

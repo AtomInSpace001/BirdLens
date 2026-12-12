@@ -27,6 +27,7 @@
 {% endif %}
 
 <article class="species-hero">
+    <figure class="species-figure">
     {# The smaller photo, often already loaded by the page before, shows until the big one is ready #}
     <div class="species-photo"{% if photo_large %} style="background-image: url('{{ photo_url|urlencode:":/?&=%" }}')"{% endif %}>
         {% if photo_url %}
@@ -40,6 +41,10 @@
             <div class="no-photo">No photo of this species yet</div>
         {% endif %}
     </div>
+    {% if photo_url %}
+    <figcaption class="photo-credit">Photo: {% if photo_credit %}{% if photo_page %}<a href="{{ photo_page }}" target="_blank" rel="noopener">{{ photo_credit }}</a>{% else %}{{ photo_credit }}{% endif %}, {% endif %}iNaturalist</figcaption>
+    {% endif %}
+    </figure>
 
     <div class="species-info">
         {% if field_notes.family %}<p class="kicker family-line">Family: {{ field_notes.about }}</p>{% endif %}

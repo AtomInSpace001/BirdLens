@@ -416,7 +416,8 @@ document.addEventListener("DOMContentLoaded", function() {
         var pips = CONF[conf] || 1;
 
         var photo = c.photo_url
-            ? '<img src="' + esc(c.photo_url) + '" alt="" loading="lazy">'
+            ? '<img src="' + esc(c.photo_url) + '" alt="" loading="lazy">' +
+              (c.photo_credit ? '<span class="tile-credit">' + esc(c.photo_credit) + '</span>' : "")
             : '<div class="no-photo">No photo yet</div>';
 
         var tags = "";

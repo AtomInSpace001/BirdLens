@@ -242,12 +242,13 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
     def test_card_shape(self):
         card = self.card(self.get(), SWAN[0])
         self.assertEqual(set(card), {
-            "common_name", "scientific_name", "photo_url", "expected_score", "last_seen_date",
+            "common_name", "scientific_name", "photo_url", "photo_credit", "expected_score", "last_seen_date",
             "confidence", "has_historical", "has_recent", "rarity_event", "habitat_filtered",
             "category", "photo_appeal", "detail_url",
         })
         self.assertEqual(card["common_name"], "Mute Swan")
         self.assertEqual(card["photo_url"], "https://static.inaturalist.org/photos/11/medium.jpg")
+        self.assertEqual(card["photo_credit"], "\u00a9 Ann Lee (CC BY-NC)")
         self.assertEqual(card["last_seen_date"], long_date(date.today()))
         self.assertTrue(card["has_recent"])
         self.assertTrue(card["has_historical"])

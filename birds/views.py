@@ -72,6 +72,7 @@ from sightings.services.inaturalist import (
     compute_baseline_score,
     get_inat_metadata,
     get_taxon_profile,
+    photo_page,
     photo_size,
     season_for_date,
 )
@@ -441,6 +442,7 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         "scientific_name": sci_name,
         "common_name": common_name,
         "photo_url": inat_info.get("photo_url"),
+        "photo_credit": inat_info.get("photo_credit", ""),
         # Kept precise, so pages round once to 2 places (0.6349 shows 0.63, not 0.64)
         "expected_score": round(scores.get("expected", 0.0), 6),
         "confidence": scores.get("confidence", ""),
@@ -583,6 +585,7 @@ def birds_data_view(request):
             "common_name":      c["common_name"],
             "scientific_name":  c["scientific_name"],
             "photo_url":        c.get("photo_url") or "",
+            "photo_credit":     c["photo_credit"],
             "expected_score":   c["expected_score"],
             "last_seen_date":   _fmt_date(c["last_seen_date"]),
             "confidence":       c["confidence"],
@@ -682,7 +685,7 @@ def species_detail_view(request, scientific_name):
             general = _general_profile(scientific_name)
             if context["common_name"] == scientific_name:
                 context["common_name"] = general["common_name"] or scientific_name
-            for key in ("photo_url", "taxon_id", "wikipedia_url"):
+            for key in ("photo_url", "photo_credit", "taxon_id", "wikipedia_url"):
                 context[key] = context.get(key) or general[key]
     else:
         # No search, or a wide area: a general page about the bird
@@ -701,6 +704,7 @@ def species_detail_view(request, scientific_name):
     # The big photo at the top: iNaturalist's 1024-pixel copy where the screen
     # can use it (its 500-pixel one, used in lists, shows soft at this size)
     context["photo_large"] = photo_size(context.get("photo_url") or "", "large")
+    context["photo_page"] = photo_page(context.get("photo_url") or "")
     if has_migration_data(_dataset_names(scientific_name, "")):
         context["migration_url"] = _migration_url(scientific_name, _search_from(request))
     return render(request, "species_detail.html", context)
