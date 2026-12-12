@@ -9,6 +9,7 @@ from birds.field_guide import (
     FIELD_NOTES_PATH,
     GROUP_NAMES,
     NOTE_FIELDS,
+    best_weeks_words,
     get_field_notes,
     season_chart,
     time_of_day_headline,
@@ -161,6 +162,26 @@ def day_parts(rates, area="here", season="spring", checklists=100):
     return {"season": season, "area": area, "parts": [
         {"key": key, "label": label, "checklists": n, "detections": 0, "rate": r, "thin": n < 30}
         for (key, label), r, n in zip(PARTS, rates, counts)]}
+
+
+class BestWeeksWordsTests(SimpleTestCase):
+    """A hotspot's best weeks, as the bird page's places to go say them."""
+
+    def test_a_winter_run_reads_into_the_next_year(self):
+        # 2026-W47 is 19 November; 2027-W7 is 18 February; 2026-W52 is 24 December
+        self.assertEqual(best_weeks_words((47, 7), 52, 2026),
+                         {"when": "from mid-November to mid-February", "peak": "late December"})
+
+    def test_a_short_run_reads_as_one_part_of_a_month(self):
+        self.assertEqual(best_weeks_words((20, 20), 20, 2026), {"when": "in mid-May", "peak": "mid-May"})
+
+    def test_the_whole_year(self):
+        self.assertEqual(best_weeks_words(None, 2, 2026)["when"], "all year")
+
+    def test_forty_weeks_or_more_is_most_of_the_year(self):
+        self.assertEqual(best_weeks_words((10, 49), 30, 2026)["when"], "most of the year")
+        self.assertEqual(best_weeks_words((45, 32), 1, 2026)["when"], "most of the year")
+        self.assertTrue(best_weeks_words((10, 48), 30, 2026)["when"].startswith("from early March to "))
 
 
 class TimeOfDaySummaryTests(SimpleTestCase):

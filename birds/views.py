@@ -32,6 +32,7 @@ from birds.directory import (
     share_text,
 )
 from birds.field_guide import (
+    best_weeks_words,
     get_field_notes,
     season_chart,
     time_of_day_headline,
@@ -53,6 +54,7 @@ from birds.utils import (
 )
 from locations.services.habitat import check_water_habitat
 from locations.services.place_profile import get_place_profile
+from sightings.services.best_places import MIN_APART_KM, get_best_places, places_available
 from sightings.services.ebird import (
     MAX_NEARBY_DAYS,
     MAX_NEARBY_KM,
@@ -685,7 +687,10 @@ def species_detail_view(request, scientific_name):
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
     # Where nearby: none for birds eBird hides; owls get a word about their roosts
-    context["sensitive"] = _is_sensitive(_dataset_names(scientific_name, context.get("common_name", "")))
+    names = _dataset_names(scientific_name, context.get("common_name", ""))
+    context["sensitive"] = _is_sensitive(names)
+    # Where to go across the US: only offered when there are places to rank
+    context["places_anywhere"] = not context["sensitive"] and places_available(names)
     context["roosting"] = context["field_notes"]["family"] in ROOSTING_FAMILIES
     # Mark as found / Want to see: this person's state, or None when signed out
     context["my_bird"] = state_for(request.user, scientific_name)
@@ -887,10 +892,12 @@ def species_guide_view(request, scientific_name):
             jobs["hotspots"] = lambda: _hotspots(lat, lon, scientific_name, names, target_date)
     else:
         jobs["national_season"] = lambda: _national_season(national_year, target_date)
+        if not sensitive and places_available(names):
+            jobs["best_places"] = lambda: _best_places(names, date.today())
     jobs["time_of_day"] = lambda: _time_of_day(lat, lon, names, local_year if lat is not None else national_year,
                                                target_date)
     guide = run_all(jobs, timeout=GUIDE_TIMEOUT)
-    for key in ("season", "national_season", "time_of_day"):
+    for key in ("season", "national_season", "time_of_day", "best_places"):
         guide.setdefault(key, None)
     # Where nearby, for a place: eBird hides sensitive birds, and so does BirdLens
     guide["spots"] = None
@@ -898,6 +905,35 @@ def species_guide_view(request, scientific_name):
         guide["spots"] = {"sensitive": sensitive, "squares": guide.pop("squares", None),
                           "hotspots": guide.pop("hotspots", None), "days": MAX_NEARBY_DAYS}
     return JsonResponse(guide)
+
+
+def _best_places(names, today: date) -> dict | None:
+    """Where to go for the bird across the US, for its page without a place:
+    {"places": [{"name", "state", "loc_id", "lat", "lon", "rate" and
+    "checklists" (in its best four weeks), "when" and "peak" (in words),
+    "date" (the next of its peak weeks, to plan a trip by)}], "apart_miles"}.
+    None without the data."""
+    found = get_best_places(names)
+    if found is None:
+        return None
+    places = []
+    for p in found["places"]:
+        day = _next_week_day(p["week"], today)
+        words = best_weeks_words(p["weeks"], p["week"], day.isocalendar()[0])
+        places.append({
+            "name": p["name"], "state": p["state"], "loc_id": p["loc_id"], "lat": p["lat"], "lon": p["lon"],
+            "rate": round(p["detections"] / p["checklists"], 4), "checklists": p["checklists"],
+            "when": words["when"], "peak": words["peak"], "date": day.isoformat(),
+        })
+    return {"places": places, "apart_miles": round(MIN_APART_KM / KM_PER_MILE)}
+
+
+def _next_week_day(wk: int, today: date) -> date:
+    """The next Thursday of ISO week wk, or today while the four weeks around
+    it are still under way (in the first days of January, last year's week 52
+    may be)."""
+    thursdays = (date.fromisocalendar(year, wk, 4) for year in range(today.year - 1, today.year + 2))
+    return max(next(day for day in thursdays if today - day <= timedelta(weeks=2)), today)
 
 
 def _is_sensitive(names) -> bool:

@@ -113,10 +113,17 @@
         <button type="button" class="link-btn" id="change-place" aria-expanded="false" aria-controls="place-picker">Change place</button>
     </p>
     {% else %}
-    <p class="best-place">Across the lower 48. Pick a place to see its best weeks and time of day there.</p>
+    <p class="best-place">Across the US: where and when it's likeliest. Pick a place to see its best weeks and time of day there.</p>
     {% endif %}
     <p class="guide-status" id="best-status">Reading past years' eBird checklists…</p>
     <dl class="best-facts" id="best-facts" hidden>
+        {% if lat is None and places_anywhere %}
+        <div class="best-row" id="best-place-row" hidden>
+            <dt>Best place</dt>
+            <dd><span class="best-value" id="best-place"></span> <span class="best-where" id="best-place-where"></span>
+                <a class="best-more" href="#where-to-go">Where to go</a></dd>
+        </div>
+        {% endif %}
         <div class="best-row" id="best-weeks-row" hidden>
             <dt>Best weeks</dt>
             <dd><span class="best-value" id="best-weeks"></span> <span class="best-where" id="best-weeks-where"></span><span class="best-where" id="best-peak"></span>
@@ -168,6 +175,15 @@
     </form>
     {% endif %}
 </section>
+
+{# ── Where to go: without a place, the best hotspots across the US ───────── #}
+{% if lat is None and places_anywhere %}
+<section class="card data-section where-to-go" id="where-to-go" aria-labelledby="where-to-go-h">
+    <h2 class="heading" id="where-to-go-h">Where to go</h2>
+    <p class="guide-status" id="places-status">Ranking eBird hotspots across the US…</p>
+    <ol class="hotspots" id="places" hidden></ol>
+</section>
+{% endif %}
 
 {# ── When to see it: here, or across the lower 48 without a place ────────── #}
 {% if not sensitive %}
@@ -252,11 +268,18 @@
 </section>
 {% endif %}
 
-{% if migration_url %}
+{# The best places anywhere don't depend on a migration map: a bird too thinly #}
+{# reported for one can still have hotspots that report it #}
+{% if migration_url or lat is not None and places_anywhere %}
 <section class="card data-section across" aria-labelledby="across-h">
     <h2 class="heading" id="across-h">Across the US</h2>
+    {% if migration_url %}
     <p class="across-text">Where birders report it, week by week, across the lower 48, and which way it moves in spring and fall.</p>
     <a class="btn btn-quiet" href="{{ migration_url }}">Open its migration map</a>
+    {% else %}
+    <p class="across-text">The eBird hotspots where it's likeliest, anywhere in the US, and their best weeks.</p>
+    {% endif %}
+    {% if lat is not None and places_anywhere %}<a class="btn btn-quiet" href="{% url 'birds:species_detail' scientific_name %}#where-to-go">Best places to see it anywhere</a>{% endif %}
 </section>
 {% endif %}
 
@@ -423,10 +446,18 @@
     }
 
     // ── Your best chance: each answer in a few words ──
-    function renderBest(season, tod, spots) {
+    function renderBest(season, tod, spots, places) {
         var status = document.getElementById("best-status");
         if (!status) return;   // a bird eBird hides
         var any = false;
+        var top = places && places.places.length ? places.places[0] : null;
+        if (top && document.getElementById("best-place")) {
+            document.getElementById("best-place").textContent = top.name + (top.state ? ", " + top.state : "");
+            document.getElementById("best-place-where").textContent =
+                "best " + top.when + ", on " + pct(top.rate) + " of its checklists around " + top.peak;
+            show("best-place-row", true);
+            any = true;
+        }
         var spot = spots ? bestSpot(spots) : null;
         if (spot) {
             document.getElementById("best-spot").textContent = spot[0];
@@ -826,6 +857,41 @@
         }
     }
 
+    // ── Where to go: the best hotspots across the US, without a place ──
+    function renderPlaces(found) {
+        var status = document.getElementById("places-status");
+        if (!status) return;
+        if (!found) {
+            // Nothing to rank (a bird the data leaves out, or no hotspot files): no empty card
+            document.getElementById("where-to-go").hidden = true;
+            return;
+        }
+        var list = found.places;
+        if (!list.length) {
+            status.textContent = "Not reported often enough at any one eBird hotspot to say where it's likeliest. " +
+                "LeBird counts a hotspot with at least 50 checklists in a bird's best four weeks.";
+            return;
+        }
+        status.textContent = "The eBird hotspots where it's reported most reliably, each in its own best four weeks, " +
+            "2010 to 2025. A share from few checklists counts for less, and a hotspot within " + found.apart_miles +
+            " miles of a better one is left out, as are those the public can't visit.";
+        var html = "";
+        list.forEach(function(p) {
+            var here = { lat: p.lat, lon: p.lon, display_name: p.name, radius: 2, target_date: p.date };
+            var plan = "{% url 'birds:results' %}?" + new URLSearchParams(here).toString();
+            var bird = "{% url 'birds:species_detail' scientific_name %}?" + new URLSearchParams(here).toString();
+            html += '<li class="hotspot"><p class="hotspot-name">' + esc(p.name) + (p.state ? ", " + esc(p.state) : "") + "</p>" +
+                '<p class="hotspot-meta">Best ' + esc(p.when) + " · on " + pct(p.rate) + " of its checklists around " +
+                esc(p.peak) + " (" + Number(p.checklists).toLocaleString("en-US") + " checklists)</p>" +
+                '<p class="hotspot-links"><a href="' + esc(plan) + '">Plan a shoot here</a>' +
+                '<a href="' + esc(bird) + '">This bird there</a>' +
+                '<a href="https://ebird.org/hotspot/' + encodeURIComponent(p.loc_id) + '" target="_blank" rel="noopener">Open in eBird</a>' +
+                '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + "," + p.lon) +
+                '" target="_blank" rel="noopener">Google Maps</a></p></li>';
+        });
+        show("places", true).innerHTML = html;
+    }
+
     // ── Listen ──
     function renderSounds(result) {
         var status = document.getElementById("listen-status");
@@ -882,7 +948,8 @@
         })
         .then(function(guide) {
             var season = hasPlace ? guide.season : guide.national_season;
-            renderBest(season, guide.time_of_day, guide.spots);
+            renderBest(season, guide.time_of_day, guide.spots, guide.best_places);
+            renderPlaces(guide.best_places);
             renderSeason(season);
             renderTime(guide.time_of_day);
             renderNearby(guide.spots);
@@ -891,7 +958,7 @@
         })
         .catch(function(e) {
             console.error("LeBird guide error:", e);
-            ["best-status", "season-status", "time-status", "nearby-status"].forEach(function(id) {
+            ["best-status", "season-status", "time-status", "nearby-status", "places-status"].forEach(function(id) {
                 var el = document.getElementById(id);
                 if (el) el.textContent = "Couldn't load past years' checklists. Reload the page to try again.";
             });

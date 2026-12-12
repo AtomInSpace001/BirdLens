@@ -60,6 +60,8 @@ jobs:
             tests: sightings.tests.test_time_of_day
           - feature: Hotspot rates
             tests: sightings.tests.test_hotspot_rates
+          - feature: Best places (where to go)
+            tests: sightings.tests.test_best_places sightings.tests.test_build_hotspot_names
           - feature: Sun and weather
             tests: birds.tests.test_conditions
           - feature: Scoring and ranking

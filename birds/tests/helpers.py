@@ -133,6 +133,8 @@ class StubbedSourcesMixin:
     wide_miles: int | None = 75        # wide_radius_miles' answer (a page with area=wide)
     hotspot_checklists: list | None = None  # count_at_places' answer; None without the data file
     hotspot_rates: dict | None = None  # get_hotspot_rates' answer; None without the data files
+    best_places: dict | None = None    # get_best_places' answer (a bird page with no place)
+    has_best_places = True             # places_available's answer (whether a bird page offers Where to go)
 
     def setUp(self):
         super().setUp()
@@ -165,6 +167,8 @@ class StubbedSourcesMixin:
             "wide_radius_miles": {"return_value": self.wide_miles},
             "count_at_places": {"return_value": self.hotspot_checklists},
             "get_hotspot_rates": {"return_value": self.hotspot_rates},
+            "get_best_places": {"return_value": self.best_places},
+            "places_available": {"return_value": self.has_best_places},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

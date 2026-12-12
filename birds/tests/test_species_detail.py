@@ -9,6 +9,8 @@ from unittest import mock
 from django.test import TestCase
 from django.urls import reverse
 
+from birds import views
+from birds.field_guide import best_weeks_words
 from sightings.services.local_rates import searched_cells, week_window
 
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result
@@ -298,6 +300,10 @@ def day_parts(rates, season="fall", area="here"):
 HAWK_DAY = day_parts([0.0, 0.1, 0.3, 0.2, 0.1, 0.0])
 SQUARES = [{"corners": [[38.9, -75.0], [38.9, -74.8], [39.1, -74.8], [39.1, -75.0]], "checklists": 400,
             "detections": 60, "rate": 0.15, "thin": False, "here": True}]
+# get_best_places' answer: a hotspot with the bird on 30% of its checklists in week 39
+BEST_PLACE = {"loc_id": "L1", "name": "Cape May Point SP", "state": "New Jersey", "state_code": "US-NJ",
+              "lat": 38.93, "lon": -74.96, "week": 39, "weeks": (37, 42), "detections": 120, "checklists": 400,
+              "score": 0.25}
 HOTSPOTS = [{"name": "Higbee Beach", "loc_id": "L2", "lat": 38.96, "lon": -74.96, "distance_km": 5.4,
              "last_seen": "2026-09-10", "count": 3}]
 
@@ -357,6 +363,42 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
     def test_with_a_place_there_is_no_range_year(self):
         self.assertIsNone(self.guide()["national_season"])
         self.mocks["get_national_season"].assert_not_called()
+
+    def test_without_a_place_it_names_the_best_places_across_the_us(self):
+        self.mocks["get_best_places"].return_value = {"places": [BEST_PLACE]}
+        guide = self.guide(lat=None, lon=None)
+        self.mocks["get_best_places"].assert_called_once_with({"Cooper's Hawk"})
+        found = guide["best_places"]
+        self.assertEqual(found["apart_miles"], 37)
+        place = found["places"][0]
+        day = views._next_week_day(39, date.today())
+        self.assertEqual(place, {
+            "name": "Cape May Point SP", "state": "New Jersey", "loc_id": "L1", "lat": 38.93, "lon": -74.96,
+            "rate": 0.3, "checklists": 400, "date": day.isoformat(),
+            **best_weeks_words((37, 42), 39, day.isocalendar()[0]),
+        })
+        self.assertIn("September", place["peak"])
+
+    def test_with_a_place_there_are_no_best_places(self):
+        self.assertIsNone(self.guide()["best_places"])
+        self.mocks["get_best_places"].assert_not_called()
+
+    def test_a_bird_ebird_hides_gets_no_best_places_either(self):
+        guide = self.guide(sci="Strix nebulosa", common_name="Great Gray Owl", lat=None, lon=None)
+        self.assertIsNone(guide["best_places"])
+        self.mocks["get_best_places"].assert_not_called()
+
+    def test_without_places_to_rank_it_doesnt_look(self):
+        self.mocks["places_available"].return_value = False
+        self.assertIsNone(self.guide(lat=None, lon=None)["best_places"])
+        self.mocks["places_available"].assert_called_once_with({"Cooper's Hawk"})
+        self.mocks["get_best_places"].assert_not_called()
+
+    def test_best_places_fail_on_their_own(self):
+        self.mocks["get_best_places"].side_effect = RuntimeError("broke")
+        guide = self.guide(lat=None, lon=None)
+        self.assertIsNone(guide["best_places"])
+        self.assertIsNotNone(guide["national_season"])
 
     def test_time_of_day_comes_with_its_words(self):
         tod = self.guide()["time_of_day"]
@@ -570,6 +612,23 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(guide["time_of_day"]["headline"], "Mid-morning")
 
 
+class NextWeekDayTests(TestCase):
+    """The day a best place's link plans a trip for: its peak week's next Thursday."""
+
+    def test_a_week_still_to_come_this_year(self):
+        self.assertEqual(views._next_week_day(39, date(2026, 6, 1)), date(2026, 9, 24))
+
+    def test_while_its_weeks_are_under_way_it_is_today(self):
+        self.assertEqual(views._next_week_day(39, date(2026, 9, 30)), date(2026, 9, 30))
+
+    def test_once_they_are_over_it_is_next_year(self):
+        self.assertEqual(views._next_week_day(39, date(2026, 10, 20)), date(2027, 9, 30))
+
+    def test_in_early_january_last_years_week_52_is_still_under_way(self):
+        self.assertEqual(views._next_week_day(52, date(2027, 1, 2)), date(2027, 1, 2))
+        self.assertEqual(views._next_week_day(1, date(2026, 12, 20)), date(2027, 1, 7))
+
+
 class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
     inat_all = [inat_result(*HAWK, count=90, taxon_id=5108)]
 
@@ -712,6 +771,40 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
         self.assertIn(guide_url(HAWK[0]), html)
         self.assertIn('params.set("lat", "38.935")', html)
+
+    def test_with_a_place_it_links_to_the_best_places_anywhere(self):
+        response = self.client.get(species_url(HAWK[0]), SEARCH)
+        self.assertContains(response, f'href="{species_url(HAWK[0])}#where-to-go">Best places to see it anywhere</a>')
+        self.assertNotContains(response, 'id="where-to-go"')
+        self.assertNotContains(response, 'id="best-place"')
+
+    def test_without_a_place_it_says_where_to_go(self):
+        response = self.client.get(species_url(HAWK[0]))
+        self.assertContains(response, ">Where to go</h2>")
+        self.assertContains(response, 'id="where-to-go"')
+        self.assertContains(response, 'id="best-place"')
+        self.assertNotContains(response, "Best places to see it anywhere")
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_without_places_to_rank_there_is_nowhere_to_go(self):
+        # A bird the data leaves out (Rock Pigeon), or a server without the hotspot files
+        self.mocks["places_available"].return_value = False
+        for query in ({}, SEARCH):
+            response = self.client.get(species_url(HAWK[0]), query)
+            self.assertNotContains(response, 'id="where-to-go"')
+            self.assertNotContains(response, 'id="best-place"')
+            self.assertNotContains(response, "Best places to see it anywhere")
+            self.assertNotContains(response, ">Across the US</h2>")   # nor a migration map here
+            assert_inline_scripts_parse(self, response.content.decode())
+        self.mocks["places_available"].assert_called_with({"Cooper's Hawk"})
+
+    def test_a_bird_ebird_hides_has_no_places_to_go(self):
+        self.mocks["get_taxonomy"].return_value = {"Great Gray Owl": "Strix nebulosa"}
+        for query in ({}, SEARCH):
+            response = self.client.get(species_url("Strix nebulosa"), query)
+            self.assertNotContains(response, ">Where to go</h2>")
+            self.assertNotContains(response, 'id="best-place"')
+            self.assertNotContains(response, "Best places to see it anywhere")
 
 
 class GeneralSpeciesPageTests(StubbedSourcesMixin, TestCase):

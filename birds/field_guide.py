@@ -116,6 +116,27 @@ def _span_words(first: date, last: date) -> str:
     return f"from {_part_of_month(first)} to {_part_of_month(last)}"
 
 
+# A hotspot good for this many weeks or more is good "most of the year"
+MOST_OF_THE_YEAR = 40
+
+
+def best_weeks_words(weeks: tuple[int, int] | None, peak: int, year: int) -> dict:
+    """A hotspot's best weeks in words, for the bird page's places to go:
+    {"when": "from late November to mid-February", "in mid-May", "most of
+    the year" or "all year"; "peak": "early January"}. weeks: (first, last)
+    ISO weeks, the last maybe in the next year, or None for the whole year."""
+    peak_day = date.fromisocalendar(year, peak, 4)
+    if weeks is None:
+        when = "all year"
+    elif (weeks[1] - weeks[0]) % 52 + 1 >= MOST_OF_THE_YEAR:
+        when = "most of the year"
+    else:
+        first, last = weeks
+        when = _span_words(date.fromisocalendar(year, first, 4),
+                           date.fromisocalendar(year + (last < first), last, 4))
+    return {"when": when, "peak": _part_of_month(peak_day)}
+
+
 def _best_runs(bars: list[dict], threshold: float) -> list[list[dict]]:
     """Runs of consecutive weeks at or above threshold, joined across the new
     year (a winter bird's December and January are one season)."""

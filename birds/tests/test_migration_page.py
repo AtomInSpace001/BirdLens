@@ -185,5 +185,11 @@ class SpeciesPageLinkTests(StubbedSourcesMixin, TestCase):
     def test_no_link_without_local_data(self):
         self.mocks["has_migration_data"].return_value = False
         response = self.client.get(reverse("birds:species_detail", args=[HAWK[0]]))
-        self.assertNotContains(response, "Across the US")
+        self.assertNotContains(response, ">Across the US</h2>")
         self.assertNotContains(response, migration_url())
+
+    def test_without_local_data_a_placed_page_still_links_the_best_places(self):
+        self.mocks["has_migration_data"].return_value = False
+        response = self.client.get(reverse("birds:species_detail", args=[HAWK[0]]), SEARCH)
+        self.assertNotContains(response, "Open its migration map")
+        self.assertIn("#where-to-go", self.link(response))
