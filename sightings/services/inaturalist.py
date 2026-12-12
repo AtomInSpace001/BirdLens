@@ -1,4 +1,5 @@
 import math
+import re
 from datetime import date
 
 import requests
@@ -18,6 +19,20 @@ SEASONS = {
     "Summer": {6, 7, 8},
     "Fall": {9, 10, 11},
 }
+
+
+
+# iNaturalist serves each photo at fixed sizes, named in its URL: square (75 px),
+# small (240), medium (500), large (1024) and original (up to 2048)
+_PHOTO_SIZE = re.compile(r"/(square|small|medium|large|original)\.(jpe?g|png|gif)(\?|$)", re.I)
+
+
+def photo_size(url: str, size: str) -> str:
+    """The same iNaturalist photo at another size ("large" for a big picture);
+    "" for a URL that isn't one of iNaturalist's sized photos."""
+    if not url or not _PHOTO_SIZE.search(url):
+        return ""
+    return _PHOTO_SIZE.sub(lambda m: f"/{size}.{m.group(2)}{m.group(3)}", url, count=1)
 
 
 def _season_for_month(month: int) -> str:

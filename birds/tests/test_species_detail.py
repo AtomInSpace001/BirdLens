@@ -55,6 +55,10 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, '<h1 class="display">Cooper&#x27;s Hawk</h1>', html=False)
         self.assertContains(response, '<p class="sci">Accipiter cooperii</p>')
         self.assertContains(response, "https://static.inaturalist.org/photos/5108/medium.jpg")
+        # The big photo is iNaturalist's 1024-pixel copy, with the 500-pixel one for small screens
+        self.assertContains(response, 'src="https://static.inaturalist.org/photos/5108/large.jpg"')
+        self.assertContains(response, 'srcset="https://static.inaturalist.org/photos/5108/medium.jpg 500w, '
+                                      'https://static.inaturalist.org/photos/5108/large.jpg 1024w"')
 
     def test_links_to_inaturalist_and_wikipedia(self):
         response = self.get()

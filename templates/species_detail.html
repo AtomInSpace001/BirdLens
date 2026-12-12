@@ -29,7 +29,12 @@
 <article class="species-hero">
     <div class="species-photo">
         {% if photo_url %}
+            {% if photo_large %}
+            <img src="{{ photo_large }}" srcset="{{ photo_url }} 500w, {{ photo_large }} 1024w"
+                 sizes="(max-width: 900px) 100vw, 55vw" alt="{{ common_name|default:scientific_name }}">
+            {% else %}
             <img src="{{ photo_url }}" alt="{{ common_name|default:scientific_name }}">
+            {% endif %}
         {% else %}
             <div class="no-photo">No photo of this species yet</div>
         {% endif %}

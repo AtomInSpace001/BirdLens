@@ -67,6 +67,7 @@ from sightings.services.inaturalist import (
     compute_baseline_score,
     get_inat_metadata,
     get_taxon_profile,
+    photo_size,
     season_for_date,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
@@ -689,6 +690,9 @@ def species_detail_view(request, scientific_name):
     # Mark as found / Want to see: this person's state, or None when signed out
     context["my_bird"] = state_for(request.user, scientific_name)
     context["back"] = request.get_full_path()
+    # The big photo at the top: iNaturalist's 1024-pixel copy where the screen
+    # can use it (its 500-pixel one, used in lists, shows soft at this size)
+    context["photo_large"] = photo_size(context.get("photo_url") or "", "large")
     if has_migration_data(_dataset_names(scientific_name, "")):
         context["migration_url"] = _migration_url(scientific_name, _search_from(request))
     return render(request, "species_detail.html", context)
