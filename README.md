@@ -8,7 +8,7 @@ Pick a place and a day, and LeBird ranks the birds you're likely to see, shows w
 
 Photo ID names the bird in a photo, and can sort a whole folder of photos into a folder for each bird.
 
-Signing in is optional. An account keeps the birds you've found and want to see, your saved trips, and your searched places on every device.
+Signing in is optional. An account keeps the birds you've found and want to see, your saved trips, and your searched places on every device. Mark a bird from its page, or from its card in the results: rest the pointer on the card and it opens to show the buttons.
 
 ## Running it locally
 Needs Python 3.13.

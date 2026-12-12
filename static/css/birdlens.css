@@ -526,15 +526,19 @@ input[type=range] { accent-color: var(--accent); }
     gap: 18px; margin-top: 24px;
 }
 
-/* Species tile: a card with the photo inset */
+/* Species tile: a card with the photo inset, all of it one link, and the buttons it grows for */
 .tile {
-    display: flex; flex-direction: column; height: 100%; padding: 10px;
+    position: relative; z-index: 0; display: flex; flex-direction: column; height: 100%;
     background: var(--surface); border: 1px solid transparent; border-radius: 24px;
-    text-decoration: none; color: var(--ink);
-    transition: border-color .12s, background-color .12s;
+    color: var(--ink); transition: border-color .12s, background-color .12s;
 }
-.tile:hover { border-color: var(--line); background: var(--surface-2); color: var(--ink); }
-.tile:hover .tile-name { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
+.tile:is(:hover, :has(:focus-visible)) { border-color: var(--line); background: var(--surface-2); }
+.tile-link {
+    display: flex; flex-direction: column; flex: 1; padding: 10px;
+    border-radius: 23px; color: var(--ink); text-decoration: none;
+}
+.tile-link:hover { color: var(--ink); }
+.tile-link:hover .tile-name { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
 .tile-photo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 16px; background: var(--surface-2); }
 .tile-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Who took it, along the photo's foot: one line, over a shade that keeps it readable */
@@ -555,7 +559,7 @@ input[type=range] { accent-color: var(--accent); }
 .tile-score { margin-top: auto; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
 .meter { grid-column: 1 / -1; height: 6px; background: var(--surface-2); border-radius: var(--r-pill); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--moss); border-radius: var(--r-pill); }
-.tile:hover .meter { background: var(--line); }
+.tile:is(:hover, :has(:focus-visible)) .meter { background: var(--line); }
 .tile-score .score { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .tile-score .score b { font-family: var(--mono); font-size: 14px; color: var(--ink); font-weight: 500; }
 .conf { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
@@ -563,6 +567,43 @@ input[type=range] { accent-color: var(--accent); }
 .pips i { width: 4px; height: 10px; border-radius: 1px; background: var(--line); }
 .pips i.on { background: var(--moss); }
 .tile.is-dim { opacity: .6; }
+
+/* A card that grows: with the pointer on a card, or the keyboard, it reaches down over
+   the row below to show the bird's list buttons. Nothing on the page moves for it. A
+   phone has no pointer to rest there: a tap opens the bird, whose page has the same buttons. */
+.tile-more { display: none; }
+@media (hover: hover) and (pointer: fine) {
+    .tile-more {
+        position: absolute; top: calc(100% - 7px); left: -1px; right: -1px;
+        display: grid; grid-template-rows: 0fr; visibility: hidden; container-type: inline-size;
+        transition: grid-template-rows .22s var(--ease-out), visibility 0s .22s;
+    }
+    /* The card's own colours behind the buttons. Closed, its foot is the card's own foot. */
+    .tile-more::before {
+        content: ""; position: absolute; inset: -18px 0 -8px; z-index: -1;
+        background: var(--surface-2); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 24px 24px;
+        box-shadow: var(--shadow-lift);
+    }
+    .tile.is-found .tile-more::before { border-color: var(--moss); }
+    .tile-more-in { min-height: 0; overflow: hidden; }
+    .tile:is(:hover, :has(:focus-visible)) { z-index: 3; }
+    .tile:is(:hover, :has(:focus-visible)) .tile-more {
+        grid-template-rows: 1fr; visibility: visible;
+        transition: grid-template-rows .38s var(--ease-out) .1s, visibility 0s;   /* not for a pointer only passing */
+    }
+    .tile.is-dim:is(:hover, :has(:focus-visible)) { opacity: 1; }
+}
+.tile-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 11px 4px; }
+.tile-lists .list-btn { flex: 1 1 auto; justify-content: center; min-height: 38px; padding: 0 8px; gap: 5px; font-size: 13px; white-space: nowrap; }
+.tile-lists .list-btn:not(.is-saved, :hover) { border-color: color-mix(in srgb, var(--ink-2) 45%, transparent); }
+.tile-lists .list-btn:hover { background: var(--line); }
+@container (max-width: 279px) { .tile-lists .list-btn svg { display: none; } }   /* so both fit on one line */
+.tile-lists .list-btn svg, .tile-lists .found-status svg { width: 14px; height: 14px; }
+.tile-lists .found-status { min-height: 38px; padding: 0 14px; gap: 6px; font-size: 13px; }
+.tile-lists .link-btn { padding: 8px; font-size: 13px; }
+.tile-lists [aria-disabled="true"] { opacity: .65; cursor: progress; }
+.tile-lists-note { flex-basis: 100%; font-size: 13px; text-align: center; color: var(--ink-2); }
+.tile-lists-note.is-error { text-align: left; color: var(--ink); }
 
 /* Skeleton tiles while loading */
 @keyframes bl-shimmer { 0% { background-position: -400% 0; } 100% { background-position: 400% 0; } }
@@ -1280,7 +1321,7 @@ input[type=range] { accent-color: var(--accent); }
 
 /* Results: found birds carry a check on their photo and a moss edge */
 .tile.is-found { border-color: rgba(181, 214, 143, .45); }
-.tile.is-found:hover { border-color: var(--moss); }
+.tile.is-found:is(:hover, :has(:focus-visible)) { border-color: var(--moss); }
 .tile-mark {
     position: absolute; left: 10px; top: 10px; z-index: 1;
     display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 10px;
@@ -1386,7 +1427,8 @@ input[type=range] { accent-color: var(--accent); }
     .results-head { flex-direction: column; gap: 4px; }
     .results-head .new-search { margin-top: 12px; }
     .species-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .tile { padding: 6px; border-radius: 20px; }
+    .tile { border-radius: 20px; }
+    .tile-link { padding: 6px; border-radius: 19px; }
     .tile-photo { border-radius: 14px; }
     .tile-body { padding: 10px 6px 6px; }
     .tile-name { font-size: 20px; }
@@ -1869,7 +1911,9 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
     .tile, .guide-item, .recent-item {
         transition: border-color .2s, background-color .2s, transform .45s var(--ease-out), box-shadow .45s var(--ease-out);
     }
-    .tile:is(:hover, :focus-visible), .guide-item:is(:hover, :focus-visible), .recent-item:is(:hover, :focus-visible) {
+    .tile { transition: border-color .2s, background-color .2s, transform .45s var(--ease-out), box-shadow .45s var(--ease-out), z-index 0s .22s; }
+    .tile:is(:hover, :has(:focus-visible)) { transition-delay: 0s; }
+    .tile:is(:hover, :has(:focus-visible)), .guide-item:is(:hover, :focus-visible), .recent-item:is(:hover, :focus-visible) {
         transform: translateY(-4px); box-shadow: var(--shadow-lift);
     }
     .tile:hover .tile-photo img { transform: scale(1.045); }

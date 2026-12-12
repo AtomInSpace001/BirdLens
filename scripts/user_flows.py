@@ -237,7 +237,7 @@ def browser_flows():
         def b1():
             page = new_page()
             page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
-            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.wait_for_selector(".species-card", timeout=180000)
             total = int(re.sub(r"\D", "", page.locator("#total-count").inner_text()) or 0)
             log("INFO", "[B1] total count text", page.locator("#total-count").inner_text())
             check("[B1] now marker shown for today", page.locator(".ribbon-now").count() == 1)
@@ -250,7 +250,7 @@ def browser_flows():
                     break
                 page.mouse.wheel(0, 20000)
                 page.wait_for_timeout(250)
-            n_tiles = page.locator(".species-card-link").count()
+            n_tiles = page.locator(".species-card").count()
             check("[B1] infinite scroll loads every bird", n_tiles == total, f"{n_tiles} tiles vs total {total}")
             check("[B1] end message counts every bird",
                   page.locator("#no-more").inner_text().strip() == f"That's all {total} species.",
@@ -258,7 +258,7 @@ def browser_flows():
             counts = 0
             for cat in sorted(CATS):
                 page.click(f".cat-btn[data-cat='{cat}']")
-                vis = page.locator(".species-card-link:visible")
+                vis = page.locator(".species-card:visible")
                 seen = set(vis.evaluate_all("els => els.map(e => e.dataset.cat)"))
                 counts += vis.count()
                 check(f"[B1] {cat} filter shows only {cat}s", seen <= {cat}, str(seen))
@@ -266,10 +266,10 @@ def browser_flows():
                       page.get_attribute(f".cat-btn[data-cat='{cat}']", "aria-pressed") == "true")
             check("[B1] groups add up to the total", counts == total, f"{counts} vs {total}")
             page.click(".cat-btn[data-filter-type='photo']")
-            appeal = set(page.locator(".species-card-link:visible").evaluate_all("els => els.map(e => e.dataset.photoAppeal)"))
+            appeal = set(page.locator(".species-card:visible").evaluate_all("els => els.map(e => e.dataset.photoAppeal)"))
             check("[B1] photogenic filter shows only photogenic birds", appeal <= {"high"}, str(appeal))
             page.click(".cat-btn[data-cat='all']")
-            check("[B1] All brings every bird back", page.locator(".species-card-link:visible").count() == total)
+            check("[B1] All brings every bird back", page.locator(".species-card:visible").count() == total)
             page.mouse.wheel(0, 3000)
             page.wait_for_timeout(400)
             if page.locator("#to-top").is_visible():
@@ -290,7 +290,7 @@ def browser_flows():
         def b2():
             page = new_page()
             page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY + dt.timedelta(days=60)))}")
-            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.wait_for_selector(".species-card", timeout=180000)
             check("[B2] far date shows the history notice", page.locator("#history-notice").is_visible())
             check("[B2] far date has no now marker", page.locator(".ribbon-now").count() == 0)
 
@@ -301,8 +301,8 @@ def browser_flows():
             page = new_page()
             url = f"{BASE}/results/?{urlencode(params('Purdue', 2, TODAY))}"
             page.goto(url)
-            page.wait_for_selector(".species-card-link", timeout=180000)
-            tile = page.locator(".species-card-link").nth(2)
+            page.wait_for_selector(".species-card", timeout=180000)
+            tile = page.locator(".species-card .tile-link").nth(2)
             tile_score = tile.locator(".score b").inner_text()
             tile.click()
             page.wait_for_selector("h1.display", timeout=60000)
@@ -313,7 +313,7 @@ def browser_flows():
             check("[B3] Wikipedia summary loads", "Loading" not in bio and len(bio) > 80, bio[:80])
             page.screenshot(path=f"{OUT}/uf_species.png", full_page=True)
             page.click(".back-link")
-            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.wait_for_selector(".species-card", timeout=180000)
             q = parse_qs(urlsplit(page.url).query)
             check("[B3] back link returns to the same search",
                   q.get("radius") == ["2"] and q.get("target_date") == [TODAY.isoformat()], page.url)
@@ -434,7 +434,7 @@ def browser_flows():
             for name, url in urls.items():
                 page.goto(url)
                 if name == "results":
-                    page.wait_for_selector(".species-card-link", timeout=180000)
+                    page.wait_for_selector(".species-card", timeout=180000)
                 page.wait_for_timeout(1000)
                 over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 check(f"[B7] {name} fits a phone screen", over <= 1, f"{over}px too wide")
@@ -492,14 +492,14 @@ def browser_flows():
             held = []
             page.route("**/results/place/**", lambda route: held.append(route))  # never answered while we look
             page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
-            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.wait_for_selector(".species-card", timeout=180000)
             check("[B9] birds load while the place is still being looked up",
                   len(held) == 1 and page.locator("#place-status").is_visible())
             page.close()
             page = new_page()
             page.route("**/results/place/**", lambda route: route.abort())
             page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
-            page.wait_for_selector(".species-card-link", timeout=180000)
+            page.wait_for_selector(".species-card", timeout=180000)
             page.wait_for_timeout(500)
             check("[B9] a failed place lookup hides the section", page.locator("#place-profile").is_hidden())
             # The page logs the failure it was made to have; that's not a script error
@@ -745,8 +745,8 @@ def browser_flows():
 
             # Beside a bird's score, the parts that make it up
             page.goto(f"{BASE}/results/?{urlencode(params('Cape May', 5, TODAY))}")
-            page.wait_for_selector(".species-card-link", timeout=180000)
-            page.locator(".species-card-link").first.click()
+            page.wait_for_selector(".species-card", timeout=180000)
+            page.locator(".species-card").first.click()
             page.wait_for_load_state()
             adds = page.locator(".score-adds li").all_inner_texts()
             check("[B12] the score lists its parts", len(adds) >= 2, str(adds))

@@ -180,6 +180,7 @@
         <span class="bl-spinner-sm"></span> Loading more species…
     </div>
     <p class="list-status" id="no-more" hidden></p>
+    <p class="sr-only" id="lists-said" role="status"></p>
 </section>
 
 <button type="button" class="to-top" id="to-top" aria-label="Back to top">
@@ -211,7 +212,7 @@ function _cardVisible(el) {
 }
 
 function showMatching() {
-    document.querySelectorAll(".species-card-link").forEach(function(el) {
+    document.querySelectorAll(".species-card").forEach(function(el) {
         el.style.display = _cardVisible(el) ? "" : "none";
     });
 }
@@ -365,29 +366,34 @@ document.addEventListener("DOMContentLoaded", function() {
     var heading   = document.getElementById("total-count");
     var esc = LeBird.esc;
     var CONF = { high: 3, medium: 2, low: 1 };
-    var CHECK = '{% icon "check" %}', BOOKMARK = '{% icon "bookmark-filled" %}';
+    var CHECK = '{% icon "check" %}', BOOKMARK = '{% icon "bookmark-filled" %}', BOOKMARK_LINE = '{% icon "bookmark" %}';
 
     // Signed in: the birds this person has found and wants to see, by scientific name
-    var MY_BIRDS_URL = {% if user.is_authenticated %}"{% url 'users:my_birds' %}"{% else %}null{% endif %};
+    var SIGNED_IN = {% if user.is_authenticated %}true{% else %}false{% endif %};
+    var SIGN_IN_URL = "{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}";
     var mine = {found: {}, saved: {}};
-    var mineLoaded = !MY_BIRDS_URL ? Promise.resolve() :
-        fetch(MY_BIRDS_URL, {credentials: "same-origin"})
-            .then(function(r) { return r.ok ? r.json() : null; })
+    function loadMine() {
+        if (!SIGNED_IN) return Promise.resolve();
+        return fetch("{% url 'users:my_birds' %}", {credentials: "same-origin"})
+            .then(LeBird.json)
             .then(function(d) {
-                if (!d) return;
-                (d.found || []).forEach(function(s) { mine.found[s] = true; });
-                (d.saved || []).forEach(function(s) { mine.saved[s] = true; });
+                mine = {found: {}, saved: {}};
+                d.found.forEach(function(s) { mine.found[s] = true; });
+                d.saved.forEach(function(s) { mine.saved[s] = true; });
             })
             .catch(function() { /* the list still shows, unmarked */ });
+    }
+    var mineLoaded = loadMine();
 
+    var hideFound = document.getElementById("hide-found");
     function showFoundLine() {
         var n = pool.filter(function(c) { return mine.found[c.scientific_name]; }).length;
-        if (!n) return;
         document.getElementById("found-count").textContent =
             n === pool.length ? "You've found all of them." : "You've found " + n + " of them.";
-        document.getElementById("found-line").hidden = false;
+        document.getElementById("found-line").hidden = !n;
+        if (!n && _hideFound) hideFound.click();   // nothing left to hide, and its button has gone
     }
-    document.getElementById("hide-found").addEventListener("click", function() {
+    hideFound.addEventListener("click", function() {
         _hideFound = !_hideFound;
         LeBird.press(this, _hideFound);
         showMatching();
@@ -424,17 +430,12 @@ document.addEventListener("DOMContentLoaded", function() {
         var label = (c.common_name || c.scientific_name) + ", " + c.scientific_name +
                     ". Score " + score.toFixed(2) + ", " + conf + " confidence.";
 
-        // The person's own lists: a found bird is marked found, one they want to see says so
-        var found = !!mine.found[c.scientific_name];
-        var wanted = !found && !!mine.saved[c.scientific_name];
-        var mark = "";
-        if (found) { mark = '<span class="tile-mark tile-found">' + CHECK + 'Found</span>'; label += " You've found it."; }
-        else if (wanted) { mark = '<span class="tile-mark tile-want">' + BOOKMARK + 'Want to see</span>'; label += " On your want-to-see list."; }
-
-        return '<a href="' + esc(c.detail_url) + '" class="tile species-card-link' + (c.habitat_filtered ? " is-dim" : "") + (found ? " is-found" : "") + '"'
-            + ' data-cat="' + esc(c.category) + '" data-photo-appeal="' + esc(c.photo_appeal) + '"'
-            + ' aria-label="' + esc(label) + '">'
-            + '<div class="tile-photo">' + photo + mark + '</div>'
+        var card = LeBird.el("div", "tile species-card" + (c.habitat_filtered ? " is-dim" : ""));
+        card.dataset.cat = c.category;
+        card.dataset.photoAppeal = c.photo_appeal;
+        card.bird = c;
+        card.innerHTML = '<a href="' + esc(c.detail_url) + '" class="tile-link" data-label="' + esc(label) + '">'
+            + '<div class="tile-photo">' + photo + '</div>'
             + '<div class="tile-body">'
             +   '<h3 class="tile-name">' + esc(c.common_name || c.scientific_name) + '</h3>'
             +   '<p class="tile-sci sci">' + esc(c.scientific_name) + '</p>'
@@ -445,8 +446,94 @@ document.addEventListener("DOMContentLoaded", function() {
             +     '<span class="score">Score <b>' + score.toFixed(2) + '</b></span>'
             +     '<span class="conf"><span class="pips">' + pipHtml + '</span>' + esc(conf.charAt(0).toUpperCase() + conf.slice(1)) + '</span>'
             +   '</div>'
-            + '</div></a>';
+            + '</div></a>'
+            + '<div class="tile-more"><div class="tile-more-in"><div class="tile-lists"></div></div></div>';
+        showLists(card);
+        return card;
     }
+
+    // ── A card's bird on the person's own lists ──
+    // The mark on its photo, and the buttons the card grows to show (see "A card
+    // that grows" in birdlens.css). The bird's own page has the same buttons.
+    function showLists(card) {
+        var c = card.bird, sci = c.scientific_name, found = !!mine.found[sci], saved = !!mine.saved[sci];
+        var link = card.querySelector(".tile-link"), old = card.querySelector(".tile-mark");
+        var which = '<span class="sr-only">: ' + esc(c.common_name || sci) + "</span>";
+
+        card.classList.toggle("is-found", found);
+        if (old) old.remove();
+        if (found || saved) {
+            card.querySelector(".tile-photo").insertAdjacentHTML("beforeend", found
+                ? '<span class="tile-mark tile-found">' + CHECK + "Found</span>"
+                : '<span class="tile-mark tile-want">' + BOOKMARK + "Want to see</span>");
+        }
+        link.setAttribute("aria-label", link.dataset.label +
+            (found ? " You've found it." : saved ? " On your want-to-see list." : ""));
+
+        function button(action, cls, words, pressed) {
+            if (!SIGNED_IN) return '<a class="' + cls + '" href="' + SIGN_IN_URL + '">' + words + which + "</a>";
+            return '<button type="button" class="' + cls + '" data-action="' + action + '"' +
+                (pressed === undefined ? "" : ' aria-pressed="' + pressed + '"') + ">" + words + which + "</button>";
+        }
+        card.querySelector(".tile-lists").innerHTML = (found
+            ? '<span class="found-status">' + CHECK + "Found</span>" + button("not-found", "link-btn quiet-link", "Undo")
+            : button("found", "list-btn", CHECK + "Mark as found") +
+              button(saved ? "unsave" : "save", "list-btn" + (saved ? " is-saved" : ""),
+                     (saved ? BOOKMARK : BOOKMARK_LINE) + "Want to see", saved)) +
+            (SIGNED_IN ? "" : '<p class="tile-lists-note">Sign in to keep these lists.</p>');
+    }
+
+    var SAID = {
+        "found": "added to the birds you've found.", "not-found": "taken off the birds you've found.",
+        "save": "added to the birds you want to see.", "unsave": "taken off the birds you want to see."
+    };
+    var listsSaid = document.getElementById("lists-said");
+    grid.addEventListener("click", function(e) {
+        var pressed = e.target.closest(".tile-lists button");
+        if (!pressed || pressed.getAttribute("aria-disabled") === "true") return;
+        var card = pressed.closest(".species-card"), c = card.bird, sci = c.scientific_name, action = pressed.dataset.action;
+        var data = new FormData();
+        data.append("action", action);
+        data.append("common_name", c.common_name || "");
+        data.append("found_on", LeBird.today());
+        data.append("keep_earliest", "1");
+        // Not disabled, which would drop the keyboard's focus
+        var buttons = card.querySelectorAll(".tile-lists button");
+        buttons.forEach(function(b) { b.setAttribute("aria-disabled", "true"); });
+        fetch("{% url 'users:bird_update' 'SCI' %}".replace("SCI", encodeURIComponent(sci)), {
+            method: "POST", body: data, credentials: "same-origin",
+            headers: {"Accept": "application/json", "X-CSRFToken": document.querySelector('meta[name="csrf-token"]').content}
+        })
+            .then(function(r) {
+                if (r.status === 401) location.href = SIGN_IN_URL;   // signed out in another tab
+                return LeBird.json(r);
+            })
+            .then(function(state) {
+                var had = card.contains(document.activeElement);
+                if (state.found) mine.found[sci] = true; else delete mine.found[sci];
+                if (state.saved) mine.saved[sci] = true; else delete mine.saved[sci];
+                showLists(card);
+                showFoundLine();
+                listsSaid.textContent = (c.common_name || sci) + " " + SAID[action];
+                // The pressed button was redrawn: back to it, or to the first one there now
+                var again = { "save": "unsave", "unsave": "save" }[action];
+                if (had) (card.querySelector('[data-action="' + again + '"]') || card.querySelector(".tile-lists button")).focus({ preventScroll: true });
+            })
+            .catch(function() {
+                buttons.forEach(function(b) { b.removeAttribute("aria-disabled"); });
+                var lists = card.querySelector(".tile-lists"), note = lists.querySelector(".tile-lists-note");
+                if (!note) note = lists.appendChild(LeBird.el("p", "tile-lists-note is-error"));
+                listsSaid.textContent = note.textContent = "Couldn't save that. Check your connection and try again.";
+            });
+    });
+    // Back from a bird's page, where its lists can change too
+    window.addEventListener("pageshow", function(e) {
+        if (!e.persisted) return;
+        loadMine().then(function() {
+            grid.querySelectorAll(".species-card").forEach(showLists);
+            showFoundLine();
+        });
+    });
 
     function renderBatch() {
         if (loading || !hasMore || idx >= pool.length) return;
@@ -456,13 +543,9 @@ document.addEventListener("DOMContentLoaded", function() {
         var end  = Math.min(idx + BATCH, pool.length);
         for (; idx < end; idx++) {
             try {
-                var wrap = document.createElement("div");
-                wrap.innerHTML = buildCard(pool[idx]);
-                var el = wrap.firstElementChild;
-                if (el) {
-                    if (!_cardVisible(el)) el.style.display = "none";
-                    frag.appendChild(el);
-                }
+                var el = buildCard(pool[idx]);
+                if (!_cardVisible(el)) el.style.display = "none";
+                frag.appendChild(el);
             } catch (e) { console.error("LeBird card error:", pool[idx], e); }
         }
         grid.insertBefore(frag, sentinel);

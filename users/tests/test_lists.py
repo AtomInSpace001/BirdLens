@@ -218,14 +218,31 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
     def test_signed_in_the_cards_ask_for_the_persons_lists(self):
         self.client.force_login(make_user())
         response = self.client.get(self.url)
-        self.assertContains(response, f'var MY_BIRDS_URL = "{reverse("users:my_birds")}"')
+        self.assertContains(response, "var SIGNED_IN = true;")
+        self.assertContains(response, f'fetch("{reverse("users:my_birds")}"')
         self.assertContains(response, 'id="hide-found"')
         assert_inline_scripts_parse(self, response.content.decode())
 
-    def test_signed_out_nothing_is_asked(self):
-        response = self.client.get(self.url)
-        self.assertContains(response, "var MY_BIRDS_URL = null")
-        assert_inline_scripts_parse(self, response.content.decode())
+    def test_signed_out_nothing_is_asked_and_the_cards_lead_to_sign_in(self):
+        html = self.client.get(self.url).content.decode()
+        self.assertIn("var SIGNED_IN = false;", html)
+        self.assertIn(f'var SIGN_IN_URL = "{reverse("account_login")}?next=/results/%3Flat%3D38.93%26', html)
+        assert_inline_scripts_parse(self, html)
+
+    def test_a_cards_buttons_save_what_its_script_sends(self):
+        # What a card posts for Mark as found, Undo and Want to see, and the state it reads back
+        self.client.force_login(make_user())
+        html = self.client.get(self.url).content.decode()
+        self.assertIn(f'fetch("{reverse("users:bird_update", args=["SCI"])}".replace("SCI", encodeURIComponent(sci))', html)
+        self.assertIn('<meta name="csrf-token"', html)
+        for action, found, saved in (("save", False, True), ("found", True, True), ("not-found", False, True),
+                                     ("unsave", False, False)):
+            with self.subTest(action):
+                state = self.client.post(
+                    reverse("users:bird_update", args=["Pandion haliaetus"]),
+                    {"action": action, "common_name": "Osprey", "found_on": "2026-12-10", "keep_earliest": "1"},
+                    headers={"accept": "application/json"}).json()
+                self.assertEqual((state["found"], state["saved"]), (found, saved))
 
     def test_the_bird_list_itself_holds_nothing_personal(self):
         # It's the same for everyone at a place, so it may be cached for everyone

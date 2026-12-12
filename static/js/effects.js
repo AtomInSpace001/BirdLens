@@ -226,7 +226,7 @@
         if (birdAt(location.pathname)) {
             if (/\/(results|species\/[^/]+)\/$/.test(new URL(other).pathname)) box = document.querySelector(".species-photo");
         } else {
-            document.querySelectorAll("a.tile, a.unusual-item").forEach(function(link) {
+            document.querySelectorAll("a.tile-link, a.unusual-item").forEach(function(link) {
                 if (!box && link.href === other) box = link.querySelector(".tile-photo") || link.querySelector("img");
             });
         }
@@ -329,6 +329,9 @@
         // no room below; always inside the window
         var lines = link.getClientRects(), line = lines[0] || link.getBoundingClientRect();
         for (var i = 0; i < lines.length; i++) if (at.y >= lines[i].top && at.y <= lines[i].bottom) line = lines[i];
+        // A card on the results page has grown to show its buttons: clear of those too
+        var more = link.parentNode && link.parentNode.querySelector(".tile-more");
+        if (more) line = { left: line.left, right: line.right, top: line.top, bottom: more.getBoundingClientRect().bottom + 8 };
         var w = peek.offsetWidth, h = peek.offsetHeight, gap = 10, edge = 8;
         var above = line.bottom + gap + h > window.innerHeight - edge && line.top - gap - h >= edge;
         var left = Math.max(line.left, Math.min(at.x, line.right) - w / 2);

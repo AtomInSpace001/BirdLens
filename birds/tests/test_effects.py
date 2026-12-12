@@ -177,6 +177,18 @@ class EffectsScriptTests(SimpleTestCase):
             return out;
         """), [1, 0, 1, 0])
 
+    def test_on_a_results_card_the_photo_stays_clear_of_its_buttons(self):
+        top = self.run_js(f"""
+            const a = link("{DOVE}"), card = el("div"), more = el("div");
+            card.appendChild(a); a.parentNode = card;
+            card.querySelector = (what) => what === ".tile-more" ? more : null;
+            more.getBoundingClientRect = () => ({{bottom: 170}});
+            doc.createElement = (tag) => Object.assign(el(tag), {{offsetWidth: 224, offsetHeight: 168}});
+            over(a); await wait(600);
+            return parseFloat(doc.body.children.find((c) => c.className === "bird-peek").style.top);
+        """)
+        self.assertGreater(top, 170)   # the link itself ends at 120
+
     def test_a_migration_maps_link_shows_the_bird_too(self):
         self.assertEqual(self.run_js(f"""
             over(link("{DOVE}migration/?week=12")); await wait(2100); return [asked, peeks()];
