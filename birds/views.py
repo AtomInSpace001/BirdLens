@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.cache import patch_cache_control
 from django.views.decorators.cache import cache_control
 from django.views.decorators.gzip import gzip_page
 
@@ -24,6 +25,7 @@ from birds.directory import (
     GROUP_NAMES,
     SENSITIVE,
     all_birds,
+    by_scientific_name,
     count_of,
     has_map,
     most_reported,
@@ -712,9 +714,33 @@ def _general_profile(scientific_name: str) -> dict:
     return {
         "common_name": min(ebird_names, key=len, default="") or profile.get("common_name", ""),
         "photo_url": profile.get("photo_url") or "",
+        "photo_credit": profile.get("photo_credit", ""),
         "taxon_id": profile.get("taxon_id"),
         "wikipedia_url": profile.get("wikipedia_url", ""),
     }
+
+
+def species_photo_view(request, scientific_name):
+    """JSON endpoint for the photo that shows while the pointer rests on a
+    link to a bird (static/js/effects.js): {"name", "photo", "credit"}, with
+    an empty photo when there's none. Only birds eBird or the US list knows
+    are looked up, so the address can't be used to ask iNaturalist anything else."""
+    bird = by_scientific_name().get(scientific_name)
+    if bird is None and scientific_name not in get_taxonomy().values():
+        raise Http404("No such bird")
+    profile = _general_profile(scientific_name)
+    photo = profile["photo_url"]
+    response = JsonResponse({
+        "name": bird.common_name if bird else profile["common_name"] or scientific_name,
+        # iNaturalist's 240-pixel copy: quick to load, and all a small card can show
+        "photo": photo_size(photo, "small") or photo,
+        "credit": profile["photo_credit"] if photo else "",
+    })
+    if photo:
+        patch_cache_control(response, public=True, max_age=24 * 3600)
+    else:
+        patch_cache_control(response, no_store=True)   # iNaturalist may only be out of reach for now
+    return response
 
 
 # Longest a species page's guide waits for its sounds, Wikipedia and local data

@@ -331,12 +331,12 @@
         placeNone.hidden = !place;
     }
     function closePlaceForm() {
-        placeForm.hidden = true;
+        LeBirdFx.unfold(placeForm, false);
         placeChange.setAttribute("aria-expanded", "false");
     }
     placeChange.addEventListener("click", () => {
-        const open = placeForm.hidden;
-        placeForm.hidden = !open;
+        const open = placeChange.getAttribute("aria-expanded") !== "true";
+        LeBirdFx.unfold(placeForm, open);
         placeChange.setAttribute("aria-expanded", open ? "true" : "false");
         if (open) placeInput.focus();
     });
@@ -815,25 +815,15 @@
         const list = el("ul", "pid-tiles");
         g.items.forEach((item, i) => {
             const t = tile(item);
-            if (i >= TILES_SHOWN) t.hidden = true;
+            if (i >= TILES_SHOWN) t.classList.add("fx-in");   // those "Show all" adds arrive in turn
             list.appendChild(t);
         });
         sec.appendChild(list);
         if (g.items.length > TILES_SHOWN) {
             const more = el("button", "link-btn pid-more");
             more.type = "button";
-            let open = false;
-            const label = () => {
-                more.textContent = open ? "Show fewer" : "Show all " + g.items.length.toLocaleString();
-                more.setAttribute("aria-expanded", open ? "true" : "false");
-            };
-            more.addEventListener("click", () => {
-                open = !open;
-                Array.from(list.children).forEach((t, i) => { if (i >= TILES_SHOWN) t.hidden = !open; });
-                label();
-                if (!open) sec.scrollIntoView({block: "nearest"});
-            });
-            label();
+            LeBirdFx.fold(list, more, TILES_SHOWN,
+                          {more: "Show all " + g.items.length.toLocaleString(), less: "Show fewer"});
             sec.appendChild(more);
         }
         return sec;

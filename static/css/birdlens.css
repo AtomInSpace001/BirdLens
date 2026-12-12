@@ -593,7 +593,7 @@ input[type=range] { accent-color: var(--accent); }
     margin-top: 24px; display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
     gap: 40px; align-items: center;
 }
-.species-photo { position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2); }
+.species-photo { position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2) 50% / cover no-repeat; }
 .species-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .species-photo .no-photo { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 .species-info .display { font-size: clamp(42px, 4.8vw, 68px); }
@@ -1632,6 +1632,9 @@ input[type=range] { accent-color: var(--accent); }
    Motion and effects
    Quick to answer, slow to settle: one easing curve, nothing waits on an
    animation before it can be clicked, and "reduce motion" turns it all off.
+   Feedback takes .2s, something small arriving about .4s, a whole section .7s;
+   leaving is quicker than arriving, and only opacity and transform move, save
+   for boxes that open and close. What CSS can't do alone is in js/effects.js.
    -------------------------------------------------------------------------- */
 @keyframes fx-rise { from { opacity: 0; transform: translateY(18px); } }
 @keyframes fx-fade { from { opacity: 0; } }
@@ -1672,6 +1675,62 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
    (base.html marks each loaded photo; without scripts they simply show) */
 :is(.tile-photo, .species-photo) img { transition: opacity .7s ease, transform 1s var(--ease-out); }
 .fx-js :is(.tile-photo, .species-photo) img:not(.fx-shown) { opacity: 0; transform: scale(1.04); }
+
+/* What scripts fill in settles into place as it lands. A row's turn is --fx-i
+   (LeBirdFx.fold sets it), and a long list never keeps its last rows waiting. */
+@keyframes fx-settle { from { opacity: 0; transform: translateY(10px); } }
+.hotspots > .hotspot, .fx-in {
+    animation: fx-settle .5s var(--ease-out) backwards;
+    animation-delay: calc(min(var(--fx-i, 0), 8) * 45ms);
+}
+.best-row > *, .sounds > .sound, .wiki-passage, .quiz-answer, .quiz-choice, .pid-guess {
+    animation: fx-settle .5s var(--ease-out) backwards;
+}
+.best-row:nth-child(2) > * { animation-delay: .06s; }
+.best-row:nth-child(3) > * { animation-delay: .12s; }
+.best-row:nth-child(4) > * { animation-delay: .18s; }
+:is(.sounds, .quiz-choices, .pid-guesses) > :nth-child(2) { animation-delay: .05s; }
+:is(.sounds, .quiz-choices, .pid-guesses) > :nth-child(3) { animation-delay: .1s; }
+:is(.sounds, .quiz-choices, .pid-guesses) > :nth-child(n + 4) { animation-delay: .15s; }
+#nearby-body { animation: fx-fade .6s ease backwards; }   /* it holds a map */
+
+/* Charts grow from their baseline, the season's from January to December */
+@keyframes fx-grow-up { from { transform: scaleY(0); } }
+@keyframes fx-grow-along { from { transform: scaleX(0); } }
+.sbar { transform-origin: 50% 100%; animation: fx-grow-up .7s var(--ease-out) calc(var(--fx-i, 0) * 8ms) backwards; }
+.peak-label { animation: fx-fade .4s ease .75s backwards; }
+.tod-bar { transform-origin: 0 50%; animation: fx-grow-along .8s var(--ease-out) backwards; }
+.tod-row:nth-child(2) .tod-bar { animation-delay: .05s; }
+.tod-row:nth-child(3) .tod-bar { animation-delay: .1s; }
+.tod-row:nth-child(4) .tod-bar { animation-delay: .15s; }
+.tod-row:nth-child(5) .tod-bar { animation-delay: .2s; }
+.tod-row:nth-child(6) .tod-bar { animation-delay: .25s; }
+
+/* Matching places drop in from the search box */
+@keyframes fx-drop { from { opacity: 0; transform: translateY(-6px); } }
+.suggestions { animation: fx-drop .22s var(--ease-out); }
+
+/* A section a link leads to stops a little short of the window's edge */
+.page :is(section, [id]) { scroll-margin-top: 20px; }
+.page .card > .heading[id] { scroll-margin-top: calc(var(--card-pad) + 20px); }   /* the card's edge, not its heading's */
+
+/* A look at the bird: its photo, while the pointer rests on its link (js/effects.js).
+   Over maps (1000) and menus, under the page loader. */
+.bird-peek {
+    position: fixed; z-index: 1200; width: 224px; aspect-ratio: 4 / 3; overflow: hidden; pointer-events: none;
+    border-radius: var(--r-photo); background: var(--surface-2);
+    box-shadow: 0 0 0 1px var(--line), var(--shadow-lift);
+    transform-origin: 50% 0; animation: fx-peek .35s var(--ease-out) backwards;
+}
+.bird-peek.is-above { transform-origin: 50% 100%; }
+@keyframes fx-peek { from { opacity: 0; transform: scale(.9); } }
+.bird-peek img { width: 100%; height: 100%; object-fit: cover; }
+.bird-peek-words {
+    position: absolute; inset: auto 0 0; padding: 34px 14px 10px;
+    background: linear-gradient(transparent, rgba(16, 29, 27, .82) 55%, rgba(16, 29, 27, .92));
+}
+.bird-peek-name { font-family: var(--serif); font-size: 21px; line-height: 1.1; }
+.bird-peek-credit { margin-top: 3px; font-size: 11px; line-height: 1.3; color: var(--ink-2); }
 
 /* Nav */
 .site-links a, .nav-account { transition: background-color .2s, border-color .2s, color .2s; }
@@ -1814,6 +1873,17 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
 ::view-transition-old(fx-here), ::view-transition-new(fx-here) {
     block-size: 100%; inline-size: auto; inset-inline: 0; margin-inline: auto;   /* unstretched, centred */
 }
+
+/* A bird's photo grows from its tile into the top of its page (js/effects.js).
+   The new photo fades in over the old one, so the bird never blinks. */
+::view-transition-group(fx-photo) { animation-duration: .55s; animation-timing-function: var(--ease-out); }
+::view-transition-old(fx-photo), ::view-transition-new(fx-photo) {
+    block-size: 100%; inline-size: 100%; object-fit: cover; mix-blend-mode: normal;
+}
+::view-transition-new(fx-photo) { animation: fx-fade .35s ease both; }
+::view-transition-old(fx-photo) { animation: none; }
+::view-transition-old(fx-photo):only-child { animation: fx-away .25s ease both; }   /* no photo to turn into */
+@keyframes fx-away { to { opacity: 0; } }
 
 /* --------------------------------------------------------------------------
    Reduced motion

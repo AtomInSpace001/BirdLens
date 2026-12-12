@@ -944,15 +944,22 @@ document.getElementById("panel-body").addEventListener("click", function(e) {
     if (!more) return;
     var cat = more.getAttribute("data-cat");
     expandedCats[cat] = !expandedCats[cat];
-    if (seasonalCache[currentMonth]) renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+    LeBirdFx.swap(document.getElementById("panel-body"), function() {
+        if (seasonalCache[currentMonth]) renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+    });
     // the list was redrawn, so put focus back on the same group's toggle
     var again = document.querySelector('#panel-body button.more[data-cat="' + cat + '"]');
-    if (again) again.focus();
+    if (again) {
+        again.focus();
+        LeBirdFx.appear(again.closest(".cat-birds"));
+    }
 });
 
 // Re-render when type filter changes
 document.getElementById("type-filter").addEventListener("change", function() {
-    if (seasonalCache[currentMonth]) renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+    if (!seasonalCache[currentMonth]) return;
+    renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
+    LeBirdFx.appear(document.querySelector("#panel-body .cat-list"));
 });
 
 

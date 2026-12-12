@@ -69,6 +69,8 @@
                 if (mine !== request) return;   // a newer search has gone out
                 results.innerHTML = html;
                 results.setAttribute("aria-busy", "false");
+                // Not while typing: a list that blinks at every letter is hard to read
+                if (focus) LeBirdFx.appear(results.querySelector(".bird-list"));
                 history.replaceState(null, "", query(false));
                 var status = document.getElementById("bird-status");
                 announce.textContent = status ? status.textContent.replace(/\s+/g, " ").trim() : "";

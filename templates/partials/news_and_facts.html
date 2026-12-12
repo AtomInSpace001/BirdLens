@@ -31,6 +31,7 @@ Headlines load after the page, from birds:news_headlines.
     // ── Did you know? Every fact once, in a random order, before any repeats ──
     var facts = JSON.parse(document.getElementById("facts-data").textContent);
     var factText = document.getElementById("fact-text");
+    var factMeta = document.querySelector(".fact-meta");
     var topics = { birds: "Birds", birding: "Birding", photography: "Photography" };
 
     function shuffled(list) {
@@ -51,11 +52,13 @@ Headlines load after the page, from birds:news_headlines.
         var fact = order.shift();
         if (!fact) return;
         shownText = fact.text;
-        factText.textContent = fact.text;
+        LeBirdFx.swap(factText, function () { factText.textContent = fact.text; });
+        LeBirdFx.appear(factText);
         document.getElementById("fact-topic").textContent = topics[fact.topic] || "";
         var source = document.getElementById("fact-source");
         source.textContent = fact.source_title;
         source.href = fact.source_url;
+        LeBirdFx.appear(factMeta);
     });
 
     // ── In the news: a few at a time, sites taking turns, in a random order ──
@@ -92,8 +95,10 @@ Headlines load after the page, from birds:news_headlines.
             queue = left.concat(mixed(all).filter(function (h) { return left.indexOf(h) < 0; }));
         }
         list.textContent = "";
-        queue.splice(0, shown).forEach(function (h) {
+        queue.splice(0, shown).forEach(function (h, i) {
             var li = document.createElement("li");
+            li.className = "fx-in";
+            li.style.setProperty("--fx-i", i);
             var a = document.createElement("a");
             a.href = h.link;
             a.target = "_blank";
@@ -124,6 +129,6 @@ Headlines load after the page, from birds:news_headlines.
         .catch(function () {
             status.textContent = "Couldn't load the bird news. Reload the page to try again.";
         });
-    more.addEventListener("click", showNext);
+    more.addEventListener("click", function () { LeBirdFx.swap(list, showNext); });
 }());
 </script>

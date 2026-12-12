@@ -199,8 +199,10 @@
             el("moving-count").textContent = countOf(shown.length, group) + " on the move" + inWhere() +
                 " the week of " + weekLabel(week);
             var rows = expanded ? shown : shown.slice(0, PAGE.shown);
-            list.innerHTML = rows.map(function(b) {
-                return '<li class="move-row"><a class="move-row-name" href="' + esc(b.url) + "?week=" + week + '">' +
+            list.innerHTML = rows.map(function(b, i) {
+                // Rows past the short list arrive one after another
+                var late = i >= PAGE.shown ? ' fx-in" style="--fx-i:' + (i - PAGE.shown) : "";
+                return '<li class="move-row' + late + '"><a class="move-row-name" href="' + esc(b.url) + "?week=" + week + '">' +
                     esc(b.name) + '</a><span class="move-row-detail">' + esc(describe(b, week)) +
                     '<a class="move-row-when" href="' + esc(b.page) + '#best">When to see it</a></span></li>';
             }).join("");
@@ -277,6 +279,7 @@
         where = whereSelect.value;
         expanded = false;
         render();
+        LeBirdFx.appear(el("move-list"));
     });
     el("moving-groups").addEventListener("click", function(e) {
         var chip = e.target.closest("button[data-group]");
@@ -284,13 +287,15 @@
         group = chip.dataset.group;
         expanded = false;
         render();
+        LeBirdFx.appear(el("move-list"));
         var again = el("moving-groups").querySelector('button[data-group="' + group + '"]');
         if (again) again.focus();
     });
     el("move-more").addEventListener("click", function() {
         expanded = !expanded;
-        renderList();
-        if (!expanded) el("move-more").scrollIntoView({ block: "nearest" });
+        LeBirdFx.swap(el("move-list"), renderList, function() {
+            if (!expanded) el("move-more").scrollIntoView({ block: "nearest" });
+        });
     });
 
     var chart = el("move-chart"), tip = el("move-tip");

@@ -786,6 +786,12 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.assertNotContains(response, "Best places to see it anywhere")
         assert_inline_scripts_parse(self, response.content.decode())
 
+    def test_where_to_go_starts_with_three_places(self):
+        html = self.client.get(species_url(HAWK[0])).content.decode()
+        self.assertIn('id="places-more" aria-expanded="false" aria-controls="places" hidden', html)
+        self.assertIn("PLACES_SHOWN = 3;", html)
+        self.assertIn('LeBirdFx.fold(listEl, document.getElementById("places-more"), PLACES_SHOWN);', html)
+
     def test_without_places_to_rank_there_is_nowhere_to_go(self):
         # A bird the data leaves out (Rock Pigeon), or a server without the hotspot files
         self.mocks["places_available"].return_value = False

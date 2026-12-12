@@ -27,7 +27,8 @@
 {% endif %}
 
 <article class="species-hero">
-    <div class="species-photo">
+    {# The smaller photo, often already loaded by the page before, shows until the big one is ready #}
+    <div class="species-photo"{% if photo_large %} style="background-image: url('{{ photo_url|urlencode:":/?&=%" }}')"{% endif %}>
         {% if photo_url %}
             {% if photo_large %}
             <img src="{{ photo_large }}" srcset="{{ photo_url }} 500w, {{ photo_large }} 1024w"
@@ -182,6 +183,7 @@
     <h2 class="heading" id="where-to-go-h">Where to go</h2>
     <p class="guide-status" id="places-status">Ranking eBird hotspots across the US…</p>
     <ol class="hotspots" id="places" hidden></ol>
+    <button type="button" class="link-btn hotspots-more" id="places-more" aria-expanded="false" aria-controls="places" hidden></button>
 </section>
 {% endif %}
 
@@ -535,7 +537,7 @@
             }
             // Labels near the ends hug the edge instead of spilling off the chart
             var edge = i < 3 ? " lab-left" : (i > weeks.length - 4 ? " lab-right" : "");
-            bars += '<div class="scol' + edge + '" data-i="' + i + '"><div class="' + cls + '"' + style + ">" + inner + "</div></div>";
+            bars += '<div class="scol' + edge + '" data-i="' + i + '" style="--fx-i:' + i + '"><div class="' + cls + '"' + style + ">" + inner + "</div></div>";
             // Every other month's name hides on phones, where twelve won't fit
             labels += "<span" + (w.month % 2 === 0 ? ' class="m-alt"' : "") + ">" + (w.month !== lastMonth ? MONTHS[w.month - 1] : "") + "</span>";
             lastMonth = w.month;
@@ -801,6 +803,8 @@
         if (h.checklists == null) return "";
         return checklistWords(h.checklists) + (rated ? ", no rate" : "") + " · ";
     }
+    // A long list starts short; its button opens it and folds it again
+    var HOTSPOTS_SHOWN = 5, PLACES_SHOWN = 3;
     function renderHotspots(list, days) {
         var status = document.getElementById("hotspots-status");
         if (list == null) {
@@ -824,10 +828,10 @@
             ? within + ", most birded first: eBird checklists at each in the four weeks around " + dayName(date) +
               ", added up over 2010 to 2025. Each has its latest report of this bird."
             : within + ", nearest first, each with its latest report.";
-        list.forEach(function(h, i) {
+        list.forEach(function(h) {
             var find = "{% url 'birds:results' %}?" + new URLSearchParams({
                 lat: h.lat, lon: h.lon, display_name: h.name, radius: 2, target_date: date }).toString();
-            html += '<li class="hotspot"' + (i >= 5 ? " hidden" : "") + '><p class="hotspot-name">' + esc(h.name) + "</p>" +
+            html += '<li class="hotspot"><p class="hotspot-name">' + esc(h.name) + "</p>" +
                 '<p class="hotspot-meta">' + esc(hotspotShare(h, rated)) +
                 miles(h.distance_km) + " away · last reported " + esc(dayName(h.last_seen)) +
                 (h.count ? " · " + esc(h.count) + " counted" : "") + "</p>" +
@@ -843,18 +847,8 @@
         });
         var listEl = show("hotspots", true);
         listEl.innerHTML = html;
-        // A long list starts short; the button opens it and closes it again
-        if (list.length > 5) {
-            var more = show("hotspots-more", true);
-            var label = function(open) { return open ? "Show fewer" : "Show all " + list.length; };
-            more.textContent = label(false);
-            more.addEventListener("click", function() {
-                var open = more.getAttribute("aria-expanded") !== "true";
-                listEl.querySelectorAll(".hotspot").forEach(function(li, i) { if (i >= 5) li.hidden = !open; });
-                more.setAttribute("aria-expanded", open ? "true" : "false");
-                more.textContent = label(open);
-            });
-        }
+        LeBirdFx.fold(listEl, document.getElementById("hotspots-more"), HOTSPOTS_SHOWN,
+                      { more: "Show all " + list.length, less: "Show fewer" });
     }
 
     // ── Where to go: the best hotspots across the US, without a place ──
@@ -889,7 +883,9 @@
                 '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + "," + p.lon) +
                 '" target="_blank" rel="noopener">Google Maps</a></p></li>';
         });
-        show("places", true).innerHTML = html;
+        var listEl = show("places", true);
+        listEl.innerHTML = html;
+        LeBirdFx.fold(listEl, document.getElementById("places-more"), PLACES_SHOWN);
     }
 
     // ── Listen ──
@@ -991,8 +987,8 @@
 
     if (toggle) {
         toggle.addEventListener("click", function() {
-            var open = form.hidden;
-            form.hidden = !open;
+            var open = toggle.getAttribute("aria-expanded") !== "true";
+            LeBirdFx.unfold(form, open);
             toggle.setAttribute("aria-expanded", open ? "true" : "false");
             if (open) input.focus();
         });
@@ -1008,7 +1004,7 @@
             b.classList.toggle("is-selected", on);
             b.setAttribute("aria-pressed", on ? "true" : "false");
         });
-        wideHelp.hidden = r !== "wide";
+        LeBirdFx.unfold(wideHelp, r === "wide");
     }
     chips.forEach(function(b) {
         b.addEventListener("click", function() { chosen = true; selectRadius(b.dataset.radius); });

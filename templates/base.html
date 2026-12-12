@@ -13,6 +13,16 @@
     <link rel="preload" href="{% static 'fonts/inter/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{% static 'fonts/instrument-serif/instrument-serif-latin-400-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{% static 'css/birdlens.css' %}">
+    {# Motion and bird photos; first, as pages' own scripts use its window.LeBirdFx #}
+    <script src="{% static 'js/effects.js' %}"></script>
+    <script>
+    // If that file couldn't load, pages still work: they just don't move, and lists show in full
+    window.LeBirdFx = window.LeBirdFx || {
+        fold: function() {}, appear: function() {},
+        unfold: function(box, open) { box.hidden = !open; },
+        swap: function(box, change, done) { change(); if (done) done(); }
+    };
+    </script>
     {% if user.is_authenticated %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
     {% block head %}{% endblock %}
 </head>

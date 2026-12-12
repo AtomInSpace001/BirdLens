@@ -177,13 +177,13 @@
         placeNone.hidden = !place;
     }
     placeChange.addEventListener("click", function () {
-        var open = placeForm.hidden;
-        placeForm.hidden = !open;
+        var open = placeChange.getAttribute("aria-expanded") !== "true";
+        LeBirdFx.unfold(placeForm, open);
         placeChange.setAttribute("aria-expanded", open ? "true" : "false");
         if (open) placeInput.focus();
     });
     function closePlaceForm() {
-        placeForm.hidden = true;
+        LeBirdFx.unfold(placeForm, false);
         placeChange.setAttribute("aria-expanded", "false");
     }
     Places.attach({
@@ -448,8 +448,8 @@
         toggle.setAttribute("aria-controls", list.id);
         list.hidden = true;
         toggle.addEventListener("click", function () {
-            var open = list.hidden;
-            list.hidden = !open;
+            var open = toggle.getAttribute("aria-expanded") !== "true";
+            LeBirdFx.unfold(list, open);
             toggle.setAttribute("aria-expanded", open ? "true" : "false");
             toggle.textContent = open ? hideText : showText;
         });

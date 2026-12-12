@@ -149,9 +149,20 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
 def get_taxon_profile(scientific_name: str) -> dict | None:
     """A bird's iNaturalist name, photo and links, for its page when there's
     no search to take them from: {"taxon_id", "common_name", "photo_url",
-    "wikipedia_url"}, or None if iNaturalist has no bird by that name or
-    can't be reached."""
+    "photo_credit", "wikipedia_url"}, or None if iNaturalist has no bird by
+    that name or can't be reached."""
     return _taxa.lookup(scientific_name, _taxon_profile, scientific_name)
+
+
+def photo_credit(attribution: str) -> str:
+    """iNaturalist's attribution for a photo, short enough to sit beside it:
+    "(c) Ann Lee, some rights reserved (CC BY-NC), uploaded by Ann Lee" is
+    "© Ann Lee (CC BY-NC)"."""
+    credit = (attribution or "").strip()
+    if credit.lower().startswith("(c)"):
+        # It names the photographer, so who uploaded it isn't needed as well
+        credit = "\u00a9" + re.sub(r",\s*uploaded by .*$", "", credit[3:], flags=re.I)
+    return re.sub(r",\s*(all|some) rights reserved", "", credit, flags=re.I).strip()
 
 
 def _taxon_profile(scientific_name: str) -> dict | None:
@@ -167,6 +178,7 @@ def _taxon_profile(scientific_name: str) -> dict | None:
                 "taxon_id": taxon.get("id"),
                 "common_name": taxon.get("preferred_common_name") or "",
                 "photo_url": photo.get("medium_url") or photo.get("url") or "",
+                "photo_credit": photo_credit(photo.get("attribution")),
                 "wikipedia_url": taxon.get("wikipedia_url") or "",
             }
     return None
