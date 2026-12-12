@@ -2,9 +2,9 @@
 {% load allauth %}
 {% block head_title %}Create an account{% endblock head_title %}
 {% block content %}
-    <p class="kicker">Your BirdLens</p>
+    <p class="kicker">Your LeBird</p>
     {% element h1 %}Create an account{% endelement %}
-    <p class="auth-lede">Keep the birds you've found, the ones you want to see, your trips and your places, on every device. It's free, and BirdLens works the same without one.</p>
+    <p class="auth-lede">Keep the birds you've found, the ones you want to see, your trips and your places, on every device. It's free, and LeBird works the same without one.</p>
 
     {% if SOCIALACCOUNT_ENABLED %}
         {% include "socialaccount/snippets/provider_list.html" with process="login" %}

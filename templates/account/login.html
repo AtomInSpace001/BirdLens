@@ -2,9 +2,9 @@
 {% load allauth account %}
 {% block head_title %}Sign in{% endblock head_title %}
 {% block content %}
-    <p class="kicker">Your BirdLens</p>
+    <p class="kicker">Your LeBird</p>
     {% element h1 %}Sign in{% endelement %}
-    <p class="auth-lede">An account keeps the birds you've found, the ones you want to see, your trips and your places, on every device. BirdLens works the same without one.</p>
+    <p class="auth-lede">An account keeps the birds you've found, the ones you want to see, your trips and your places, on every device. LeBird works the same without one.</p>
 
     {% if SOCIALACCOUNT_ENABLED %}
         {% include "socialaccount/snippets/provider_list.html" with process="login" %}
@@ -25,7 +25,7 @@
         {% endelement %}
         {# The password field's own help already links to the reset page #}
         <p class="auth-links">
-            <span>New to BirdLens? <a href="{{ signup_url }}">Create an account</a></span>
+            <span>New to LeBird? <a href="{{ signup_url }}">Create an account</a></span>
         </p>
     {% endif %}
 

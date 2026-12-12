@@ -49,7 +49,7 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
         response = self.client.get(migration_url())
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '<h1 class="display">Broad-winged Hawk across the US</h1>', html=True)
-        self.assertContains(response, "<title>Broad-winged Hawk across the US — BirdLens</title>")
+        self.assertContains(response, "<title>Broad-winged Hawk across the US — LeBird</title>")
         data = self.page_data(response)
         self.assertEqual(data["dataUrl"], data_url())
         self.assertIsNone(data["place"])

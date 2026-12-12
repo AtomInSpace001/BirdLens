@@ -1,7 +1,10 @@
-# BirdLens
+# LeBird
+
+*Formerly BirdLens. The data folder (`BirdLensData`), the `BIRDLENS_DATA_DIR` setting and the code's internal names keep the old name, so existing setups keep working.*
+
 A bird photography app that lets you plan your next birding trip with bird, weather, and other information.
 
-Pick a place and a day, and BirdLens ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it: its best weeks, its best time of day and where nearby it turns up, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, and lessons on bird photography and bird sounds.
+Pick a place and a day, and LeBird ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it: its best weeks, its best time of day and where nearby it turns up, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, and lessons on bird photography and bird sounds.
 
 Photo ID names the bird in a photo, and can sort a whole folder of photos into a folder for each bird.
 
@@ -58,13 +61,13 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
   photo-id-env/Scripts/python -m pip install -r scripts/requirements-photo-id.txt
   photo-id-env/Scripts/python scripts/build_photo_id.py --out "<BIRDLENS_DATA_DIR>/photo_id"
   ```
-  The first build downloads BioCLIP 2 (about 1.7 GB, kept in Hugging Face's cache) and YOLOX-S; after that it takes about a minute. Each file is named by its hash, and the last build's files are removed, so restart BirdLens after a rebuild.
+  The first build downloads BioCLIP 2 (about 1.7 GB, kept in Hugging Face's cache) and YOLOX-S; after that it takes about a minute. Each file is named by its hash, and the last build's files are removed, so restart LeBird after a rebuild.
 - **Memory and speed:** each worker loads the models the first time someone identifies a photo: about 360 MB more in use (440 MB committed). It identifies one photo at a time (`PHOTO_ID_PARALLEL`) on two threads (`PHOTO_ID_THREADS`), in about 1.7 seconds on a 2024 laptop processor (Ryzen 7 8845HS). When sorting a folder, the browser does that work instead: about 0.3 seconds a photo on the same laptop's built-in graphics, or about 3.5 seconds on its processor, opening each full-size photo included.
 - **Limits**, per account (or per address when signed out) and hour: 600 runs of the server's models (`PHOTO_ID_HOURLY_LIMIT`; one photo takes two, one to find the bird and one to identify it, and a folder sorted by the server one a photo), and 5,000 photo summaries from the sort page (`PHOTO_ID_RANK_HOURLY_LIMIT`).
-- **In the browser:** the sort page runs the models with [ONNX Runtime Web](https://onnxruntime.ai/) 1.31.1 (Microsoft, MIT licence), in [static/vendor/onnxruntime-web-1.31.1/](static/vendor/onnxruntime-web-1.31.1/) without its source map. Each browser downloads the models once from `/photo-id/model/` (about 230 MB) and keeps them. The downloads are marked immutable, so a CDN or caching proxy in front of BirdLens can serve them from its cache.
+- **In the browser:** the sort page runs the models with [ONNX Runtime Web](https://onnxruntime.ai/) 1.31.1 (Microsoft, MIT licence), in [static/vendor/onnxruntime-web-1.31.1/](static/vendor/onnxruntime-web-1.31.1/) without its source map. Each browser downloads the models once from `/photo-id/model/` (about 230 MB) and keeps them. The downloads are marked immutable, so a CDN or caching proxy in front of LeBird can serve them from its cache.
 
 ## Deploying
-BirdLens deploys as one Docker image to any host that runs containers (Azure App Service, as [below](#on-azure), Fly.io, Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
+LeBird deploys as one Docker image to any host that runs containers (Azure App Service, as [below](#on-azure), Fly.io, Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
 
 ### Settings
 Set these in the host's environment:
@@ -92,7 +95,7 @@ docker run -p 8000:8000 --env-file .env \
 
 When the container starts, it brings the database up to date (`migrate`) and makes the shared cache table (`createcachetable`), then starts gunicorn on `$PORT` (default 8000). If your host runs a separate release step, set `DJANGO_MIGRATE_ON_START=0` and run those two commands there.
 
-To run BirdLens with Postgres on one machine, copy `.env.example` to `.env`, fill it in, and run `docker compose up --build` ([docker-compose.yml](docker-compose.yml)).
+To run LeBird with Postgres on one machine, copy `.env.example` to `.env`, fill it in, and run `docker compose up --build` ([docker-compose.yml](docker-compose.yml)).
 
 ### Without Docker
 ```sh
@@ -104,14 +107,14 @@ gunicorn config.wsgi --config gunicorn.conf.py
 ```
 
 ### What the host needs to know
-- **HTTPS:** the host's proxy terminates HTTPS and sends `X-Forwarded-Proto`. BirdLens redirects plain HTTP to HTTPS, sends HSTS, and marks its cookies secure.
+- **HTTPS:** the host's proxy terminates HTTPS and sends `X-Forwarded-Proto`. LeBird redirects plain HTTP to HTTPS, sends HSTS, and marks its cookies secure.
 - **Health check:** `GET /healthz/` answers `ok` over plain HTTP, whatever the Host header, and `503` when the database is down.
 - **Logs:** requests, errors and their tracebacks go to standard output.
 - **Static files:** served by the app itself (WhiteNoise), from files collected when the image is built.
 - **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 1.2 GB, read-only, and must not be put in the image or the repository.
 - **The Photo ID models:** they go in the data folder too (`/data/photo_id`, about 235 MB), under the same rules. Each worker serves the sort page's model download (about 230 MB) to every new browser.
 - **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again. Photo ID adds about 360 MB in use (440 MB committed) to each worker once someone uses it, so with it give two workers about 3 GB.
-- **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of BirdLens add to `X-Forwarded-For`. The hourly limits on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
+- **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of LeBird add to `X-Forwarded-For`. The hourly limits on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
 - **More than one server:** use Postgres. The cache (scores, sightings, sign-in rate limits) is kept in the database, so every server shares it.
 
 ### On Azure
@@ -153,7 +156,7 @@ az webapp config appsettings set -g birdlens -n <app> --settings \
 Add the email, Google and xeno-canto settings from [Settings](#settings) the same way. If the app can't pull its image, give it the registry's login with `az webapp config container set`. To ship a new version, build it with a new tag (`birdlens:2`) and point the app at it with the same command.
 
 What's particular to Azure:
-- **Visitors' addresses:** App Service's proxy adds each visitor's port to `X-Forwarded-For` (`203.0.113.5:54321`). BirdLens and allauth drop the port, so `TRUSTED_PROXY_HOPS=1` is right.
+- **Visitors' addresses:** App Service's proxy adds each visitor's port to `X-Forwarded-For` (`203.0.113.5:54321`). LeBird and allauth drop the port, so `TRUSTED_PROXY_HOPS=1` is right.
 - **Data speed:** the share is a network drive, and every eBird query reads the files on it. Check a few bird pages and searches after the first deploy. If they're slow, a larger App Service plan or a Premium file share helps.
 - **Cost:** in December 2026, Azure's price list put B2 at $0.034 an hour (about $25 a month) and B3 at $0.067. The share costs cents a month; the database and registry are extra. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/) for your region.
 

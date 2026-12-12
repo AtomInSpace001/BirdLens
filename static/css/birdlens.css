@@ -175,6 +175,9 @@ button, input, select { font: inherit; color: inherit; }
     font-family: var(--serif); font-weight: 400; font-size: 30px; line-height: 1.2;
     color: var(--ink); text-decoration: none;
 }
+.wordmark { display: inline-flex; align-items: center; gap: 8px; }
+.wordmark img { display: block; flex: none; }
+.wordmark em { font-style: italic; color: var(--accent); }
 .wordmark:hover { color: var(--ink); }
 .site-links { display: flex; flex-wrap: wrap; gap: 2px; list-style: none; }
 .site-links a {
@@ -1275,6 +1278,7 @@ input[type=range] { accent-color: var(--accent); }
     .site-nav { padding-top: 12px; }
     .site-nav-inner { padding: 10px 8px 8px; gap: 4px; border-radius: 24px; }
     .wordmark { font-size: 26px; padding-left: 12px; }
+    .wordmark img { width: 34px; height: 29px; }
     .site-links {
         flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%;
     }

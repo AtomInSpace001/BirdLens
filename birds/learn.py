@@ -47,7 +47,7 @@ ARTICLES = (
         "get the photo without costing the bird.", 6,
     ),
     Article(
-        "reading-birdlens", "Reading BirdLens",
+        "reading-lebird", "Reading LeBird",
         "What a bird's score means, where the numbers come from, and what the "
         "data can't tell you.", 5,
     ),

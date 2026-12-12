@@ -503,7 +503,7 @@ def browser_flows():
             page.wait_for_timeout(500)
             check("[B9] a failed place lookup hides the section", page.locator("#place-profile").is_hidden())
             # The page logs the failure it was made to have; that's not a script error
-            errors[:] = [e for e in errors if "BirdLens place error" not in e]
+            errors[:] = [e for e in errors if "LeBird place error" not in e]
 
             r = requests.get(f"{BASE}/results/place/", params={"lat": "north", "lon": "-74"}, timeout=30)
             check("[B9] place API rejects bad coordinates", r.status_code == 400)

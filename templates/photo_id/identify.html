@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Photo ID — BirdLens{% endblock %}
+{% block title %}Photo ID — LeBird{% endblock %}
 
 {% block head %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endblock %}
 
@@ -8,14 +8,14 @@
 <header class="pid-hero">
     <p class="kicker">Photo ID</p>
     <h1 class="display">What bird is this?</h1>
-    <p class="lede">Choose a photo. BirdLens finds the bird in it, compares it with the 1,428 birds on the US list, and checks which of them are reported where and when you took it.</p>
+    <p class="lede">Choose a photo. LeBird finds the bird in it, compares it with the 1,428 birds on the US list, and checks which of them are reported where and when you took it.</p>
     <p class="pid-hero-more muted small">A whole folder of photos? <a href="{% url 'photo_id:sort' %}">Sort them into a folder for each bird</a>.</p>
 </header>
 
 {% if not available %}
 <section class="card pid-off" aria-labelledby="pid-off-h">
     <h2 class="subheading" id="pid-off-h">Photo ID isn't set up on this server</h2>
-    <p class="muted">Its model files aren't here yet. Whoever runs this BirdLens can make them with <code>scripts/build_photo_id.py</code>; the README says how.</p>
+    <p class="muted">Its model files aren't here yet. Whoever runs this LeBird can make them with <code>scripts/build_photo_id.py</code>; the README says how.</p>
 </section>
 {% else %}
 <section class="card pid-pick" id="pid-pick" aria-label="Choose a photo">
@@ -29,7 +29,7 @@
     <p class="form-status" id="pid-status" role="status"></p>
 </section>
 
-<section class="pid-work" id="pid-work" hidden aria-label="Your photo and what BirdLens makes of it">
+<section class="pid-work" id="pid-work" hidden aria-label="Your photo and what LeBird makes of it">
     <div class="card pid-photo-card">
         <div class="pid-stage" id="pid-stage">
             <img id="pid-img" alt="Your photo">
@@ -65,7 +65,7 @@
                             <div id="pid-place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
                         </div>
                     </div>
-                    <p class="muted small">BirdLens uses the place to favour birds reported there at that time of year. It sends the place rounded to about 10 km.</p>
+                    <p class="muted small">LeBird uses the place to favour birds reported there at that time of year. It sends the place rounded to about 10 km.</p>
                     <button type="button" class="link-btn" id="pid-place-none" hidden>Don't use a place</button>
                 </form>
             </div>
@@ -79,8 +79,8 @@
     <details class="pid-how">
         <summary>How Photo ID works, and how sure it is</summary>
         <div class="pid-how-body">
-            <p>BirdLens looks for birds with YOLOX, a model that finds everyday objects, birds among them. It frames the bird you pick, and BioCLIP 2, a model trained on 200 million photos of living things, scores it against each of the 1,428 birds on the US list.</p>
-            <p>With a place and date, BirdLens then favours birds that eBird birders report there at that time of year (2010 to 2025). It only nudges: a confident answer is never overturned, because a bird far from home is exactly the photo worth naming.</p>
+            <p>LeBird looks for birds with YOLOX, a model that finds everyday objects, birds among them. It frames the bird you pick, and BioCLIP 2, a model trained on 200 million photos of living things, scores it against each of the 1,428 birds on the US list.</p>
+            <p>With a place and date, LeBird then favours birds that eBird birders report there at that time of year (2010 to 2025). It only nudges: a confident answer is never overturned, because a bird far from home is exactly the photo worth naming.</p>
             <p>On test photos from every month, it named the bird right first time on 9 photos in 10, and had it in its top five on 19 in 20. "Sure" answers were right 199 times in 200. It does worst on look-alikes (Hairy and Downy Woodpeckers, Greater and Lesser Yellowlegs), on birds far away or out of focus, and on young birds in confusing plumage. Treat it as a second opinion and compare it with the bird's page.</p>
             <p>Your photo: the browser sends two small copies, one at most 640 pixels across for finding the bird and the framed bird at 224 pixels. They're used once and not kept. The place goes rounded to about 10 km.</p>
         </div>
@@ -150,7 +150,7 @@
                            headers: {"Content-Type": type, "X-CSRFToken": csrf}})
             .then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (data) {
-                    if (!r.ok) throw new Error(data.error || "BirdLens couldn't identify this photo. Try again.");
+                    if (!r.ok) throw new Error(data.error || "LeBird couldn't identify this photo. Try again.");
                     return data;
                 });
             });
@@ -311,9 +311,9 @@
             boxesEl.appendChild(btn);
             b.button = btn;
         });
-        if (!n) boxHelp.textContent = "BirdLens couldn't find a bird. Draw a box around it for a better answer; for now it looks at the middle of the photo.";
-        else if (n === 1) boxHelp.textContent = "BirdLens found a bird. If it's not the one you mean, draw a box around yours.";
-        else boxHelp.textContent = "BirdLens found " + n + " birds. Tap the one to identify, or draw a box around another.";
+        if (!n) boxHelp.textContent = "LeBird couldn't find a bird. Draw a box around it for a better answer; for now it looks at the middle of the photo.";
+        else if (n === 1) boxHelp.textContent = "LeBird found a bird. If it's not the one you mean, draw a box around yours.";
+        else boxHelp.textContent = "LeBird found " + n + " birds. Tap the one to identify, or draw a box around another.";
     }
 
     function choose(bird) {
@@ -422,8 +422,8 @@
     }
 
     var VERDICT = {
-        sure: "BirdLens is fairly sure.",
-        unsure: "BirdLens isn't sure. Its best guesses:",
+        sure: "LeBird is fairly sure.",
+        unsure: "LeBird isn't sure. Its best guesses:",
         none: "This doesn't look like a bird photo. If there's a bird, draw a box around it.",
     };
 
@@ -499,14 +499,14 @@
         var head = el("div", "pid-verdict-row");
         var seen = el("img", "pid-seen");
         seen.src = state.preview;
-        seen.alt = "The part of your photo BirdLens looked at";
+        seen.alt = "The part of your photo LeBird looked at";
         head.appendChild(seen);
         var words = el("div", "pid-verdict-text");
         words.appendChild(el("h2", "subheading pid-verdict", VERDICT[data.verdict] || VERDICT.unsure));
         var placeWords = {
             used: "Favouring birds eBird birders report within 10 miles at this time of year.",
             thin: "Too few eBird checklists near this place to favour any birds.",
-            "no data": "BirdLens has no eBird data for this place (it covers the lower 48 states).",
+            "no data": "LeBird has no eBird data for this place (it covers the lower 48 states).",
             none: "",
         }[data.place] || "";
         if (placeWords) words.appendChild(el("p", "muted small", placeWords));

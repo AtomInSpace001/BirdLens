@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Birds near {{ display_name }} — BirdLens{% endblock %}
+{% block title %}Birds near {{ display_name }} — LeBird{% endblock %}
 
 {% block content %}
 {% if error %}
@@ -472,7 +472,7 @@ document.addEventListener("DOMContentLoaded", function() {
                     if (!_cardVisible(el)) el.style.display = "none";
                     frag.appendChild(el);
                 }
-            } catch (e) { console.error("BirdLens card error:", pool[idx], e); }
+            } catch (e) { console.error("LeBird card error:", pool[idx], e); }
         }
         grid.insertBefore(frag, sentinel);
         indicator.hidden = true;
@@ -546,7 +546,7 @@ document.addEventListener("DOMContentLoaded", function() {
             if (hasMore) setupIO();
         })
         .catch(function(e) {
-            console.error("BirdLens fetch error:", e);
+            console.error("LeBird fetch error:", e);
             grid.querySelectorAll(".sk-tile").forEach(function(el) { el.remove(); });
             heading.textContent = "Species";
             errBox.textContent = "Couldn't load birds for this place. Check your connection, then reload the page.";
@@ -705,7 +705,7 @@ document.addEventListener("DOMContentLoaded", function() {
         })
         .then(render)
         .catch(function(e) {
-            console.error("BirdLens place error:", e);
+            console.error("LeBird place error:", e);
             section.hidden = true;
         })
         .then(function() { section.removeAttribute("aria-busy"); });

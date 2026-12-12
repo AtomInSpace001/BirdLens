@@ -146,10 +146,10 @@ def nudge(p: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
 def local_note(rate: float, checklists: int, why: str) -> dict:
     """Whether a bird is expected around the place at this time of year, in words."""
     if why == "sensitive":
-        return {"kind": "hidden", "text": "eBird hides reports of this bird to protect it, so BirdLens "
+        return {"kind": "hidden", "text": "eBird hides reports of this bird to protect it, so LeBird "
                                           "can't say how often it's seen here."}
     if why == "not covered":
-        return {"kind": "unknown", "text": "eBird's data leaves this bird out, so BirdLens can't say how "
+        return {"kind": "unknown", "text": "eBird's data leaves this bird out, so LeBird can't say how "
                                            "often it's seen here."}
     where = f"within {RADIUS_WORDS} at this time of year"
     if rate >= 0.05:

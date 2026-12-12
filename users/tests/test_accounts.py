@@ -47,7 +47,7 @@ class SignUpTests(TestCase):
             "email": "new@example.com", "password1": PASSWORD, "password2": PASSWORD,
         })
         self.assertEqual(len(mail.outbox), 1)
-        self.assertTrue(mail.outbox[0].subject.startswith("BirdLens: "))
+        self.assertTrue(mail.outbox[0].subject.startswith("LeBird: "))
         self.assertEqual(mail.outbox[0].to, ["new@example.com"])
         self.assertEqual(self.client.get(reverse("users:account")).status_code, 200)
 
@@ -119,7 +119,7 @@ class SignInTests(TestCase):
 class SignInPageTests(TestCase):
     def test_the_sign_in_page_is_a_birdlens_page(self):
         response = self.client.get(reverse("account_login"))
-        self.assertContains(response, "<title>Sign in — BirdLens</title>", html=False)
+        self.assertContains(response, "<title>Sign in — LeBird</title>", html=False)
         self.assertContains(response, 'class="page auth-page auth-entrance"')
         self.assertContains(response, 'class="wordmark"')
         self.assertContains(response, 'type="email"')

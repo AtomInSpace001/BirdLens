@@ -164,7 +164,7 @@ ACCOUNT_FORMS = {"login": "users.forms.BirdLensLoginForm"}
 # A link to confirm the address is sent, but nothing waits on it
 ACCOUNT_EMAIL_VERIFICATION = os.environ.get("DJANGO_ACCOUNT_EMAIL_VERIFICATION", "optional")
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
-ACCOUNT_EMAIL_SUBJECT_PREFIX = "BirdLens: "
+ACCOUNT_EMAIL_SUBJECT_PREFIX = "LeBird: "
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = "http" if DEBUG else "https"
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
 
@@ -200,7 +200,7 @@ if EMAIL_HOST:
     EMAIL_TIMEOUT = 10
 else:
     EMAIL_BACKEND = os.environ.get("DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
-DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", "BirdLens <noreply@localhost>")
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", "LeBird <noreply@localhost>")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 

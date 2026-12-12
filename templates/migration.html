@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Migration — BirdLens{% endblock %}
+{% block title %}Migration — LeBird{% endblock %}
 
 {% block content %}
 <header class="birds-hero">
@@ -58,7 +58,7 @@
 </section>
 
 <section class="card data-section moving-notes" aria-labelledby="moving-how-h">
-    <h2 class="heading" id="moving-how-h">How BirdLens works it out</h2>
+    <h2 class="heading" id="moving-how-h">How LeBird works it out</h2>
     <ul class="tips">
         <li>A bird is on the move when the middle of its eBird reports in a flyway shifts more than 250 km (155 miles) in spring, from late February to mid-June, or in fall, from late July to early December. Its migration map draws those shifts as arrows.</li>
         <li>The flyways are longitude bands, a rough stand-in for the Pacific, Central, Mississippi and Atlantic flyways. The Far West is everything west of 112°W, the line through Salt Lake City and Phoenix. The Rockies and Great Plains run east to 95°W, just west of Kansas City, and the Midwest and Mississippi Valley east to 84°W, just east of Cincinnati and Atlanta. The East is the rest.</li>
@@ -211,7 +211,7 @@
                 " the week of " + weekLabel(week);
             list.innerHTML = "";
             list.hidden = true;
-            el("moving-empty-text").textContent = "BirdLens finds no " + PAGE.nouns[group || ""][1] + " moving far " +
+            el("moving-empty-text").textContent = "LeBird finds no " + PAGE.nouns[group || ""][1] + " moving far " +
                 (where ? "through " + PAGE.regions[where] : "across the lower 48") + " this week. " +
                 "Spring migration runs from late February to mid-June, and fall migration from late July to early December.";
             empty.hidden = false;
@@ -331,7 +331,7 @@
         .then(function(res) {
             clearTimeout(slow);
             if (res.code === 503) {
-                status.textContent = "This page needs BirdLens's local eBird data, which isn't installed here.";
+                status.textContent = "This page needs LeBird's local eBird data, which isn't installed here.";
                 return;
             }
             if (!res.ok) throw new Error("HTTP " + res.code);

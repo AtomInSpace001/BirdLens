@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ common_name|default:scientific_name }} — BirdLens{% endblock %}
+{% block title %}{{ common_name|default:scientific_name }} — LeBird{% endblock %}
 
 {% block head %}
 {% if lat is not None and not sensitive %}
@@ -16,7 +16,7 @@
 {% else %}
 <a class="back-link" id="back-link" href="{% url 'birds:map' %}">Back to the hotspot map</a>
 <script>
-// Opened from another BirdLens page: go back to it as it was
+// Opened from another LeBird page: go back to it as it was
 (function() {
     var link = document.getElementById("back-link");
     if (document.referrer.indexOf(location.origin + "/") !== 0) return;
@@ -101,7 +101,7 @@
 <section class="card data-section best-chance" id="best" aria-labelledby="best-h">
     <h2 class="heading" id="best-h">Your best chance</h2>
     {% if sensitive %}
-    <p class="nearby-hidden"><strong>Hidden by eBird to protect it.</strong> eBird keeps where and when this bird is seen private, everywhere, because visitors can drive it from its nest or territory. So BirdLens has no weeks, times or places to show for it.</p>
+    <p class="nearby-hidden"><strong>Hidden by eBird to protect it.</strong> eBird keeps where and when this bird is seen private, everywhere, because visitors can drive it from its nest or territory. So LeBird has no weeks, times or places to show for it.</p>
     {% else %}
     {% if wide_miles %}
     <p class="best-place">Around <strong>{{ display_name }}</strong>, within {{ wide_miles }} miles, around {{ target_date_display }}.
@@ -163,7 +163,7 @@
                 <input id="place-date" type="date" value="{{ target_date }}" aria-label="Day of your visit">
             </label>
         </div>
-        <p class="muted small place-wide-help" id="place-wide-help" hidden>For a state, county or park: BirdLens widens the circle, from 30 to 150 miles, until every week of the year has at least 1,000 eBird checklists.</p>
+        <p class="muted small place-wide-help" id="place-wide-help" hidden>For a state, county or park: LeBird widens the circle, from 30 to 150 miles, until every week of the year has at least 1,000 eBird checklists.</p>
         <p class="form-status" id="place-status" role="status"></p>
     </form>
     {% endif %}
@@ -221,7 +221,7 @@
         </div>
     </div>
     {% endif %}
-    <p class="note-text time-notes" id="time-notes"{% if not sensitive %} hidden{% endif %}>BirdLens field notes for {{ field_notes.about }}: {{ field_notes.best_time }}</p>
+    <p class="note-text time-notes" id="time-notes"{% if not sensitive %} hidden{% endif %}>LeBird field notes for {{ field_notes.about }}: {{ field_notes.best_time }}</p>
 </section>
 
 {# ── Where nearby: squares from past years, hotspots from the last 30 days ── #}
@@ -295,7 +295,7 @@
     {% endif %}
 </section>
 
-{# ── Field notes: BirdLens notes now, Wikipedia passages when they load ──── #}
+{# ── Field notes: LeBird notes now, Wikipedia passages when they load ──── #}
 <section class="card data-section field-notes" aria-labelledby="where-h">
     <h2 class="heading" id="where-h">Where to look</h2>
     <p class="note-text">{{ field_notes.where_to_look }}</p>
@@ -317,7 +317,7 @@
         <dt>Camera settings</dt><dd>{{ field_notes.settings }}</dd>
         <dt>Bird first</dt><dd>{{ field_notes.ethics }}</dd>
     </dl>
-    <p class="muted small notes-credit">BirdLens field notes for {{ field_notes.about }}: general guidance for {% if field_notes.family %}the family{% else %}birds of this kind{% endif %}, so check what you see in the field.</p>
+    <p class="muted small notes-credit">LeBird field notes for {{ field_notes.about }}: general guidance for {% if field_notes.family %}the family{% else %}birds of this kind{% endif %}, so check what you see in the field.</p>
     <p class="small guide-links">More in Learn:
         <a href="{% url 'birds:learn_article' 'camera-settings' %}">Camera settings for birds</a>,
         <a href="{% url 'birds:learn_article' 'fieldcraft' %}">Finding and approaching birds</a>,
@@ -366,7 +366,7 @@
         </tfoot>
     </table>
     {% if score_parts.local_note %}<p class="muted small parts-note">{{ score_parts.local_note }}</p>{% endif %}
-    <p class="small guide-links"><a href="{% url 'birds:learn_article' 'reading-birdlens' %}">What scores mean, and what the data can't tell you</a></p>
+    <p class="small guide-links"><a href="{% url 'birds:learn_article' 'reading-lebird' %}">What scores mean, and what the data can't tell you</a></p>
 </section>
 {% endif %}
 
@@ -780,14 +780,14 @@
             status.textContent = "Not reported at any public eBird hotspot within " + miles(MAX_KM) + " in the last " + days + " days.";
             return;
         }
-        // The likeliest first when BirdLens has the hotspots' rates, else the busiest, else the nearest
+        // The likeliest first when LeBird has the hotspots' rates, else the busiest, else the nearest
         var rated = list.some(function(h) { return h.rate != null; });
         var counted = list.some(function(h) { return h.checklists != null; });
         var date = "{{ target_date }}", html = "";
         var within = list.length + (list.length === 1 ? " hotspot" : " hotspots") + " within " + miles(MAX_KM);
         status.textContent = rated
             ? within + ", most likely first: the share of each one's eBird checklists that reported it in the four weeks around " +
-              dayName(date) + ", 2010 to 2025. Hotspots without a rate follow, busiest first: BirdLens rates a hotspot with " +
+              dayName(date) + ", 2010 to 2025. Hotspots without a rate follow, busiest first: LeBird rates a hotspot with " +
               "at least 520 checklists in all and 50 in these weeks."
             : counted
             ? within + ", most birded first: eBird checklists at each in the four weeks around " + dayName(date) +
@@ -890,7 +890,7 @@
             renderWiki(guide.wiki);
         })
         .catch(function(e) {
-            console.error("BirdLens guide error:", e);
+            console.error("LeBird guide error:", e);
             ["best-status", "season-status", "time-status", "nearby-status"].forEach(function(id) {
                 var el = document.getElementById(id);
                 if (el) el.textContent = "Couldn't load past years' checklists. Reload the page to try again.";

@@ -585,7 +585,7 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         notes = response.context["field_notes"]
         self.assertEqual(notes["family"], "Accipitridae")
         self.assertContains(response, notes["approach"])
-        self.assertContains(response, "BirdLens field notes for Hawks, Eagles, and Kites: general guidance for the family")
+        self.assertContains(response, "LeBird field notes for Hawks, Eagles, and Kites: general guidance for the family")
 
     def test_birds_without_family_notes_get_their_groups(self):
         response = self.client.get(species_url("Coccyzus americanus"), SEARCH)
@@ -706,7 +706,7 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
     def test_the_family_notes_stand_in_when_there_are_no_times(self):
         response = self.client.get(species_url(HAWK[0]), SEARCH)
         notes = response.context["field_notes"]
-        self.assertContains(response, f"BirdLens field notes for {notes['about']}: {notes['best_time']}")
+        self.assertContains(response, f"LeBird field notes for {notes['about']}: {notes['best_time']}")
 
     def test_page_asks_for_its_guide_with_the_search(self):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()

@@ -188,7 +188,7 @@ def find_view(request):
     try:
         birds = model.find_birds(rgb)
     except model.Busy:
-        return _error("BirdLens is busy identifying other photos. Try again in a moment.", 503)
+        return _error("LeBird is busy identifying other photos. Try again in a moment.", 503)
     height, width = rgb.shape[:2]
     return _no_store(JsonResponse({"birds": [
         {"score": round(b["score"], 3),
@@ -216,7 +216,7 @@ def identify_view(request):
         models = model.models()
         embedding = model.embed(rgb)
     except model.Busy:
-        return _error("BirdLens is busy identifying other photos. Try again in a moment.", 503)
+        return _error("LeBird is busy identifying other photos. Try again in a moment.", 503)
     except model.Unavailable:
         return _error("Photo ID isn't set up on this server.", 503)
     result = _with_links(ranking.identify(models, embedding, lat, lon, day, box))

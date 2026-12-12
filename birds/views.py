@@ -327,7 +327,7 @@ def _data_note(lat: float, lon: float, data: _ScoredSpecies) -> str:
     if data.local_checklists is None:
         return ""  # no local data files at all; nothing to compare against
     if not _in_lower_48(lat, lon):
-        return ("The eBird checklists BirdLens uses for past years cover the lower 48 states only, "
+        return ("The eBird checklists LeBird uses for past years cover the lower 48 states only, "
                 "so scores here come from iNaturalist and recent sightings. Compare birds within "
                 "this search, not with scores for other places.")
     if data.local_checklists < THIN_CHECKLISTS and data.inat_records < THIN_INAT_RECORDS:

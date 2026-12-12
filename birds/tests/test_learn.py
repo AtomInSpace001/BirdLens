@@ -42,7 +42,7 @@ class GuideTests(TestCase):
             with self.subTest(article.slug):
                 response = self.client.get(reverse("birds:learn_article", args=[article.slug]))
                 self.assertEqual(response.status_code, 200)
-                self.assertContains(response, f"<title>{article.title} — BirdLens</title>", html=False)
+                self.assertContains(response, f"<title>{article.title} — LeBird</title>", html=False)
                 self.assertContains(response, f"{article.minutes} minute read")
                 self.assertGreater(len(re.findall(r"<h2>", response.content.decode())), 3)
 
@@ -179,7 +179,7 @@ class LinksIntoLearnTests(StubbedSourcesMixin, TestCase):
 
     def test_species_page_links_to_the_guides_and_the_quiz(self):
         response = self.client.get(reverse("birds:species_detail", args=["Accipiter cooperii"]), SEARCH)
-        for slug in ("camera-settings", "fieldcraft", "ethics", "reading-birdlens"):
+        for slug in ("camera-settings", "fieldcraft", "ethics", "reading-lebird"):
             self.assertContains(response, reverse("birds:learn_article", args=[slug]))
         self.assertContains(response, reverse("birds:ear_training") + "?lat=")
 

@@ -113,7 +113,7 @@ class MigrationPageWithoutDataTests(StubbedSourcesMixin, TestCase):
     def test_the_search_says_the_data_is_missing(self):
         response = self.client.get(URL, {"q": "crane"})
         self.assertEqual(map_hits(response), [])
-        self.assertContains(response, "Migration maps need BirdLens's local eBird data")
+        self.assertContains(response, "Migration maps need LeBird's local eBird data")
 
     def test_the_birds_on_the_move_say_the_data_is_missing(self):
         response = self.client.get(DATA_URL)

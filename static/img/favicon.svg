@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- LeBird's tab icon: the beret bird without its wing and legs, which vanish at 16 px -->
+  <rect width="120" height="120" rx="26" fill="#1c302d"/>
+  <g transform="translate(6 -4)">
+    <polygon points="30,64 8,54 12,74 32,80" fill="#f2f0e6"/>
+    <ellipse cx="56" cy="72" rx="34" ry="30" fill="#f2f0e6"/>
+    <polygon points="86,62 102,67 86,72" fill="#f5cc72"/>
+    <circle cx="72" cy="60" r="6.5" fill="#1c302d"/>
+    <ellipse cx="58" cy="42" rx="27" ry="10.5" transform="rotate(-12 58 42)" fill="#f5cc72"/>
+  </g>
+</svg>

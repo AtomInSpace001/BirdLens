@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Learn the sounds{% if search %} of {{ search.display_name }}{% endif %} — BirdLens{% endblock %}
+{% block title %}Learn the sounds{% if search %} of {{ search.display_name }}{% endif %} — LeBird{% endblock %}
 
 {% block content %}
 {% if search %}
@@ -238,7 +238,7 @@
             start.hidden = false;
         })
         .catch(function(e) {
-            console.error("BirdLens ear training error:", e);
+            console.error("LeBird ear training error:", e);
             status.textContent = "Couldn't load the birds. Reload the page to try again.";
         });
 }());
