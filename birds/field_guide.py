@@ -15,8 +15,20 @@ FIELD_NOTES_PATH = Path(__file__).resolve().parent / "data" / "family_guides.jso
 
 # A week with fewer checklists than this says too little to show a share
 THIN_WEEK = 10
-# Weeks at or above this fraction of the peak count as the bird's best season
+# Weeks at or above this fraction of the peak count as the bird's best season...
 BEST_SHARE = 0.5
+# ...or at this one, for a bird the first would call best most of the year: a
+# Sandhill Crane's "mid-July to late June" is no season, its spring peak is
+NARROW_SHARE = 0.75
+# This many good weeks or more is "most of the year", for a bird or a hotspot
+MOST_OF_THE_YEAR = 40
+# So is a season this long (two thirds of the year) for a bird that never really
+# leaves: one whose quietest week keeps this fraction of its peak. A visitor
+# that does leave keeps its long season, which says when it's gone.
+LONG_SEASON = 35
+STAYS_SHARE = 0.1
+# A dip this short doesn't split a season in two
+SHORT_DIP = 2
 # Fewer usable weeks than this and the year can't be described
 MIN_USABLE_WEEKS = 13
 
@@ -116,10 +128,6 @@ def _span_words(first: date, last: date) -> str:
     return f"from {_part_of_month(first)} to {_part_of_month(last)}"
 
 
-# A hotspot good for this many weeks or more is good "most of the year"
-MOST_OF_THE_YEAR = 40
-
-
 def best_weeks_words(weeks: tuple[int, int] | None, peak: int, year: int) -> dict:
     """A hotspot's best weeks in words, for the bird page's places to go:
     {"when": "from late November to mid-February", "in mid-May", "most of
@@ -137,10 +145,16 @@ def best_weeks_words(weeks: tuple[int, int] | None, peak: int, year: int) -> dic
     return {"when": when, "peak": _part_of_month(peak_day)}
 
 
-def _best_runs(bars: list[dict], threshold: float) -> list[list[dict]]:
+def _best_runs(bars: list[dict], threshold: float, dip: int = 0) -> list[list[dict]]:
     """Runs of consecutive weeks at or above threshold, joined across the new
-    year (a winter bird's December and January are one season)."""
+    year (a winter bird's December and January are one season) and, for words,
+    across dips of up to dip weeks."""
     good = [b["rate"] is not None and not b["thin"] and b["rate"] >= threshold for b in bars]
+    for start in [i for i in range(len(good)) if not good[i] and good[i - 1]]:   # good[-1]: the year goes round
+        gap = [(start + n) % len(good) for n in range(dip + 1)]
+        end = next((n for n, i in enumerate(gap) if good[i]), None)
+        for i in gap[:end or 0]:
+            good[i] = True
     runs, current = [], []
     for bar, ok in zip(bars, good):
         if ok:
@@ -158,9 +172,10 @@ def _best_runs(bars: list[dict], threshold: float) -> list[list[dict]]:
 # How a summary names where its weeks come from: a place, or (with no place)
 # the bird's range across the lower 48
 WHERE_WORDS = {
-    "here": {"in": "here", "all_year": "Here all year", "best": "Best here"},
+    "here": {"in": "here", "all_year": "Here all year", "most_year": "Here most of the year",
+             "best": "Best here"},
     "range": {"in": "across its US range", "all_year": "All year across its US range",
-              "best": "Best across its US range"},
+              "most_year": "Most of the year across its US range", "best": "Best across its US range"},
 }
 
 
@@ -191,36 +206,49 @@ def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> d
     trip_wk = min(target_date.isocalendar()[1], 52)
     usable = [b for b in bars if not b["thin"]]
     peak = max(usable, key=lambda b: b["rate"], default=None)
+    shape, share = _shape(bars, usable, peak)
     return {
         "weeks": bars,
         "trip_week": trip_wk,
         "peak": peak["rate"] if peak else None,
         "peak_week": peak["wk"] if peak and peak["rate"] else None,
-        "summary": _summary(bars, usable, peak, year, WHERE_WORDS[where]),
-        "headline": _headline(bars, usable, peak, year),
+        "summary": _summary(shape, share, bars, usable, peak, year, WHERE_WORDS[where]),
+        "headline": _headline(shape, share, bars, peak, year),
         # Its single best week, when it has a season to have one in
-        "peak_label": peak["label"] if _shape(usable, peak) in ("seasonal", "all_year") else "",
+        "peak_label": peak["label"] if shape not in ("few", "never") else "",
         # A trip is to a place: across the range there's no trip week to judge
-        "trip_note": _trip_note(bars[trip_wk - 1], peak) if where == "here" else "",
+        "trip_note": _trip_note(bars[trip_wk - 1], peak, share) if where == "here" else "",
     }
 
 
-def _shape(usable, peak) -> str:
-    """"few", "never", "all_year" or "seasonal": what a bird's year looks like."""
+def _shape(bars, usable, peak) -> tuple[str, float]:
+    """What a bird's year looks like, and the fraction of its peak that marks
+    its best weeks: "few", "never", "all_year", "seasonal", "narrowed" (around
+    most of the year, with a clearer season at NARROW_SHARE) or "most_year"
+    (without one)."""
     if len(usable) < MIN_USABLE_WEEKS:
-        return "few"
+        return "few", BEST_SHARE
     if peak["rate"] == 0:
-        return "never"
+        return "never", BEST_SHARE
     if min(b["rate"] for b in usable) >= BEST_SHARE * peak["rate"]:
-        return "all_year"
-    return "seasonal"
+        return "all_year", BEST_SHARE
+
+    def good_weeks(share):
+        return sum(len(run) for run in _best_runs(bars, share * peak["rate"]))
+
+    stays = min(b["rate"] for b in usable) >= STAYS_SHARE * peak["rate"]
+    if good_weeks(BEST_SHARE) < (LONG_SEASON if stays else MOST_OF_THE_YEAR):
+        return "seasonal", BEST_SHARE
+    if good_weeks(NARROW_SHARE) < MOST_OF_THE_YEAR:
+        return "narrowed", NARROW_SHARE
+    return "most_year", BEST_SHARE
 
 
-def _best_spans(bars, peak, year) -> list[str]:
+def _best_spans(bars, peak, year, share) -> list[str]:
     """The bird's two strongest seasons as words, in calendar order from the
     year's start: ["from late April to late May", "in October"]."""
-    runs = _best_runs(bars, BEST_SHARE * peak["rate"])
-    strongest = sorted(runs, key=lambda run: -sum(b["rate"] for b in run))[:2]
+    runs = _best_runs(bars, share * peak["rate"], dip=SHORT_DIP)
+    strongest = sorted(runs, key=lambda run: -sum(b["rate"] or 0 for b in run))[:2]
     strongest.sort(key=lambda run: run[0]["wk"])
     spans = []
     for run in strongest:
@@ -231,8 +259,7 @@ def _best_spans(bars, peak, year) -> list[str]:
     return spans
 
 
-def _summary(bars, usable, peak, year, words) -> str:
-    shape = _shape(usable, peak)
+def _summary(shape, share, bars, usable, peak, year, words) -> str:
     if shape == "few":
         return f"Too few eBird checklists {words['in']} to show when it's around."
     if shape == "never":
@@ -241,28 +268,37 @@ def _summary(bars, usable, peak, year, words) -> str:
         low = min(b["rate"] for b in usable)
         return (f"{words['all_year']}, reported on {_percent(low)} to {_percent(peak['rate'])} "
                 "of checklists each week.")
-    return (f"{words['best']} {' and '.join(_best_spans(bars, peak, year))}; peaks at {_percent(peak['rate'])} "
-            f"of checklists the week of {peak['label']}.")
+    peaks = f"peaks at {_percent(peak['rate'])} of checklists the week of {peak['label']}."
+    if shape == "most_year":
+        return f"{words['most_year']}; {peaks}"
+    spans = " and ".join(_best_spans(bars, peak, year, share))
+    if shape == "narrowed":
+        return f"{words['most_year']}, especially {spans}; {peaks}"
+    return f"{words['best']} {spans}; {peaks}"
 
 
-def _headline(bars, usable, peak, year) -> str:
-    """The best weeks in a few words, for the top of the bird page:
-    "Late April to late May", "All year"."""
-    shape = _shape(usable, peak)
-    if shape != "seasonal":
-        return {"few": "Too few checklists to say", "never": "Not reported", "all_year": "All year"}[shape]
-    spans = [span.removeprefix("from ").removeprefix("in ") for span in _best_spans(bars, peak, year)]
+def _headline(shape, share, bars, peak, year) -> str:
+    """The best weeks in a few words, for the top of the bird page: "Late April
+    to late May", "All year", "Most of the year, especially late February to
+    late May"."""
+    fixed = {"few": "Too few checklists to say", "never": "Not reported", "all_year": "All year",
+             "most_year": "Most of the year"}
+    if shape in fixed:
+        return fixed[shape]
+    spans = [span.removeprefix("from ").removeprefix("in ") for span in _best_spans(bars, peak, year, share)]
     words = " and ".join(spans)
+    if shape == "narrowed":
+        return f"{fixed['most_year']}, especially {words}"
     return words[0].upper() + words[1:]
 
 
-def _trip_note(trip_bar: dict, peak: dict | None) -> str:
+def _trip_note(trip_bar: dict, peak: dict | None, share: float) -> str:
     if trip_bar["thin"]:
         return "Too few checklists here in your trip's week to say how likely it is."
     if not peak or not peak["rate"]:
         return ""
     rate = trip_bar["rate"]
-    if rate >= BEST_SHARE * peak["rate"]:
+    if rate >= share * peak["rate"]:
         return f"Your trip is in its best season here: reported on {_percent(rate)} of checklists that week."
     if rate > 0:
         return (f"In your trip's week it's reported on {_percent(rate)} of checklists, "

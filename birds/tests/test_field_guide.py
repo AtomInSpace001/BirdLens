@@ -95,6 +95,51 @@ class SeasonChartTests(SimpleTestCase):
         chart = season_chart(year({**weeks(1, 52, 0.3), **weeks(25, 30, 0.2)}), TRIP)
         self.assertEqual(chart["summary"], "Here all year, reported on 20% to 30% of checklists each week.")
 
+    def test_around_most_of_the_year_with_a_clearer_season(self):
+        # A Sandhill Crane's year: over half its peak in all but a few weeks, so
+        # its best weeks are those near the peak, not "mid-July to late June"
+        crane = year({**weeks(1, 52, 0.022), **weeks(9, 20, 0.036), **weeks(26, 29, 0.017)}, checklists=1000)
+        chart = season_chart(crane, TRIP, where="range")
+        self.assertEqual(chart["headline"], "Most of the year, especially late February to mid-May")
+        self.assertEqual(
+            chart["summary"],
+            "Most of the year across its US range, especially from late February to mid-May; "
+            "peaks at 4% of checklists the week of February 23.",
+        )
+        self.assertEqual(chart["peak_label"], "February 23")
+        here = season_chart(crane, TRIP)
+        self.assertTrue(here["summary"].startswith("Here most of the year, especially from"), here["summary"])
+
+    def test_a_trip_is_judged_by_the_clearer_season(self):
+        crane = year({**weeks(1, 52, 0.22), **weeks(9, 20, 0.36), **weeks(26, 29, 0.17)})
+        in_spring = season_chart(crane, date(2026, 4, 8))["trip_note"]
+        in_fall = season_chart(crane, date(2026, 10, 7))["trip_note"]
+        self.assertTrue(in_spring.startswith("Your trip is in its best season here"), in_spring)
+        self.assertEqual(in_fall, "In your trip's week it's reported on 22% of checklists, below its peak of 36% here.")
+
+    def test_a_long_season_is_most_of_the_year_only_if_the_bird_stays(self):
+        # 38 good weeks either way: an eagle that thins out in late summer, and
+        # a Surfbird that's gone by then
+        season = {**weeks(40, 25, 0.16), **weeks(48, 14, 0.26)}
+        stays = season_chart(year({**weeks(1, 52, 0.05), **season}), TRIP)
+        leaves = season_chart(year({**weeks(1, 52, 0.01), **season}), TRIP)
+        self.assertEqual(stays["headline"], "Most of the year, especially late November to mid-April")
+        self.assertEqual(leaves["headline"], "Late September to late June")
+
+    def test_a_short_dip_doesnt_split_a_season(self):
+        dip = season_chart(year({**weeks(17, 35, 0.4), **weeks(24, 25, 0.1)}), TRIP)
+        split = season_chart(year({**weeks(17, 35, 0.4), **weeks(24, 26, 0.1)}), TRIP)
+        new_year = season_chart(year({**weeks(44, 10, 0.4), 52: 0.1, 1: 0.1}), TRIP)
+        self.assertEqual(dip["headline"], "Mid-April to late August")
+        self.assertEqual(split["headline"], "Mid-April to early June and late June to late August")
+        self.assertEqual(new_year["headline"], "Late October to mid-March")
+
+    def test_around_most_of_the_year_without_one(self):
+        chart = season_chart(year({**weeks(1, 52, 0.3), **weeks(24, 30, 0.1)}), TRIP)
+        self.assertEqual(chart["headline"], "Most of the year")
+        self.assertEqual(chart["summary"],
+                         "Here most of the year; peaks at 30% of checklists the week of January 1.")
+
     def test_never_reported(self):
         chart = season_chart(year({}), TRIP)
         self.assertEqual(chart["summary"], "Not reported on eBird checklists here from 2010 to 2025.")
