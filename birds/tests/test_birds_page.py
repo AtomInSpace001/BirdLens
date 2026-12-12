@@ -150,3 +150,54 @@ class BirdsPageWithoutDataTests(StubbedSourcesMixin, TestCase):
         self.assertNotContains(response, "of checklists")
         self.assertNotContains(response, "Not in the lower-48 data")
         self.assertTrue(all(bird_map == "" for _, _, bird_map in found))
+
+
+class PhotogenicFilterTests(StubbedSourcesMixin, TestCase):
+    """"Photogenic birds only": the birds on the list a search's Photogenic tag uses."""
+    national_shares = SHARES
+
+    def get(self, **params):
+        return self.client.get(URL, {**params, "photogenic": "1"})
+
+    def test_keeps_only_photogenic_birds_most_reported_first(self):
+        response = self.get()
+        names = [name for name, _, _ in rows(response)]
+        self.assertEqual(names[:4], ["Sandhill Crane", "Great Horned Owl", "Barred Owl", "Snowy Owl"])
+        self.assertNotIn("Northern Cardinal", names)
+        self.assertRegex(status(response), r"^[0-9]+ photogenic birds, the most reported first\.$")
+        self.assertContains(response, 'id="bird-photogenic" name="photogenic" value="1" checked')
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_off_by_default(self):
+        response = self.client.get(URL)
+        self.assertContains(response, 'id="bird-photogenic" name="photogenic" value="1">')
+        self.assertIn("Northern Cardinal", [name for name, _, _ in rows(response)])
+
+    def test_works_with_a_search_and_a_group(self):
+        response = self.get(q="owl", group="raptor")
+        self.assertEqual([name for name, _, _ in rows(response)][:3], ["Great Horned Owl", "Barred Owl", "Snowy Owl"])
+        self.assertRegex(status(response), r"^[0-9]+ photogenic raptors match “owl”\.$")
+        # The group links keep the filter, and only groups with photogenic birds are offered
+        link = re.search(r'<a class="chip" href="([^"]+)" data-group="raptor"', response.content.decode())
+        self.assertEqual(parse_qs(urlsplit(unescape(link.group(1))).query),
+                         {"q": ["owl"], "group": ["raptor"], "photogenic": ["1"]})
+        self.assertNotIn("shorebird", chips(response))
+
+    def test_a_search_with_no_photogenic_birds_links_to_every_match(self):
+        response = self.get(q="gull")
+        self.assertEqual(rows(response), [])
+        self.assertIn("No photogenic birds match “gull”.", status(response))
+        link = re.search(r'<a href="([^"]+)">See the ([0-9]+ birds?) that do</a>', status(response))
+        self.assertEqual(parse_qs(urlsplit(unescape(link.group(1))).query), {"q": ["gull"]})
+
+    def test_a_group_with_no_photogenic_birds_says_so(self):
+        response = self.get(group="shorebird")
+        self.assertEqual(rows(response), [])
+        self.assertIn("None of the", status(response))
+        self.assertIn("See every photogenic bird", status(response))
+
+    def test_show_all_keeps_the_filter(self):
+        response = self.get()
+        more = re.search(r'class="btn btn-quiet bird-more" href="([^"]+)"', response.content.decode())
+        if more:
+            self.assertIn("photogenic=1", unescape(more.group(1)))

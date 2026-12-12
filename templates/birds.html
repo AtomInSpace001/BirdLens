@@ -18,6 +18,10 @@
         {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
         <button class="btn btn-primary" type="submit">Search</button>
     </div>
+    <label class="bird-photogenic">
+        <input type="checkbox" id="bird-photogenic" name="photogenic" value="1"{% if photogenic %} checked{% endif %}>
+        Photogenic birds only
+    </label>
 </form>
 
 <div class="bird-results" id="bird-results" aria-busy="false">
@@ -33,15 +37,18 @@
 (function() {
     var form = document.getElementById("bird-search");
     var input = document.getElementById("bird-q");
+    var photogenic = document.getElementById("bird-photogenic");
     var results = document.getElementById("bird-results");
     var announce = document.getElementById("bird-announce");
-    var state = { q: input.value.trim(), group: form.dataset.group || "", all: /[?&]all=1(&|$)/.test(location.search) };
+    var state = { q: input.value.trim(), group: form.dataset.group || "", photogenic: photogenic.checked,
+                  all: /[?&]all=1(&|$)/.test(location.search) };
     var timer = null, request = 0;
 
     function query(partial) {
         var params = new URLSearchParams();
         if (state.q) params.set("q", state.q);
         if (state.group) params.set("group", state.group);
+        if (state.photogenic) params.set("photogenic", "1");
         if (state.all) params.set("all", "1");
         if (partial) params.set("partial", "1");
         var text = params.toString();
@@ -88,6 +95,12 @@
         }, 200);
     });
 
+    photogenic.addEventListener("change", function() {
+        state.photogenic = photogenic.checked;
+        state.all = false;
+        load();
+    });
+
     form.addEventListener("submit", function(e) {
         e.preventDefault();
         clearTimeout(timer);
@@ -109,11 +122,16 @@
             state.all = more.dataset.more === "all";
             load("a.bird-more");
         } else if (e.target.closest("#bird-status a")) {
-            // "See all matches": every group
+            // "See all that do", "See every photogenic bird": the search its link names
             e.preventDefault();
-            state.group = "";
+            var params = new URL(e.target.closest("#bird-status a").href).searchParams;
+            state.q = params.get("q") || "";
+            state.group = params.get("group") || "";
+            state.photogenic = params.get("photogenic") === "1";
             state.all = false;
-            load('a.chip[data-group=""]');
+            input.value = state.q;
+            photogenic.checked = state.photogenic;
+            load('a.chip[data-group="' + state.group + '"]');
         }
     });
 })();

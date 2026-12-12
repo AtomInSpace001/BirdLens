@@ -90,6 +90,7 @@ HIGHLY_PHOTOGENIC_KEYWORDS = frozenset({
     # Exotic / striking waterbirds
     "roseate spoonbill", "whooping crane", "sandhill crane",
     "flamingo", "reddish egret", "wood stork",
+    "wood duck", "harlequin duck",
     # Jays (colorful)
     "steller's jay", "blue jay", "green jay", "pinyon jay",
     "florida scrub-jay",
@@ -235,6 +236,12 @@ def get_photo_appeal(common_name: str, inat_local_count: int, rarity_event: bool
     if inat_local_count >= 80:
         return "medium"
     return "normal"
+
+
+def is_photogenic(common_name: str) -> bool:
+    """On the list of birds photographers seek out (the Birds page's
+    "Photogenic birds only", and a search's Photogenic tag without a rarity)."""
+    return get_photo_appeal(common_name, 0) == "high"
 
 
 def apply_habitat_filter(species_cards: list[dict], has_water: bool) -> list[dict]:

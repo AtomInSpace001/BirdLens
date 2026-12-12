@@ -48,7 +48,9 @@ from birds.services.weather import (
     get_weather,
 )
 from birds.services.wiki_sections import get_wiki_sections
-from birds.utils import WATERBIRD_PENALTY, apply_habitat_filter, get_species_category, get_photo_appeal
+from birds.utils import (
+    WATERBIRD_PENALTY, apply_habitat_filter, get_photo_appeal, get_species_category, is_photogenic,
+)
 from locations.services.habitat import check_water_habitat
 from locations.services.place_profile import get_place_profile
 from sightings.services.ebird import (
@@ -994,27 +996,41 @@ def _bird_rows(birds, shares: dict, week: int | None = None, user=None) -> list[
     return rows
 
 
-def _birds_url(query: str, group: str, show_all: bool = False) -> str:
-    params = {key: value for key, value in (("q", query), ("group", group), ("all", "1" if show_all else "")) if value}
+def _birds_url(query: str, group: str, show_all: bool = False, photogenic: bool = False) -> str:
+    params = {key: value for key, value in (("q", query), ("group", group), ("photogenic", "1" if photogenic else ""),
+                                            ("all", "1" if show_all else "")) if value}
     return f"{reverse('birds:bird_index')}?{urlencode(params)}" if params else reverse("birds:bird_index")
 
 
-def _bird_status(query: str, corrected: str, group: str, matches: int, total: int, has_data: bool):
+def _bird_status(query: str, corrected: str, group: str, matches: int, total: int, has_data: bool,
+                 photogenic: bool = False, unfiltered: int = 0):
     """The sentence above the Birds page's list, and a link to go with it
-    (or None)."""
+    (or None). With photogenic, matches and total count only the photogenic
+    birds, and unfiltered is how many matched before that."""
+    def count(n, in_group=""):
+        text = count_of(n, in_group)   # "12 raptors"
+        return text.replace(" ", " photogenic ", 1) if photogenic else text
+
     if not query:
-        return f"{count_of(total, group)}, {'the most reported first' if has_data else 'A to Z'}.", None
+        if photogenic and not total:
+            return (f"None of the {GROUP_NOUNS[group][1]} are on the photogenic list.",
+                    {"url": _birds_url("", "", photogenic=True), "text": "See every photogenic bird"})
+        return f"{count(total, group)}, {'the most reported first' if has_data else 'A to Z'}.", None
     if not matches:
+        if photogenic and unfiltered:
+            return (f"No photogenic birds match “{query}”.",
+                    {"url": _birds_url(query, ""), "text": f"See the {count_of(unfiltered)} that do"})
         return (f"No birds match “{query}”. Try part of a name, like “hawk” or “red tail”, "
                 "or a scientific name such as “Buteo”."), None
     searched = corrected or query
     if not total:
-        return (f"None of the {GROUP_NOUNS[group][1]} match “{searched}”.",
-                {"url": _birds_url(query, ""), "text": f"See all {count_of(matches)} that do"})
+        noun = ("photogenic " if photogenic else "") + GROUP_NOUNS[group][1]
+        return (f"None of the {noun} match “{searched}”.",
+                {"url": _birds_url(query, "", photogenic=photogenic), "text": f"See all {count(matches)} that do"})
     verb = "matches" if total == 1 else "match"
     if corrected:
-        return f"No birds match “{query}”. Showing {count_of(total, group)} that {verb} “{corrected}”.", None
-    return f"{count_of(total, group)} {verb} “{query}”.", None
+        return f"No birds match “{query}”. Showing {count(total, group)} that {verb} “{corrected}”.", None
+    return f"{count(total, group)} {verb} “{query}”.", None
 
 
 # The full list runs to 650 KB of HTML; these pages hold no secrets, so
@@ -1022,11 +1038,13 @@ def _bird_status(query: str, corrected: str, group: str, matches: int, total: in
 @gzip_page
 def bird_index_view(request):
     """The Birds page: search every bird on the US list by name, or browse
-    it by group, the most commonly reported first. With partial=1, only the
-    results, for the page to swap in as you type."""
+    it by group, the most commonly reported first; photogenic=1 keeps only
+    the birds photographers seek out. With partial=1, only the results, for
+    the page to swap in as you type."""
     query = request.GET.get("q", "").strip()[:100]
     group = request.GET.get("group", "")
     group = group if group in GROUP_NAMES else ""
+    photogenic = request.GET.get("photogenic") == "1"
     show_all = request.GET.get("all") == "1"
     shares = get_national_shares()
     corrected = ""
@@ -1035,27 +1053,33 @@ def bird_index_view(request):
         matches, corrected = found.birds, found.corrected
     else:
         matches = most_reported(shares)
+    unfiltered = len(matches)
+    if photogenic:
+        matches = [bird for bird in matches if is_photogenic(bird.common_name)]
     counts = Counter(bird.group for bird in matches)
     in_group = [bird for bird in matches if not group or bird.group == group]
     shown = in_group if show_all else in_group[:BIRDS_SHOWN]
-    status, status_link = _bird_status(query, corrected, group, len(matches), len(in_group), bool(shares))
+    status, status_link = _bird_status(query, corrected, group, len(matches), len(in_group), bool(shares),
+                                       photogenic, unfiltered)
     context = {
         "query": query,
         "group": group,
+        "photogenic": photogenic,
         "status": status,
         "status_link": status_link,
-        # During a search, only the groups with matches (and the one chosen)
+        # While searching or filtering, only the groups with birds (and the one chosen)
         "groups": [
             {"key": key, "name": name, "count": f"{len(matches) if not key else counts.get(key, 0):,}",
-             "url": _birds_url(query, key)}
+             "url": _birds_url(query, key, photogenic=photogenic)}
             for key, name in (("", "All"), *GROUPS)
-            if not query or not key or key == group or counts.get(key)
+            if not (query or photogenic) or not key or key == group or counts.get(key)
         ],
         "rows": _bird_rows(shown, shares, user=request.user),
         "total": f"{len(in_group):,}",
         "more": len(in_group) - len(shown),
-        "show_all_url": _birds_url(query, group, show_all=True),
-        "show_fewer_url": _birds_url(query, group) if show_all and len(in_group) > BIRDS_SHOWN else "",
+        "show_all_url": _birds_url(query, group, show_all=True, photogenic=photogenic),
+        "show_fewer_url": (_birds_url(query, group, photogenic=photogenic)
+                           if show_all and len(in_group) > BIRDS_SHOWN else ""),
         "bird_count": f"{len(all_birds()):,}",
         "has_data": bool(shares),
     }

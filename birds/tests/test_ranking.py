@@ -100,6 +100,9 @@ class PhotoAppealTests(SimpleTestCase):
     def test_sought_after_species_are_high(self):
         self.assertEqual(get_photo_appeal("Painted Bunting", 3), "high")
         self.assertEqual(get_photo_appeal("Snowy Owl", 0), "high")
+        self.assertEqual(get_photo_appeal("Wood Duck", 0), "high")
+        self.assertEqual(get_photo_appeal("Harlequin Duck", 0), "high")
+        self.assertEqual(get_photo_appeal("Mallard", 0), "normal")
 
     def test_unusual_visitors_are_high(self):
         self.assertEqual(get_photo_appeal("Mourning Dove", 0, rarity_event=True), "high")
