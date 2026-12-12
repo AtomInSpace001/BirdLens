@@ -71,7 +71,15 @@ class PlannerPageTests(SimpleTestCase):
         # The hotspot map's "Plan a shoot here" sends ?place=&lat=&lon=&radius=
         for param in ("place", "lat", "lon", "radius"):
             self.assertIn(f'sent.get("{param}")', self.html)
-        self.assertIn("var known = fromMap && q === fromMap.name ? fromMap : Places.find(q);", self.html)
+        self.assertIn('placeSearch.fill({name: sent.get("place"), lat: sentLat, lon: sentLon});', self.html)
+
+    def test_only_find_birds_searches(self):
+        # A suggestion, a recent place or "Use my location" fills the box, so the
+        # radius and the day can still be changed
+        submit = self.html.split('form.addEventListener("submit"', 1)[1].split("// Use my location", 1)[0]
+        self.assertIn("var known = placeSearch.chosen();", submit)
+        self.assertEqual(submit.count("goToResults("), 2)
+        self.assertEqual(self.html.count("goToResults("), 3)   # those two, and the function itself
 
 
 class PlannerInputParsingTests(SimpleTestCase):

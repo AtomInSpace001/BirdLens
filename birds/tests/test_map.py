@@ -83,6 +83,13 @@ class MapPageTests(SimpleTestCase):
         self.assertIn('list: document.getElementById("sugg-list")', self.html)
         self.assertIn("Places.record({name: name, lat: lat, lon: lon});", self.html)
 
+    def test_only_search_moves_the_map(self):
+        # Picking a place fills the box, so the radius can still be changed
+        search = self.html.split('searchBtn.addEventListener("click"', 1)[1].split("locateBtn.addEventListener", 1)[0]
+        self.assertIn("var known = placeSearch.chosen();", search)
+        self.assertEqual(search.count("doSearch("), 2)
+        self.assertEqual(self.html.count("doSearch("), 3)   # those two, and the function itself
+
     def test_recent_places_start_hidden(self):
         self.assertIn('<div class="map-recent" id="map-recent" hidden>', self.html)
 

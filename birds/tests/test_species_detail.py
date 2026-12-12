@@ -714,6 +714,14 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.assertIn('data-radius="wide" aria-pressed="false">Wide area</button>', html)
         self.assertIn('id="place-wide-help" hidden>', html)
 
+    def test_picking_a_place_waits_for_show(self):
+        # It fills the box, and a state or county selects "Wide area", so both can still be changed
+        html = self.client.get(species_url(HAWK[0])).content.decode()
+        picker = html.split('form.addEventListener("submit"', 1)
+        self.assertIn('if (!chosen) selectRadius(AREAS[p.kind] ? "wide" : startRadius);', picker[0])
+        self.assertNotRegex(picker[0], r"[^.\w]go\(p")
+        self.assertIn("if (known) { go(known.lat, known.lon, known.name, known.kind); return; }", picker[1])
+
     def test_without_a_place_the_picker_is_open(self):
         html = self.client.get(species_url(HAWK[0])).content.decode()
         self.assertIn('id="place-picker" autocomplete="off" novalidate>', html)

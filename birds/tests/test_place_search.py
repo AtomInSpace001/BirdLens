@@ -31,6 +31,29 @@ process.stdout.write(JSON.stringify({out: out, store: store}));
 
 CAPE_MAY = "Cape May, Cape May County, New Jersey, United States"
 
+# A place box with its list, and answers for the place search
+PAGE = """
+    function el() {
+        var on = {}, kids = [], attrs = {}, node = {
+            style: {}, value: "", children: kids, parentNode: null,
+            get firstChild() { return kids[0] || null; },
+            set innerHTML(html) { kids.length = 0; },
+            setAttribute: function (k, v) { attrs[k] = v; }, getAttribute: function (k) { return attrs[k]; },
+            appendChild: function (c) { kids.push(c); }, querySelectorAll: function () { return kids; },
+            closest: function () { return node; }, contains: function () { return true; },
+            addEventListener: function (type, fn) { (on[type] = on[type] || []).push(fn); },
+            fire: function (type) { (on[type] || []).forEach(function (fn) { fn({}); }); },
+            focus: function () { log.push("focus"); node.fire("focus"); }, blur: function () { log.push("blur"); },
+            scrollIntoView: function () { log.push("in view"); },
+        };
+        return node;
+    }
+    var log = [], picks = [], input = el(), list = el();
+    globalThis.document = {createElement: el, addEventListener: function () {}};
+    window.matchMedia = function () { return {matches: phone}; };
+    var search = P.attach({input: input, list: list, onPick: function (p) { picks.push(p.name); }});
+"""
+
 
 class PlaceHistoryTests(SimpleTestCase):
     @classmethod
@@ -101,6 +124,38 @@ class PlaceHistoryTests(SimpleTestCase):
         self.assertEqual(out["my"], [])
         self.assertEqual(out["most"], [CAPE_MAY])
         self.assertEqual(out["recent"], [CAPE_MAY, "My location"])   # still listed as a recent place
+
+    def test_picking_a_place_fills_the_box_and_keeps_its_coordinates(self):
+        out, store = self.run_js(f"""
+            var phone = false;
+            P.record({{name: "{CAPE_MAY}", lat: 38.93, lon: -74.9}});
+            {PAGE}
+            input.fire("focus");
+            var opened = list.style.display;
+            list.children[0].fire("click");
+            var after = [input.value, list.style.display, search.chosen(), picks.slice(), log.slice()];
+            search.choose({{name: "Texas, United States", lat: "31.2", lon: "-99.3", kind: "state"}});
+            var texas = search.chosen();
+            input.value = "Texas, Uni";
+            return {{opened: opened, after: after, texas: texas, edited: search.chosen()}};
+        """)
+        self.assertEqual(out["opened"], "block")
+        self.assertEqual(out["after"], [CAPE_MAY, "none", {"name": CAPE_MAY, "lat": 38.93, "lon": -74.9},
+                                        [CAPE_MAY], ["focus", "in view"]])   # Enter in the box searches
+        self.assertEqual(out["texas"], {"name": "Texas, United States", "lat": 31.2, "lon": -99.3, "kind": "state"})
+        self.assertIsNone(out["edited"])   # no longer the place picked, so it's looked up
+        self.assertEqual(json.loads(store["birdlens_places"])[0]["count"], 1)   # picking isn't searching
+
+    def test_on_a_phone_the_keyboard_steps_aside_and_my_location_stays_usable(self):
+        out, _ = self.run_js(f"""
+            var phone = true;
+            {PAGE}
+            search.choose({{name: "Magee Marsh", lat: 41.61, lon: -83.21}});
+            search.fill({{name: "My location", lat: 47.7, lon: -122}});
+            return {{log: log, picks: picks, here: search.chosen(), list: list.style.display}};
+        """)
+        self.assertEqual(out, {"log": ["blur", "in view"], "picks": ["Magee Marsh"], "list": "none",
+                               "here": {"name": "My location", "lat": 47.7, "lon": -122}})
 
     def test_case_and_accents_dont_matter(self):
         out, _ = self.run_js("""

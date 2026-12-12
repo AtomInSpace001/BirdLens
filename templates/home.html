@@ -93,13 +93,20 @@
         btn.addEventListener("click", function () { selectRadius(parseInt(btn.dataset.radius, 10)); });
     });
 
+    // Suggestions: past searches as you type, then matching places. Picking one
+    // fills the box, so the radius and day can still be changed before "Find birds".
+    var placeSearch = Places.attach({
+        input: input,
+        list: document.getElementById("suggestions"),
+        onPick: function () { status.textContent = ""; },
+    });
+    input.addEventListener("input", function () { status.textContent = ""; });
+
     // Sent here from the hotspot map: the place is filled in, ready for a day and radius
-    var fromMap = null;
     var sent = new URLSearchParams(window.location.search);
     var sentLat = parseFloat(sent.get("lat")), sentLon = parseFloat(sent.get("lon"));
     if (sent.get("place") && isFinite(sentLat) && isFinite(sentLon)) {
-        fromMap = {name: sent.get("place"), lat: sentLat, lon: sentLon};
-        input.value = fromMap.name;
+        placeSearch.fill({name: sent.get("place"), lat: sentLat, lon: sentLon});
     }
     selectRadius(parseInt(sent.get("radius"), 10));
 
@@ -137,8 +144,9 @@
             btn.appendChild(place);
             btn.appendChild(detail);
             btn.addEventListener("click", function () {
-                if (h.radius) selectedRadius = h.radius;
-                goToResults(h.lat, h.lon, h.name);
+                // Back in the box with its radius, like any other place picked
+                selectRadius(h.radius);
+                placeSearch.choose(h);
             });
             li.appendChild(btn);
             list.appendChild(li);
@@ -160,22 +168,14 @@
     // Signed in: places searched on other devices arrive once the account answers
     Places.onChange(renderHistory);
 
-    // Suggestions: past searches as you type, then matching places
-    var placeSearch = Places.attach({
-        input: input,
-        list: document.getElementById("suggestions"),
-        onPick: function (p) { goToResults(p.lat, p.lon, p.name); },
-    });
-    input.addEventListener("input", function () { status.textContent = ""; });
-
     // "Find birds": go to the best match for whatever is typed
     form.addEventListener("submit", function (e) {
         e.preventDefault();
         var q = input.value.trim();
         if (!q) { status.textContent = "Type a place first, or use your location."; input.focus(); return; }
         placeSearch.close();
-        // The place sent from the map, or one searched before, needn't be looked up again
-        var known = fromMap && q === fromMap.name ? fromMap : Places.find(q);
+        // A place picked, sent from the map or searched before needn't be looked up again
+        var known = placeSearch.chosen();
         if (known) { goToResults(known.lat, known.lon, known.name); return; }
         findBtn.disabled = true;
         findBtn.innerHTML = '<span class="bl-spinner-sm"></span>Finding…';
@@ -198,18 +198,25 @@
             });
     });
 
-    // Use my location
+    // Use my location: fills the box too
     document.getElementById("use-location").addEventListener("click", function () {
         if (!navigator.geolocation) {
             status.textContent = "This browser can't share your location. Type a place instead.";
             return;
         }
         var btn = this;
+        var typed = input.value;
         btn.disabled = true;
         btn.textContent = "Locating…";
         status.textContent = "";
         navigator.geolocation.getCurrentPosition(
-            function (pos) { goToResults(pos.coords.latitude, pos.coords.longitude, "My location"); },
+            function (pos) {
+                btn.disabled = false;
+                btn.textContent = "Use my location";
+                // Unless another place was entered while the browser was looking
+                if (input.value !== typed) return;
+                placeSearch.fill({name: "My location", lat: pos.coords.latitude, lon: pos.coords.longitude});
+            },
             function () {
                 btn.disabled = false;
                 btn.textContent = "Use my location";

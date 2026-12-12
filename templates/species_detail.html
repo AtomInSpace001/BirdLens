@@ -1015,6 +1015,7 @@
         b.addEventListener("click", function() { chosen = true; selectRadius(b.dataset.radius); });
     });
     selectRadius(chips.some(function(b) { return b.dataset.radius === radius; }) ? radius : "5");
+    var startRadius = radius;
 
     // kind: the place search's type for the place (state, county...), if it has one
     function go(lat, lon, name, kind) {
@@ -1032,7 +1033,11 @@
     var search = Places.attach({
         input: input,
         list: document.getElementById("place-suggestions"),
-        onPick: function(p) { go(p.lat, p.lon, p.name, p.kind); }
+        // The place goes in the box; a state or county shows its "Wide area" here already
+        onPick: function(p) {
+            status.textContent = "";
+            if (!chosen) selectRadius(AREAS[p.kind] ? "wide" : startRadius);
+        }
     });
     input.addEventListener("input", function() { status.textContent = ""; });
 
@@ -1041,8 +1046,8 @@
         var q = input.value.trim();
         if (!q) { status.textContent = "Type a place first."; input.focus(); return; }
         search.close();
-        var known = Places.find(q);
-        if (known) { go(known.lat, known.lon, known.name); return; }
+        var known = search.chosen();
+        if (known) { go(known.lat, known.lon, known.name, known.kind); return; }
         goBtn.disabled = true;
         goBtn.textContent = "Finding…";
         fetch("{% url 'locations:geocode' %}?q=" + encodeURIComponent(q))

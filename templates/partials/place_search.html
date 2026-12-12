@@ -149,13 +149,15 @@ window.BirdLensPlaces = (function () {
         'stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
         '<circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>';
 
-    // Fill a suggestion list under a place box. onPick gets {name, lat, lon,
-    // kind}: kind is the place search's type for it (state, county, city...),
-    // and missing for a past search.
+    // Fill a suggestion list under a place box. Picking a place only puts it in
+    // the box: the page's own button searches, so the other settings can be changed
+    // first. onPick (optional) gets {name, lat, lon, kind}: kind is the place
+    // search's type for it (state, county, city...), and missing for a past search.
     function attach(opts) {
         var input = opts.input, list = opts.list, onPick = opts.onPick;
         var box = input.closest(".combo") || input.parentNode;
         var timer, seq = 0;
+        var picked = null;   // the place put in the box, with its coordinates
 
         function isOpen() { return list.style.display === "block"; }
         function show() {
@@ -169,6 +171,29 @@ window.BirdLensPlaces = (function () {
             list.style.display = "none";
             input.setAttribute("aria-expanded", "false");
         }
+        // Put a place in the box without moving the focus
+        function fill(place) {
+            picked = {name: place.name, lat: Number(place.lat), lon: Number(place.lon), kind: place.kind};
+            input.value = picked.name;
+            close();
+        }
+        // A place someone pressed. The box gets the focus, so Enter searches; on a
+        // phone it gives it up instead, or the keyboard would cover the other settings.
+        function choose(place) {
+            if (window.matchMedia("(pointer: coarse)").matches) input.blur();
+            else input.focus({preventScroll: true});
+            fill(place);
+            // The list, or a recent place, can be far enough down to leave the box behind
+            var calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            (input.form || box).scrollIntoView({block: "nearest", behavior: calm ? "auto" : "smooth"});
+            if (onPick) onPick(picked);
+        }
+        // The place in the box, if it's one that was picked or searched before:
+        // anything else typed there needs looking up
+        function chosen() {
+            var q = input.value.trim();
+            return picked && q === picked.name.trim() ? picked : find(q);
+        }
         function add(place, past) {
             var b = document.createElement("button");
             b.type = "button";
@@ -180,11 +205,7 @@ window.BirdLensPlaces = (function () {
             name.className = "sugg-name";
             name.textContent = place.name.replace(/, United States$/, "");   // every place is in the US
             b.appendChild(name);
-            b.addEventListener("click", function () {
-                input.value = place.name;
-                close();
-                onPick({name: place.name, lat: Number(place.lat), lon: Number(place.lon), kind: place.kind});
-            });
+            b.addEventListener("click", function () { choose(place); });
             list.appendChild(b);
         }
         // Past searches only: instant, nothing sent anywhere
@@ -251,7 +272,7 @@ window.BirdLensPlaces = (function () {
         document.addEventListener("click", function (e) {
             if (!box.contains(e.target)) close();
         });
-        return {close: close};
+        return {close: close, fill: fill, choose: choose, chosen: chosen};
     }
 
     return {record: record, recent: recent, mostSearched: mostSearched, matching: matching,

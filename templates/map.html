@@ -582,12 +582,13 @@ document.querySelectorAll(".rad-btn").forEach(function(btn) {
     });
 });
 
-// Address suggestions: past searches as you type, then matching places
+// Address suggestions: past searches as you type, then matching places. Picking
+// one fills the box, so the radius can still be changed before "Search".
 var addrInput = document.getElementById("map-address");
 var placeSearch = Places.attach({
     input: addrInput,
     list: document.getElementById("sugg-list"),
-    onPick: function(p) { doSearch(p.lat, p.lon, p.name); },
+    onPick: function() { setStatus(""); },
 });
 
 // Recent places, shared with the planner. The order stays put during a visit,
@@ -603,7 +604,6 @@ function chipNames(list) {
 function renderRecent(current) {
     var row = document.getElementById("map-recent");
     var ul = document.getElementById("map-recent-list");
-    var hadFocus = ul.contains(document.activeElement);
     row.hidden = !recentPlaces.length;
     ul.innerHTML = "";
     var names = chipNames(recentPlaces);
@@ -617,16 +617,10 @@ function renderRecent(current) {
         var label = document.createElement("span");
         label.textContent = names[i];
         b.appendChild(label);
-        b.addEventListener("click", function() {
-            addrInput.value = p.name;
-            doSearch(p.lat, p.lon, p.name);
-        });
+        b.addEventListener("click", function() { placeSearch.choose(p); });
         li.appendChild(b);
         ul.appendChild(li);
     });
-    // A chip picked from the keyboard keeps the focus after the redraw
-    var now = ul.querySelector('[aria-current="true"]');
-    if (hadFocus && now) now.focus();
 }
 var searchedHere = false;
 function rememberPlace(lat, lon, name) {
@@ -666,7 +660,7 @@ searchBtn.addEventListener("click", function() {
     var q = addrInput.value.trim();
     if (!q) { setStatus("Type a place first, or use your location."); addrInput.focus(); return; }
     placeSearch.close();
-    var known = Places.find(q);
+    var known = placeSearch.chosen();
     if (known) { doSearch(known.lat, known.lon, known.name); return; }
     setStatus("");
     setBtnLoading(searchBtn, "Searching…");
@@ -693,9 +687,14 @@ addrInput.addEventListener("keydown", function(e) {
 
 locateBtn.addEventListener("click", function() {
     if (!navigator.geolocation) { setStatus("This browser can't share your location. Type a place instead."); return; }
+    var typed = addrInput.value;
+    setStatus("");
     setBtnLoading(locateBtn, "Locating…");
     navigator.geolocation.getCurrentPosition(function(pos) {
-        doSearch(pos.coords.latitude, pos.coords.longitude, "My location");
+        resetBtn(locateBtn, "Use my location");
+        // Unless another place was entered while the browser was looking
+        if (addrInput.value !== typed) return;
+        placeSearch.fill({name: "My location", lat: pos.coords.latitude, lon: pos.coords.longitude});
     }, function() {
         resetBtn(locateBtn, "Use my location");
         setStatus("Location access was blocked. Type a place instead.");
