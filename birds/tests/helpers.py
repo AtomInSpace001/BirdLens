@@ -132,6 +132,7 @@ class StubbedSourcesMixin:
     species_nearby: list | None = None  # get_species_nearby's answer (hotspots, last 30 days)
     wide_miles: int | None = 75        # wide_radius_miles' answer (a page with area=wide)
     hotspot_checklists: list | None = None  # count_at_places' answer; None without the data file
+    hotspot_rates: dict | None = None  # get_hotspot_rates' answer; None without the data files
 
     def setUp(self):
         super().setUp()
@@ -163,6 +164,7 @@ class StubbedSourcesMixin:
             "get_species_nearby": {"return_value": self.species_nearby},
             "wide_radius_miles": {"return_value": self.wide_miles},
             "count_at_places": {"return_value": self.hotspot_checklists},
+            "get_hotspot_rates": {"return_value": self.hotspot_rates},
         }
         self.mocks = {}
         for name, kwargs in stubs.items():

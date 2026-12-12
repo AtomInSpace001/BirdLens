@@ -88,6 +88,8 @@ from sightings.services.migration import (
     get_national_season,
     has_migration_data,
 )
+from sightings.services.hotspot_rates import MIN_CHECKLISTS as MIN_HOTSPOT_CHECKLISTS
+from sightings.services.hotspot_rates import get_hotspot_rates
 from sightings.services.park_checklists import count_at_places
 from sightings.services.taxonomy import get_species_code, get_taxonomy
 from sightings.services.time_of_day import get_time_of_day, season_of
@@ -794,22 +796,39 @@ def _squares(lat, lon, names, local_year, target_date, extent_km):
             "to": f"{last.strftime('%B')} {last.day}", "km": extent_km, "squares": squares}
 
 
-def _hotspots(lat, lon, scientific_name, target_date):
-    """eBird's public hotspots where the bird was reported lately, the most
-    birded first (checklists at each in the four weeks around the trip, 2010 to
-    2025), or nearest first without the data to count them."""
+def _hotspots(lat, lon, scientific_name, names, target_date):
+    """eBird's public hotspots where the bird was reported lately, the likeliest
+    first: the share of each one's checklists that reported it in the four weeks
+    around the trip, 2010 to 2025 ("rate"). Hotspots without one (too few
+    checklists then, or not in the hotspot data) follow, the busiest first
+    ("checklists" from the checklist file). Without either file, nearest first."""
     code = get_species_code(scientific_name)
     spots = get_species_nearby(code, lat, lon) if code else None
     if not spots:
         return spots
     try:
-        counts = count_at_places([(h["lat"], h["lon"]) for h in spots], target_date)
+        rates = get_hotspot_rates(names, min(target_date.isocalendar()[1], 52)) or {}
+    except Exception:
+        rates = {}
+    rated = {loc: r for loc, r in rates.items() if r["checklists"] >= MIN_HOTSPOT_CHECKLISTS}
+    others = [i for i, h in enumerate(spots) if h["loc_id"] not in rated]
+    try:
+        counts = count_at_places([(spots[i]["lat"], spots[i]["lon"]) for i in others], target_date) if others else []
     except Exception:
         counts = None
-    if counts is None:
+    if not rated and counts is None:
         return spots
-    counted = [{**h, "checklists": n} for h, n in zip(spots, counts)]   # the cached list stays as it was
-    return sorted(counted, key=lambda h: (-h["checklists"], h["distance_km"]))
+    counted = dict(zip(others, counts or []))
+    out = []   # new dicts: eBird's answer is cached and stays as it was
+    for i, h in enumerate(spots):
+        r = rated.get(h["loc_id"])
+        if r:
+            out.append({**h, "checklists": r["checklists"], "rate": round(r["detections"] / r["checklists"], 4)})
+        else:
+            # A hotspot in the data has its own count; the checklist file's is for its point
+            own = rates.get(h["loc_id"], {}).get("checklists")
+            out.append({**h, "checklists": own if own is not None else counted.get(i), "rate": None})
+    return sorted(out, key=lambda h: (h["rate"] is None, -(h["rate"] or 0), -(h["checklists"] or 0), h["distance_km"]))
 
 
 def species_guide_view(request, scientific_name):
@@ -844,7 +863,7 @@ def species_guide_view(request, scientific_name):
         if not sensitive:
             jobs["squares"] = lambda: _squares(lat, lon, names, local_year, target_date,
                                                max(MAX_NEARBY_KM, radius_km))
-            jobs["hotspots"] = lambda: _hotspots(lat, lon, scientific_name, target_date)
+            jobs["hotspots"] = lambda: _hotspots(lat, lon, scientific_name, names, target_date)
     else:
         jobs["national_season"] = lambda: _national_season(national_year, target_date)
     jobs["time_of_day"] = lambda: _time_of_day(lat, lon, names, local_year if lat is not None else national_year,

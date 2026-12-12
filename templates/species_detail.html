@@ -460,7 +460,8 @@
         if (!list) return null;
         if (!list.length) return ["No public hotspot", "within " + miles(MAX_KM) + " in the last " + spots.days + " days"];
         var h = list[0], more = list.length - 1;
-        return [h.name, miles(h.distance_km) + " away, last reported " + dayName(h.last_seen) +
+        return [h.name, (h.rate != null ? "on " + finePct(h.rate) + " of its checklists, " : "") +
+                miles(h.distance_km) + " away, last reported " + dayName(h.last_seen) +
                 (more ? ", and " + more + " more " + (more === 1 ? "hotspot" : "hotspots") + " nearby" : "")];
     }
     var MAX_KM = 50;
@@ -758,6 +759,12 @@
     function checklistWords(n) {
         return n === 0 ? "No checklists" : n.toLocaleString("en-US") + (n === 1 ? " checklist" : " checklists");
     }
+    // How likely it is at a hotspot, or how busy the hotspot is, ahead of its other facts
+    function hotspotShare(h, rated) {
+        if (h.rate != null) return "Reported on " + finePct(h.rate) + " of " + checklistWords(h.checklists).toLowerCase() + " · ";
+        if (h.checklists == null) return "";
+        return checklistWords(h.checklists) + (rated ? ", no rate" : "") + " · ";
+    }
     function renderHotspots(list, days) {
         var status = document.getElementById("hotspots-status");
         if (list == null) {
@@ -768,18 +775,24 @@
             status.textContent = "Not reported at any public eBird hotspot within " + miles(MAX_KM) + " in the last " + days + " days.";
             return;
         }
-        // Most birded first when BirdLens can count each one's checklists, else nearest first
-        var counted = list[0].checklists != null;
+        // The likeliest first when BirdLens has the hotspots' rates, else the busiest, else the nearest
+        var rated = list.some(function(h) { return h.rate != null; });
+        var counted = list.some(function(h) { return h.checklists != null; });
         var date = "{{ target_date }}", html = "";
-        status.textContent = list.length + (list.length === 1 ? " hotspot" : " hotspots") + " within " + miles(MAX_KM) +
-            (counted ? ", most birded first: eBird checklists at each in the four weeks around " + dayName(date) +
-                       ", added up over 2010 to 2025. Each has its latest report of this bird."
-                     : ", nearest first, each with its latest report.");
+        var within = list.length + (list.length === 1 ? " hotspot" : " hotspots") + " within " + miles(MAX_KM);
+        status.textContent = rated
+            ? within + ", most likely first: the share of each one's eBird checklists that reported it in the four weeks around " +
+              dayName(date) + ", 2010 to 2025. Hotspots without a rate follow, busiest first: BirdLens rates a hotspot with " +
+              "at least 520 checklists in all and 50 in these weeks."
+            : counted
+            ? within + ", most birded first: eBird checklists at each in the four weeks around " + dayName(date) +
+              ", added up over 2010 to 2025. Each has its latest report of this bird."
+            : within + ", nearest first, each with its latest report.";
         list.forEach(function(h, i) {
             var find = "{% url 'birds:results' %}?" + new URLSearchParams({
                 lat: h.lat, lon: h.lon, display_name: h.name, radius: 2, target_date: date }).toString();
             html += '<li class="hotspot"' + (i >= 5 ? " hidden" : "") + '><p class="hotspot-name">' + esc(h.name) + "</p>" +
-                '<p class="hotspot-meta">' + (counted ? esc(checklistWords(h.checklists)) + " · " : "") +
+                '<p class="hotspot-meta">' + esc(hotspotShare(h, rated)) +
                 miles(h.distance_km) + " away · last reported " + esc(dayName(h.last_seen)) +
                 (h.count ? " · " + esc(h.count) + " counted" : "") + "</p>" +
                 '<p class="hotspot-links"><a href="https://ebird.org/hotspot/' + encodeURIComponent(h.loc_id) +

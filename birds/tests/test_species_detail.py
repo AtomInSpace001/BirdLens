@@ -501,6 +501,39 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertEqual([h["name"] for h in cached], ["Near", "Tie", "Busy"])
         self.assertNotIn("checklists", near)
 
+    def rated_hotspots(self):
+        self.mocks["get_species_nearby"].return_value = [
+            {**HOTSPOTS[0], "name": "Busy", "loc_id": "L10", "distance_km": 3.0},
+            {**HOTSPOTS[0], "name": "Likely", "loc_id": "L11", "distance_km": 20.0},
+            {**HOTSPOTS[0], "name": "Thin", "loc_id": "L12", "distance_km": 1.0},
+            {**HOTSPOTS[0], "name": "Unrated", "loc_id": "L13", "distance_km": 5.0},
+        ]
+        self.mocks["get_hotspot_rates"].return_value = {
+            "L10": {"checklists": 400, "detections": 80},
+            "L11": {"checklists": 50, "detections": 30},
+            "L12": {"checklists": 49, "detections": 40},      # one short of a rate
+            "L99": {"checklists": 900, "detections": 900},    # not reported lately: not listed
+        }
+
+    def test_hotspots_come_most_likely_first(self):
+        self.rated_hotspots()
+        self.mocks["count_at_places"].return_value = [12, 300]   # Thin's point, Unrated's point
+        hotspots = self.guide()["spots"]["hotspots"]
+        # Rated by the share of checklists reporting it; then the rest, busiest first,
+        # a hotspot in the data by its own count
+        self.assertEqual([(h["name"], h["rate"], h["checklists"]) for h in hotspots],
+                         [("Likely", 0.6, 50), ("Busy", 0.2, 400), ("Unrated", None, 300), ("Thin", None, 49)])
+        self.mocks["get_hotspot_rates"].assert_called_once_with({"Cooper's Hawk"}, 38)
+        places, _ = self.mocks["count_at_places"].call_args.args
+        self.assertEqual(len(places), 2)
+
+    def test_rated_hotspots_lead_even_without_the_checklist_file(self):
+        self.rated_hotspots()
+        self.mocks["count_at_places"].side_effect = OSError("file broke")
+        hotspots = self.guide()["spots"]["hotspots"]
+        self.assertEqual([(h["name"], h["checklists"]) for h in hotspots],
+                         [("Likely", 50), ("Busy", 400), ("Thin", 49), ("Unrated", None)])
+
     def test_without_checklist_data_hotspots_stay_nearest_first(self):
         hotspots = self.guide()["spots"]["hotspots"]
         self.assertEqual(hotspots, HOTSPOTS)

@@ -24,6 +24,7 @@ Optional keys and data (see [.env.example](.env.example) for every setting):
 - `BIRDLENS_DATA_DIR`: a folder of derived eBird data (`rates20.parquet`, `denom20.parquet`) for local encounter rates and the migration maps. It isn't in this repository, because eBird's data can't be shared. Without it, scores use iNaturalist and recent eBird sightings only.
   - `checklist_points.parquet` (optional, about 35 MB) adds how many eBird checklists each nearby park gets. Build it from the eBird pipeline's filtered checklists: `python scripts/build_ebird_extras.py points --source "<folder with sed_filtered.parquet>"`. It writes into `BIRDLENS_DATA_DIR` and checks its total against `denom20.parquet`.
   - `hours60.parquet` and `hours60_denom.parquet` (optional, about 10 MB) add each bird's best time of day. Build them the same way with `hours` in place of `points`; it also reads the pipeline's `pairs_*.parquet` and takes about 12 minutes. Without them, a bird's page gives its family's field notes on the time of day instead.
+  - `rates_hs.parquet` and `denom_hs.parquet` (optional, about 450 MB) rank the hotspots on a bird's page by how often their checklists reported it. Copy them as they are from the eBird pipeline's output; they cover eBird hotspots with at least 520 checklists. Without them, the hotspots are ranked by how many checklists each gets.
 
 ## Tests
 ```sh
@@ -85,7 +86,7 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Health check:** `GET /healthz/` answers `ok` over plain HTTP, whatever the Host header, and `503` when the database is down.
 - **Logs:** requests, errors and their tracebacks go to standard output.
 - **Static files:** served by the app itself (WhiteNoise), from files collected when the image is built.
-- **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 750 MB, read-only, and must not be put in the image or the repository.
+- **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 1.2 GB, read-only, and must not be put in the image or the repository.
 - **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again.
 - **More than one server:** use Postgres. The cache (scores, sightings, sign-in rate limits) is kept in the database, so every server shares it.
 
