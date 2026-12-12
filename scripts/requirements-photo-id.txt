@@ -1,0 +1,13 @@
+# Only for scripts/build_photo_id.py, in an environment of its own:
+#   python -m venv photo-id-env
+#   photo-id-env/Scripts/python -m pip install -r scripts/requirements-photo-id.txt
+#   photo-id-env/Scripts/python scripts/build_photo_id.py
+# BirdLens itself runs the files it writes with onnxruntime (requirements.txt).
+# Pinned to the versions the measured build used.
+torch==2.6.0
+open_clip_torch==4.3.0
+huggingface_hub==2.7.0
+numpy==2.5.4
+onnx==1.23.2
+onnxruntime==1.32.0
+onnx_ir==1.2.0

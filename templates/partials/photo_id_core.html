@@ -1,0 +1,549 @@
+{% comment %}
+Photo ID's shared browser code, for one-photo ID and for sorting a folder. Plain
+functions with no page in them, so the same code frames a photo on both pages
+(the server and the browser see the same pixels) and the tests can run it in
+Node.js (photo_id/tests/test_browser_js.py):
+  - readExif: the day a JPEG was taken and where, from its EXIF
+  - finderCopy, detectorInput, findBirds, shareBox, photoBox, pickBird: the
+    bird finder's (YOLOX's) copy of the photo, and its answer as boxes
+  - cropSquare, frameSquare, modelInput: the square of the photo the bird-ID
+    model (BioCLIP 2) sees
+  - planFiles, folderName, freeName: which files move together and where to
+  - groups: the review screen's groups
+  - sortPhotos, undoSort, logCsv: copying or moving photos into bird folders,
+    on File System Access handles or anything shaped like them
+{% endcomment %}
+<script>
+window.BirdLensPhotoId = (function () {
+    "use strict";
+
+    // BioCLIP 2's input: 224 x 224, channels first, normalised as CLIP was trained
+    var MODEL_SIZE = 224;
+    var MEAN = [0.48145466, 0.4578275, 0.40821073];
+    var STD = [0.26862954, 0.26130258, 0.27577711];
+    // The bird finder's input: the photo scaled to fit 640 x 640 from the top left,
+    // grey (114) beyond it, blue-green-red 0-255; "bird" is COCO class 14
+    var DETECT_SIZE = 640;
+    var PAD = 114;
+    var BIRD_CLASS = 14;
+    // A found bird is framed in a square a little larger than its box
+    var CONTEXT = 1.3;
+    // The finder's score that counts as finding a bird (ranking.BOX_SCORE)
+    var BOX_SCORE = 0.3;
+
+    // -----------------------------------------------------------------------
+    // EXIF: the day a JPEG was taken, and where (GPS), if the camera saved them
+    // -----------------------------------------------------------------------
+    function readExif(buffer) {
+        var v = new DataView(buffer);
+        if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;
+        var off = 2;
+        while (off + 4 <= v.byteLength) {
+            var marker = v.getUint16(off);
+            if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) return null;   // not a marker, or the image data
+            var len = v.getUint16(off + 2);
+            if (marker === 0xFFE1 && len >= 16 && off + 10 <= v.byteLength &&
+                    v.getUint32(off + 4) === 0x45786966 && v.getUint16(off + 8) === 0) {   // "Exif\0\0"
+                try {
+                    return parseTiff(v, off + 10, Math.min(off + 2 + len, v.byteLength));
+                } catch (e) {
+                    return null;   // a broken EXIF block: as if there were none
+                }
+            }
+            off += 2 + len;
+        }
+        return null;
+    }
+
+    function parseTiff(v, start, end) {
+        var order = v.getUint16(start);
+        var le = order === 0x4949;
+        if (!le && order !== 0x4D4D) return null;
+        function u16(o) { return v.getUint16(o, le); }
+        function u32(o) { return v.getUint32(o, le); }
+        if (u16(start + 2) !== 42) return null;
+        var SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8};
+        function ifd(rel) {
+            var o = start + rel;
+            if (!rel || o + 2 > end) return null;
+            var n = u16(o), tags = {};
+            for (var i = 0; i < n; i++) {
+                var e = o + 2 + i * 12;
+                if (e + 12 > end) break;
+                tags[u16(e)] = {type: u16(e + 2), count: u32(e + 4), at: e + 8};
+            }
+            return tags;
+        }
+        function where(t) {
+            var bytes = (SIZES[t.type] || 1) * t.count;
+            return bytes <= 4 ? t.at : start + u32(t.at);
+        }
+        function text(t) {
+            var o = where(t), s = "";
+            for (var i = 0; i < t.count && o + i < end; i++) {
+                var c = v.getUint8(o + i);
+                if (!c) break;
+                s += String.fromCharCode(c);
+            }
+            return s;
+        }
+        function fractions(t) {
+            var o = where(t), out = [];
+            for (var i = 0; i < t.count; i++) {
+                var a = o + i * 8;
+                if (a + 8 > end) return null;
+                var den = u32(a + 4);
+                out.push(den ? u32(a) / den : NaN);
+            }
+            return out;
+        }
+        function number(t) { return t.type === 3 ? u16(t.at) : u32(t.at); }
+
+        var ifd0 = ifd(u32(start + 4));
+        if (!ifd0) return null;
+        var out = {date: null, lat: null, lon: null, orientation: ifd0[0x0112] ? number(ifd0[0x0112]) : 1};
+        var exif = ifd0[0x8769] ? ifd(u32(ifd0[0x8769].at)) : null;
+        var stamp = (exif && (exif[0x9003] || exif[0x9004])) || ifd0[0x0132];   // taken, digitised, changed
+        if (stamp) {
+            var m = /^(\d{4}):(\d{2}):(\d{2})/.exec(text(stamp));
+            if (m && m[1] !== "0000" && m[2] !== "00" && m[3] !== "00") out.date = m[1] + "-" + m[2] + "-" + m[3];
+        }
+        var gps = ifd0[0x8825] ? ifd(u32(ifd0[0x8825].at)) : null;
+        if (gps && gps[2] && gps[4]) {
+            var la = fractions(gps[2]), lo = fractions(gps[4]);
+            if (la && lo && la.length >= 3 && lo.length >= 3) {
+                var lat = la[0] + la[1] / 60 + la[2] / 3600;
+                var lon = lo[0] + lo[1] / 60 + lo[2] / 3600;
+                if (gps[1] && text(gps[1]).toUpperCase() === "S") lat = -lat;
+                if (gps[3] && text(gps[3]).toUpperCase() === "W") lon = -lon;
+                if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 &&
+                        !(lat === 0 && lon === 0)) {
+                    out.lat = lat;
+                    out.lon = lon;
+                }
+            }
+        }
+        return out;
+    }
+
+    // A place rounded to a tenth of a degree (about 10 km), so a photo taken at
+    // home doesn't send the home's address
+    function roundPlace(lat, lon) {
+        return {lat: Math.round(lat * 10) / 10, lon: Math.round(lon * 10) / 10};
+    }
+
+    // -----------------------------------------------------------------------
+    // Framing. Both pages draw with these functions, on the same kind of
+    // canvas: browsers resize a photo in slightly different ways on different
+    // canvases, and the model's answer can follow those small differences.
+    // -----------------------------------------------------------------------
+    function letterbox(width, height) {
+        var scale = Math.min(DETECT_SIZE / width, DETECT_SIZE / height);
+        return {scale: scale, width: Math.max(1, Math.round(width * scale)),
+                height: Math.max(1, Math.round(height * scale))};
+    }
+
+    function newCanvas(width, height) {
+        var canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+    }
+
+    function smoothContext(canvas) {
+        var ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        return ctx;
+    }
+
+    // The photo (an ImageBitmap, width x height) scaled to fit 640 x 640, for
+    // the bird finder. The one-photo page sends it to the server as a PNG,
+    // which keeps every pixel, so the server's finder sees what the sort
+    // page's finder sees.
+    function finderCopy(source, width, height) {
+        var fit = letterbox(width, height);
+        var canvas = newCanvas(fit.width, fit.height);
+        smoothContext(canvas).drawImage(source, 0, 0, fit.width, fit.height);
+        return canvas;
+    }
+
+    // A box from the finder, in the copy's pixels, as shares of its width and
+    // height, rounded as the server rounds them (photo_id/views.py find_view)
+    function shareBox(box, width, height) {
+        return box.map(function (v, i) {
+            var share = Math.min(Math.max(v / (i % 2 ? height : width), 0), 1);
+            return Math.round(share * 1e4) / 1e4;
+        });
+    }
+
+    // A box as shares -> the photo's own pixels
+    function photoBox(share, width, height) {
+        return [share[0] * width, share[1] * height, share[2] * width, share[3] * height];
+    }
+
+    // The bird to frame: the finder's surest, if it's sure enough to count
+    // as finding a bird (the server's ranking.BOX_SCORE)
+    function pickBird(birds) {
+        return birds && birds[0] && birds[0].score >= BOX_SCORE ? birds[0] : null;
+    }
+
+    // The 224 x 224 square the model sees, drawn from the photo: around the
+    // box (in the photo's pixels), or the middle of the photo. Any part of
+    // the square beyond the photo's edge stays black.
+    function frameSquare(source, box, width, height) {
+        var sq = cropSquare(box, width, height);
+        var canvas = newCanvas(MODEL_SIZE, MODEL_SIZE);
+        var ctx = smoothContext(canvas);
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, MODEL_SIZE, MODEL_SIZE);
+        var k = MODEL_SIZE / sq.side;
+        var sx = Math.max(sq.x, 0), sy = Math.max(sq.y, 0);
+        var sw = Math.min(sq.x + sq.side, width) - sx, sh = Math.min(sq.y + sq.side, height) - sy;
+        ctx.drawImage(source, sx, sy, sw, sh, (sx - sq.x) * k, (sy - sq.y) * k, sw * k, sh * k);
+        return canvas;
+    }
+
+    // The square of the photo the model sees: around the bird when one was
+    // found, else the middle of the photo (the model's own centre crop). A
+    // square around a bird stays inside the photo where it fits; where it's
+    // taller or wider than the photo (a bird filling the frame), the photo
+    // sits in its middle.
+    function cropSquare(box, width, height) {
+        var side;
+        if (!box) {
+            side = Math.min(width, height);
+            return {x: (width - side) / 2, y: (height - side) / 2, side: side};
+        }
+        side = Math.min(Math.max(box[2] - box[0], box[3] - box[1]) * CONTEXT, Math.max(width, height));
+        function along(centre, length) {
+            if (side >= length) return (length - side) / 2;
+            return Math.min(Math.max(centre - side / 2, 0), length - side);
+        }
+        return {x: along((box[0] + box[2]) / 2, width), y: along((box[1] + box[3]) / 2, height), side: side};
+    }
+
+    // RGBA pixels of the 224 x 224 square -> the model's input
+    function modelInput(rgba) {
+        var n = MODEL_SIZE * MODEL_SIZE, out = new Float32Array(3 * n);
+        for (var i = 0; i < n; i++) {
+            for (var c = 0; c < 3; c++) out[c * n + i] = (rgba[i * 4 + c] / 255 - MEAN[c]) / STD[c];
+        }
+        return out;
+    }
+
+    // RGBA pixels of the finder's copy (width x height, at most 640) -> its
+    // input: the copy at the top left of 640 x 640 grey, blue-green-red 0-255,
+    // as the server's model.letterbox makes it
+    function detectorInput(rgba, width, height) {
+        var n = DETECT_SIZE * DETECT_SIZE, out = new Float32Array(3 * n).fill(PAD);
+        for (var y = 0; y < height; y++) {
+            for (var x = 0; x < width; x++) {
+                var i = y * DETECT_SIZE + x, j = (y * width + x) * 4;
+                out[i] = rgba[j + 2];
+                out[n + i] = rgba[j + 1];
+                out[2 * n + i] = rgba[j];
+            }
+        }
+        return out;
+    }
+
+    // -----------------------------------------------------------------------
+    // The bird finder's answer: 8400 rows of (x, y, w, h, object, 80 classes),
+    // positions relative to a grid at strides 8, 16 and 32
+    // -----------------------------------------------------------------------
+    var GRID = null;
+    function grid() {
+        if (GRID) return GRID;
+        var cells = [];
+        [8, 16, 32].forEach(function (stride) {
+            var n = DETECT_SIZE / stride;
+            for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) cells.push([x, y, stride]);
+        });
+        GRID = cells;
+        return GRID;
+    }
+
+    function overlap(a, b) {
+        var w = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+        var h = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+        var inter = w * h;
+        var union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+        return union > 0 ? inter / union : 0;
+    }
+
+    // Birds in the photo, surest first, in the photo's own pixels
+    function findBirds(output, scale, minScore) {
+        var cells = grid(), rows = output.length / 85, found = [];
+        minScore = minScore === undefined ? 0.1 : minScore;
+        for (var i = 0; i < rows && i < cells.length; i++) {
+            var o = i * 85;
+            var score = output[o + 4] * output[o + 5 + BIRD_CLASS];
+            if (!(score >= minScore)) continue;
+            var stride = cells[i][2];
+            var cx = (output[o] + cells[i][0]) * stride, cy = (output[o + 1] + cells[i][1]) * stride;
+            var w = Math.exp(output[o + 2]) * stride, h = Math.exp(output[o + 3]) * stride;
+            found.push({score: score, box: [(cx - w / 2) / scale, (cy - h / 2) / scale,
+                                            (cx + w / 2) / scale, (cy + h / 2) / scale]});
+        }
+        found.sort(function (a, b) { return b.score - a.score; });
+        var kept = [];
+        found.forEach(function (f) {
+            if (kept.every(function (k) { return overlap(k.box, f.box) <= 0.45; })) kept.push(f);
+        });
+        return kept;
+    }
+
+    // -----------------------------------------------------------------------
+    // Files and folders
+    // -----------------------------------------------------------------------
+    var PHOTO = /\.(jpe?g|png|webp)$/i;   // what a browser can open
+    // Camera raw files and edit settings: they go wherever the photo of the same name goes
+    var SIDECAR = /\.(xmp|dng|cr2|cr3|crw|nef|nrw|arw|srf|sr2|orf|rw2|raf|pef|srw|x3f|3fr|erf|kdc|mrw|iiq|rwl)$/i;
+
+    function stem(name) {
+        var dot = name.lastIndexOf(".");
+        return (dot > 0 ? name.slice(0, dot) : name).toLowerCase();
+    }
+
+    // Which files are photos to identify, and which raw files go with each one.
+    // A raw file with no photo of its name, and any other file, stays put.
+    function planFiles(names) {
+        var photos = [], byStem = {}, others = [];
+        names.slice().sort().forEach(function (name) {
+            if (PHOTO.test(name)) {
+                var p = {name: name, sidecars: []};
+                photos.push(p);
+                if (!byStem[stem(name)]) byStem[stem(name)] = p;
+            }
+        });
+        names.forEach(function (name) {
+            if (PHOTO.test(name)) return;
+            var p = SIDECAR.test(name) ? byStem[stem(name)] : null;
+            if (p) p.sidecars.push(name);
+            else others.push(name);
+        });
+        photos.forEach(function (p) { p.sidecars.sort(); });
+        return {photos: photos, others: others.sort()};
+    }
+
+    var RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+    // A bird's name as a folder name on any computer: no characters Windows
+    // forbids, no dot or space at the end, not a name Windows reserves
+    function folderName(name) {
+        var safe = String(name).replace(/[<>:"\/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim()
+            .slice(0, 120).replace(/[. ]+$/, "");
+        if (!safe) safe = "Unnamed bird";
+        if (RESERVED.test(safe.split(".")[0])) safe = safe + " bird";
+        return safe;
+    }
+
+    // The name to give a file in a folder that already has the names in taken
+    // (lower case): its own name if free, else "name (2).jpg", "name (3).jpg"...
+    function freeName(name, taken) {
+        if (!taken.has(name.toLowerCase())) return name;
+        var dot = name.lastIndexOf(".");
+        var base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : "";
+        for (var i = 2; ; i++) {
+            var candidate = base + " (" + i + ")" + ext;
+            if (!taken.has(candidate.toLowerCase())) return candidate;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Review: one group per bird (biggest first), then "unsure", then "no bird"
+    // -----------------------------------------------------------------------
+    function groups(items) {
+        var bySpecies = {}, unsure = [], none = [];
+        items.forEach(function (item) {
+            if (item.verdict === "none" && !item.choice) none.push(item);
+            else if (!item.choice) unsure.push(item);
+            else (bySpecies[item.choice.sci] = bySpecies[item.choice.sci] || []).push(item);
+        });
+        var out = Object.keys(bySpecies).map(function (sci) {
+            return {key: sci, label: bySpecies[sci][0].choice.common, items: bySpecies[sci]};
+        });
+        out.sort(function (a, b) { return b.items.length - a.items.length || a.label.localeCompare(b.label); });
+        if (unsure.length) out.push({key: "unsure", label: "Unsure", items: unsure});
+        if (none.length) out.push({key: "none", label: "No bird found", items: none});
+        return out;
+    }
+
+    // -----------------------------------------------------------------------
+    // Sorting: each chosen photo (and its raw files) into its bird's folder.
+    // Never overwrites: the same name and size already there is skipped, any
+    // other file of that name gets " (2)".
+    // -----------------------------------------------------------------------
+    async function entriesOf(dir) {
+        var out = {};
+        for await (var entry of dir.values()) out[entry.name.toLowerCase()] = entry;
+        return out;
+    }
+
+    async function copyInto(handle, folder, name) {
+        var file = await handle.getFile();
+        var target = await folder.getFileHandle(name, {create: true});
+        var writer = await target.createWritable();
+        await writer.write(file);
+        await writer.close();
+        var copied = await target.getFile();
+        if (copied.size !== file.size) throw new Error("The copy of " + handle.name + " is incomplete.");
+        return target;
+    }
+
+    // The bird's folder in dest: one already there under the bird's common or
+    // scientific name, else a new one (added to created)
+    async function birdFolder(opts, state, choice) {
+        var key = folderName(choice.common).toLowerCase();
+        if (state.folders[key]) return state.folders[key];
+        var found = state.existing[key] || state.existing[folderName(choice.sci).toLowerCase()];
+        var folder;
+        if (found && found.kind === "directory") {
+            folder = found;
+        } else {
+            folder = await opts.dest.getDirectoryHandle(folderName(choice.common), {create: true});
+            state.created.push(folder);
+        }
+        folder.sortedNames = await entriesOf(folder);
+        state.folders[key] = folder;
+        return folder;
+    }
+
+    // opts: {source, dest, items: [{photo, sidecars, choice: {common, sci}, confidence}],
+    //        mode: "copy" | "move", onProgress(done, total)}. Each file is {name, handle}.
+    // A file that can't be sorted is logged as failed and the rest go on, so
+    // the log and undo always cover everything that was done.
+    async function sortPhotos(opts) {
+        var log = [];
+        var state = {folders: {}, created: [], existing: await entriesOf(opts.dest)};
+        var total = opts.items.length, done = 0;
+        for (var i = 0; i < opts.items.length; i++) {
+            var item = opts.items[i];
+            var files = [item.photo].concat(item.sidecars || []);
+            var folder = null, folderError = "";
+            try {
+                folder = await birdFolder(opts, state, item.choice);
+            } catch (e) {
+                folderError = "Couldn't make the folder " + folderName(item.choice.common) + ": " + String(e && e.message || e);
+            }
+            for (var j = 0; j < files.length; j++) {
+                var f = files[j], row = {
+                    file: f.name, folder: folder ? folder.name : folderName(item.choice.common), dir: folder,
+                    name: f.name, bird: item.choice.common, scientific: item.choice.sci,
+                    confidence: item.confidence, action: "",
+                };
+                if (!folder) {
+                    row.action = "failed";
+                    row.error = folderError;
+                    log.push(row);
+                    continue;
+                }
+                try {
+                    var size = (await f.handle.getFile()).size;
+                    var there = folder.sortedNames[f.name.toLowerCase()];
+                    if (there && there.kind === "file" && (await there.getFile()).size === size) {
+                        row.action = "already there";
+                        log.push(row);
+                        continue;
+                    }
+                    row.name = freeName(f.name, new Set(Object.keys(folder.sortedNames)));
+                    var moved = null;
+                    if (opts.mode === "move" && typeof f.handle.move === "function") {
+                        try {
+                            await f.handle.move(folder, row.name);
+                            moved = f.handle;
+                        } catch (e) {
+                            moved = null;   // across drives, say: copy and remove instead
+                        }
+                    }
+                    if (moved) {
+                        row.action = "moved";
+                        row.handle = moved;
+                    } else {
+                        row.handle = await copyInto(f.handle, folder, row.name);
+                        if (opts.mode === "move") {
+                            await opts.source.removeEntry(f.name);
+                            row.action = "moved";
+                        } else {
+                            row.action = "copied";
+                        }
+                    }
+                    folder.sortedNames[row.name.toLowerCase()] = row.handle;
+                } catch (e) {
+                    row.action = "failed";
+                    row.error = String(e && e.message || e);
+                }
+                log.push(row);
+            }
+            done++;
+            if (opts.onProgress) opts.onProgress(done, total);
+        }
+        return {log: log, folders: state.folders, created: state.created};
+    }
+
+    // Put back what sortPhotos did: copies are deleted, moved files go home,
+    // and folders it made are removed if they're empty again
+    async function undoSort(opts, result) {
+        var undone = 0, failed = [];
+        for (var i = result.log.length - 1; i >= 0; i--) {
+            var row = result.log[i];
+            if (row.action !== "copied" && row.action !== "moved") continue;
+            var folder = row.dir;
+            try {
+                if (row.action === "moved") {
+                    var home = await entriesOf(opts.source);
+                    var back = freeName(row.file, new Set(Object.keys(home)));
+                    var movedBack = false;
+                    if (typeof row.handle.move === "function") {
+                        try { await row.handle.move(opts.source, back); movedBack = true; } catch (e) { movedBack = false; }
+                    }
+                    if (!movedBack) {
+                        await copyInto(row.handle, opts.source, back);
+                        await folder.removeEntry(row.name);
+                    }
+                } else {
+                    await folder.removeEntry(row.name);
+                }
+                row.action = row.action === "moved" ? "moved back" : "copy removed";
+                undone++;
+            } catch (e) {
+                failed.push(row.file);
+            }
+        }
+        for (var j = 0; j < result.created.length; j++) {
+            var dir = result.created[j];
+            if (!Object.keys(await entriesOf(dir)).length) {
+                try { await opts.dest.removeEntry(dir.name); } catch (e) { /* not empty after all */ }
+            }
+        }
+        return {undone: undone, failed: failed};
+    }
+
+    function csvField(value) {
+        var s = value === undefined || value === null ? "" : String(value);
+        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    var LOG_HEADER = ["When", "Photo", "Action", "Bird", "Scientific name", "Confidence", "Folder", "Saved as"];
+    // The sort log's lines (header first when the file is new)
+    function logCsv(rows, when, withHeader) {
+        var lines = withHeader ? [LOG_HEADER.join(",")] : [];
+        rows.forEach(function (r) {
+            lines.push([when, r.file, r.action, r.bird, r.scientific,
+                        r.confidence === undefined || r.confidence === null ? "" : Math.round(r.confidence * 100) + "%",
+                        r.folder, r.name].map(csvField).join(","));
+        });
+        return lines.join("\r\n") + "\r\n";
+    }
+
+    return {
+        MODEL_SIZE: MODEL_SIZE, DETECT_SIZE: DETECT_SIZE, PAD: PAD, BOX_SCORE: BOX_SCORE,
+        readExif: readExif, roundPlace: roundPlace,
+        letterbox: letterbox, cropSquare: cropSquare, finderCopy: finderCopy, shareBox: shareBox,
+        photoBox: photoBox, pickBird: pickBird, frameSquare: frameSquare,
+        modelInput: modelInput, detectorInput: detectorInput,
+        findBirds: findBirds, planFiles: planFiles, folderName: folderName, freeName: freeName,
+        groups: groups, sortPhotos: sortPhotos, undoSort: undoSort, logCsv: logCsv,
+    };
+}());
+</script>

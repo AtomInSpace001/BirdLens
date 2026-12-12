@@ -6,10 +6,11 @@ is blocked instead of reaching a real server, and the run fails with the URL
 that slipped through. CI therefore never needs API keys and never depends on
 a third party being up.
 
-Tests also never read the developer's local eBird data files: the data
-folder points at an empty directory, so results don't depend on whether
-the files happen to be on the machine running the tests.
+Tests also never read the developer's local eBird data files or Photo ID
+models: the data folders point at an empty directory, so results don't
+depend on whether the files happen to be on the machine running the tests.
 """
+import os
 import tempfile
 from unittest import mock
 
@@ -36,7 +37,10 @@ class HermeticTestRunner(DiscoverRunner):
         self._network_patch = mock.patch.object(requests.Session, "send", _block_send)
         self._network_patch.start()
         self._empty_data_dir = tempfile.TemporaryDirectory()
-        self._data_patch = override_settings(BIRDLENS_DATA_DIR=self._empty_data_dir.name)
+        self._data_patch = override_settings(
+            BIRDLENS_DATA_DIR=self._empty_data_dir.name,
+            PHOTO_ID_DIR=os.path.join(self._empty_data_dir.name, "photo_id"),
+        )
         self._data_patch.enable()
 
     def teardown_test_environment(self, **kwargs):

@@ -129,7 +129,11 @@ def bird_update_view(request, scientific_name):
     if entry is None:
         entry = UserBird(user=request.user, scientific_name=sci, common_name=common)
     if action == "found":
-        entry.found_on = _found_date(request.POST.get("found_on", ""))
+        day = _found_date(request.POST.get("found_on", ""))
+        # Photo ID marks a bird found on the photo's day: an earlier find stays
+        if request.POST.get("keep_earliest") and entry.found_on and entry.found_on < day:
+            day = entry.found_on
+        entry.found_on = day
     elif action == "not-found":
         entry.found_on = None
     else:
@@ -149,6 +153,56 @@ def bird_update_view(request, scientific_name):
         }, request=request)
         return _no_store(JsonResponse({**state, "html": html}))
     return redirect(back)
+
+
+MAX_BIRDS_AT_ONCE = 1500   # more than the US list holds
+
+
+@require_POST
+def birds_found_view(request):
+    """Mark many birds found at once, each on its own day: Photo ID's folder
+    sort sends {"birds": [{"sci", "common", "found_on"}]} for the birds in the
+    photos it sorted. A bird already found keeps the earlier of its two days,
+    and a name that isn't a bird is skipped."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to keep lists."}, status=401)
+    try:
+        birds = json.loads(request.body)["birds"]
+        if not isinstance(birds, list) or not 1 <= len(birds) <= MAX_BIRDS_AT_ONCE:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": 'Send {"birds": [...]} with 1 to 1,500 birds.'}, status=400)
+
+    days: dict[str, tuple[str, date]] = {}
+    for bird in birds:
+        if not isinstance(bird, dict):
+            return JsonResponse({"error": "Each bird is an object."}, status=400)
+        try:
+            sci, common = _bird_names(str(bird.get("sci", "")), str(bird.get("common", "")))
+        except Http404:
+            continue
+        day = _found_date(str(bird.get("found_on", "")))
+        if sci not in days or day < days[sci][1]:
+            days[sci] = (common, day)
+
+    added = earlier = kept = 0
+    existing = {b.scientific_name: b for b in UserBird.objects.filter(user=request.user, scientific_name__in=days)}
+    for sci, (common, day) in days.items():
+        entry = existing.get(sci)
+        if entry is None:
+            UserBird.objects.create(user=request.user, scientific_name=sci, common_name=common, found_on=day)
+            added += 1
+        elif entry.found_on is None:   # saved to see, and now found
+            entry.found_on = day
+            entry.save(update_fields=["found_on", "updated_at"])
+            added += 1
+        elif day < entry.found_on:
+            entry.found_on = day
+            entry.save(update_fields=["found_on", "updated_at"])
+            earlier += 1
+        else:
+            kept += 1
+    return _no_store(JsonResponse({"added": added, "earlier": earlier, "kept": kept}))
 
 
 @require_GET

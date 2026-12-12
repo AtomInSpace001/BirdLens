@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     'locations',
     'sightings',
     'users',
+    'photo_id',
 
     # Sign-in: email and password, and Google (django-allauth)
     'allauth',
@@ -288,3 +289,24 @@ XENO_CANTO_API_KEY = os.environ.get("XENO_CANTO_API_KEY", "")
 # rates). When either file is missing, scoring falls back to iNaturalist and
 # recent eBird data.
 BIRDLENS_DATA_DIR = os.environ.get("BIRDLENS_DATA_DIR") or str(Path.home() / "BirdLensData")
+
+# Photo ID: the models and label files from scripts/build_photo_id.py. Without
+# them the Photo ID pages say it isn't set up. Each worker loads the models on
+# first use (about 360 MB more in use, 440 MB committed) and identifies
+# PHOTO_ID_PARALLEL photos at a time, each on PHOTO_ID_THREADS threads.
+PHOTO_ID_DIR = os.environ.get("PHOTO_ID_DIR") or str(Path(BIRDLENS_DATA_DIR) / "photo_id")
+PHOTO_ID_THREADS = int(os.environ.get("PHOTO_ID_THREADS", "2"))
+PHOTO_ID_PARALLEL = int(os.environ.get("PHOTO_ID_PARALLEL", "1"))
+# Per person (or address) and hour: photos the server runs the models on, and
+# photo summaries from the sort page, which cost it next to nothing
+PHOTO_ID_HOURLY_LIMIT = int(os.environ.get("PHOTO_ID_HOURLY_LIMIT", "600"))
+PHOTO_ID_RANK_HOURLY_LIMIT = int(os.environ.get("PHOTO_ID_RANK_HOURLY_LIMIT", "5000"))
+
+# How many proxies in front of the app add to X-Forwarded-For: the visitor's
+# address, for Photo ID's hourly limits and allauth's sign-in limits, is the
+# one the outermost of them added. Hosts put one proxy in front (the default
+# in production); with none, as in local debug, the header is ignored, since
+# anyone can send it. Without this, every visitor behind the host's proxy
+# would share the proxy's address and so share one set of limits.
+TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "0" if DEBUG else "1"))
+ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_HOPS

@@ -30,6 +30,46 @@ class MarkingBirdsTests(TestCase):
         self.assertEqual((bird.scientific_name, bird.common_name), (OWL, "Barred Owl"))
         self.assertEqual(bird.found_on, date(2026, 5, 1))
 
+    def test_photo_id_keeps_an_earlier_find(self):
+        post(self.client, "found", found_on="2024-03-02")
+        post(self.client, "found", found_on="2026-05-01", keep_earliest="1")   # a later photo of it
+        self.assertEqual(UserBird.objects.get().found_on, date(2024, 3, 2))
+        post(self.client, "found", found_on="2023-01-05", keep_earliest="1")   # an older one
+        self.assertEqual(UserBird.objects.get().found_on, date(2023, 1, 5))
+        post(self.client, "found", found_on="2026-05-01")                      # the bird page's own button
+        self.assertEqual(UserBird.objects.get().found_on, date(2026, 5, 1))
+
+    def test_many_birds_found_at_once_keep_their_earliest_days(self):
+        post(self.client, "found", found_on="2024-03-02")        # Barred Owl, found before
+        post(self.client, "found", sci="Dryobates pubescens", found_on="2026-06-10")  # Downy, found later
+        post(self.client, "save", sci="Haliaeetus leucocephalus")  # Bald Eagle, saved to see
+        birds = [
+            {"sci": OWL, "common": "Barred Owl", "found_on": "2026-05-01"},
+            {"sci": "Dryobates pubescens", "common": "Downy Woodpecker", "found_on": "2026-05-02"},
+            {"sci": "Haliaeetus leucocephalus", "common": "Bald Eagle", "found_on": "2026-05-03"},
+            {"sci": "Turdus migratorius", "common": "American Robin", "found_on": "2026-05-04"},
+            {"sci": "Turdus migratorius", "common": "American Robin", "found_on": "2026-04-30"},
+            {"sci": "<script>", "common": "Not a bird", "found_on": "2026-05-04"},
+        ]
+        response = self.client.post(reverse("users:birds_found"), data=json.dumps({"birds": birds}),
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        # The robin is new and the eagle, saved to see, is now found: both added
+        self.assertEqual(response.json(), {"added": 2, "earlier": 1, "kept": 1})
+        found = dict(UserBird.objects.filter(user=self.user).values_list("scientific_name", "found_on"))
+        self.assertEqual(found, {OWL: date(2024, 3, 2), "Dryobates pubescens": date(2026, 5, 2),
+                                 "Haliaeetus leucocephalus": date(2026, 5, 3),
+                                 "Turdus migratorius": date(2026, 4, 30)})
+        self.assertTrue(UserBird.objects.get(scientific_name="Haliaeetus leucocephalus").saved)
+
+    def test_many_birds_at_once_needs_a_list_and_an_account(self):
+        url = reverse("users:birds_found")
+        self.assertEqual(self.client.post(url, data="{}", content_type="application/json").status_code, 400)
+        self.assertEqual(self.client.post(url, data=json.dumps({"birds": []}), content_type="application/json").status_code, 400)
+        self.client.logout()
+        response = self.client.post(url, data=json.dumps({"birds": [{"sci": OWL}]}), content_type="application/json")
+        self.assertEqual(response.status_code, 401)
+
     def test_a_day_in_the_future_or_no_day_means_today(self):
         post(self.client, "found", found_on=(timezone.localdate() + timedelta(days=30)).isoformat())
         self.assertEqual(UserBird.objects.get().found_on, timezone.localdate())

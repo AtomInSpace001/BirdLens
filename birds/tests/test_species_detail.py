@@ -4,6 +4,8 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import parse_qs, urlsplit
 
+from unittest import mock
+
 from django.test import TestCase
 from django.urls import reverse
 
@@ -758,3 +760,21 @@ class GeneralSpeciesPageTests(StubbedSourcesMixin, TestCase):
 
     def test_back_link_returns_to_the_map(self):
         self.assertContains(self.page(), f'href="{reverse("birds:map")}">Back to the hotspot map</a>')
+
+
+class SpeciesEbirdLinkTests(TestCase):
+    """The "Compare on eBird" link: forwards to eBird's page for the bird."""
+
+    def follow(self, code):
+        with mock.patch("birds.views.get_species_code", return_value=code) as lookup:
+            response = self.client.get(reverse("birds:species_ebird", args=["Setophaga coronata"]))
+        lookup.assert_called_once_with("Setophaga coronata")
+        return response
+
+    def test_goes_to_the_birds_ebird_page(self):
+        response = self.follow("yerwar")
+        self.assertRedirects(response, "https://ebird.org/species/yerwar", fetch_redirect_response=False)
+
+    def test_without_a_species_code_goes_to_ebirds_species_search(self):
+        response = self.follow(None)
+        self.assertRedirects(response, "https://ebird.org/explore", fetch_redirect_response=False)

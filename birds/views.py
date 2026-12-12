@@ -5,12 +5,12 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from django.conf import settings
 from django.core.cache import cache
 from django.http import Http404, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import cache_control
 from django.views.decorators.gzip import gzip_page
@@ -829,6 +829,21 @@ def _hotspots(lat, lon, scientific_name, names, target_date):
             own = rates.get(h["loc_id"], {}).get("checklists")
             out.append({**h, "checklists": own if own is not None else counted.get(i), "rate": None})
     return sorted(out, key=lambda h: (h["rate"] is None, -(h["rate"] or 0), -(h["checklists"] or 0), h["distance_km"]))
+
+
+EBIRD_SPECIES_URL = "https://ebird.org/species/"
+EBIRD_EXPLORE_URL = "https://ebird.org/explore"   # eBird's species search
+
+
+def species_ebird_view(request, scientific_name):
+    """Forwards to eBird's page for the bird, so a Photo ID guess can be checked
+    against eBird's photos, sounds and maps. eBird's pages are named by its own
+    species code, looked up here; without one (eBird unreachable, or not a bird
+    it lists) the link lands on eBird's species search instead."""
+    code = get_species_code(scientific_name)
+    if not code:
+        return redirect(EBIRD_EXPLORE_URL)
+    return redirect(EBIRD_SPECIES_URL + quote(code, safe=""))
 
 
 def species_guide_view(request, scientific_name):

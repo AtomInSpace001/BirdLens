@@ -3,6 +3,8 @@ A bird photography app that lets you plan your next birding trip with bird, weat
 
 Pick a place and a day, and BirdLens ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it: its best weeks, its best time of day and where nearby it turns up, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, and lessons on bird photography and bird sounds.
 
+Photo ID names the bird in a photo, and can sort a whole folder of photos into a folder for each bird.
+
 Signing in is optional. An account keeps the birds you've found and want to see, your saved trips, and your searched places on every device.
 
 ## Running it locally
@@ -25,6 +27,7 @@ Optional keys and data (see [.env.example](.env.example) for every setting):
   - `checklist_points.parquet` (optional, about 35 MB) adds how many eBird checklists each nearby park gets. Build it from the eBird pipeline's filtered checklists: `python scripts/build_ebird_extras.py points --source "<folder with sed_filtered.parquet>"`. It writes into `BIRDLENS_DATA_DIR` and checks its total against `denom20.parquet`.
   - `hours60.parquet` and `hours60_denom.parquet` (optional, about 10 MB) add each bird's best time of day. Build them the same way with `hours` in place of `points`; it also reads the pipeline's `pairs_*.parquet` and takes about 12 minutes. Without them, a bird's page gives its family's field notes on the time of day instead.
   - `rates_hs.parquet` and `denom_hs.parquet` (optional, about 450 MB) rank the hotspots on a bird's page by how often their checklists reported it. Copy them as they are from the eBird pipeline's output; they cover eBird hotspots with at least 520 checklists. Without them, the hotspots are ranked by how many checklists each gets.
+  - `photo_id/` (optional, about 235 MB) holds the Photo ID models. Build it with `scripts/build_photo_id.py`, as [Photo ID](#photo-id) explains. Without it, the Photo ID pages say it isn't set up.
 
 ## Tests
 ```sh
@@ -40,6 +43,25 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
 - **Google:** in the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type "Web application". Add the authorised redirect URI `https://<your domain>/accounts/google/login/callback/` (for local testing, `http://127.0.0.1:8000/accounts/google/login/callback/`). Then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The "Continue with Google" button appears only when both are set.
 - Someone with a password account who later uses Google signs in with their password first, then connects Google from the account page. A Google login never takes over an existing account on its own.
 - Deleting an account asks for the password (or Google) again, then removes everything it kept.
+
+## Photo ID
+`/photo-id/` names the bird in a photo, on any phone or computer. `/photo-id/sort/` sorts a folder of photos into a folder for each bird, in Chrome or Edge on a computer.
+
+- **How it works:** [YOLOX-S](https://github.com/Megvii-BaseDetection/YOLOX) (Megvii, Apache 2.0) finds the bird, and [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) (Imageomics Institute, MIT licence) scores the framed bird against each of the 1,428 birds on the US list. The photo's place and date then favour birds that eBird birders report within 10 miles at that time of year, but never overturn a confident answer. The server's half is in [photo_id/](photo_id/), the browser's in [templates/partials/photo_id_core.html](templates/partials/photo_id_core.html).
+- **Privacy:** the photo itself never leaves the browser.
+  - For one photo, the page sends two small copies drawn on a canvas, which leaves out the photo's EXIF data: one at most 640 pixels across for finding the bird, and the framed bird at 224 pixels. With them go the date and the place, rounded to about 10 km. The server uses the copies once, and doesn't keep or log them.
+  - For a folder, the browser runs both models itself and sends the server only each photo's summary (768 numbers), date and rounded place. If the person chooses to let the server identify them instead, the browser still finds each bird and sends only the 224-pixel square.
+- **Accuracy:** measured through the page on 256 iNaturalist photos from every month, with their real dates and places. Its first answer was right on 237 (92.6%), and the right bird was in its top five on 245 (95.7%). It was sure on 192 of them, and right on 191.
+- **The model files:** a folder of about 235 MB, `photo_id` in `BIRDLENS_DATA_DIR` (or set `PHOTO_ID_DIR`). Like the eBird data, it isn't in this repository or the Docker image. Build it once, in a Python environment of its own, since it needs PyTorch:
+  ```sh
+  python -m venv photo-id-env
+  photo-id-env/Scripts/python -m pip install -r scripts/requirements-photo-id.txt
+  photo-id-env/Scripts/python scripts/build_photo_id.py --out "<BIRDLENS_DATA_DIR>/photo_id"
+  ```
+  The first build downloads BioCLIP 2 (about 1.7 GB, kept in Hugging Face's cache) and YOLOX-S; after that it takes about a minute. Each file is named by its hash, and the last build's files are removed, so restart BirdLens after a rebuild.
+- **Memory and speed:** each worker loads the models the first time someone identifies a photo: about 360 MB more in use (440 MB committed). It identifies one photo at a time (`PHOTO_ID_PARALLEL`) on two threads (`PHOTO_ID_THREADS`), in about 1.7 seconds on a 2024 laptop processor (Ryzen 7 8845HS). When sorting a folder, the browser does that work instead: about 0.3 seconds a photo on the same laptop's built-in graphics, or about 3.5 seconds on its processor, opening each full-size photo included.
+- **Limits**, per account (or per address when signed out) and hour: 600 runs of the server's models (`PHOTO_ID_HOURLY_LIMIT`; one photo takes two, one to find the bird and one to identify it, and a folder sorted by the server one a photo), and 5,000 photo summaries from the sort page (`PHOTO_ID_RANK_HOURLY_LIMIT`).
+- **In the browser:** the sort page runs the models with [ONNX Runtime Web](https://onnxruntime.ai/) 1.31.1 (Microsoft, MIT licence), in [static/vendor/onnxruntime-web-1.31.1/](static/vendor/onnxruntime-web-1.31.1/) without its source map. Each browser downloads the models once from `/photo-id/model/` (about 230 MB) and keeps them. The downloads are marked immutable, so a CDN or caching proxy in front of BirdLens can serve them from its cache.
 
 ## Deploying
 BirdLens deploys as one Docker image to any host that runs containers (Fly.io, Render, Railway, Google Cloud Run, a VPS), or as a plain Python app behind gunicorn.
@@ -87,7 +109,9 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Logs:** requests, errors and their tracebacks go to standard output.
 - **Static files:** served by the app itself (WhiteNoise), from files collected when the image is built.
 - **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 1.2 GB, read-only, and must not be put in the image or the repository.
-- **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again.
+- **The Photo ID models:** they go in the data folder too (`/data/photo_id`, about 235 MB), under the same rules. Each worker serves the sort page's model download (about 230 MB) to every new browser.
+- **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again. Photo ID adds about 360 MB in use (440 MB committed) to each worker once someone uses it, so with it give two workers about 3 GB.
+- **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of BirdLens add to `X-Forwarded-For`. The hourly limits on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
 - **More than one server:** use Postgres. The cache (scores, sightings, sign-in rate limits) is kept in the database, so every server shares it.
 
 ### Before a public launch

@@ -1383,6 +1383,214 @@ input[type=range] { accent-color: var(--accent); }
 }
 
 /* --------------------------------------------------------------------------
+   Photo ID: one photo, and sorting a folder of them
+   -------------------------------------------------------------------------- */
+.pid-hero { max-width: 820px; padding-top: 16px; }
+.pid-hero .lede { margin-top: 18px; }
+.pid-hero-more { margin-top: 12px; }
+.pid-off { margin-top: 32px; max-width: 760px; }
+.pid-off .muted { margin-top: 8px; }
+
+.pid-pick { margin-top: 32px; max-width: 760px; }
+.pid-drop {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 220px; padding: 32px 20px; text-align: center; cursor: pointer;
+    border: 2px dashed var(--field-line); border-radius: var(--r-tile); background: var(--surface-2);
+    transition: border-color .12s, background-color .12s;
+}
+.pid-drop svg { width: 44px; height: 44px; color: var(--accent); margin-bottom: 8px; }
+.pid-drop-title { font-family: var(--serif); font-size: 30px; line-height: 1.1; color: var(--ink); }
+.pid-drop:hover, .pid-drop.is-over { border-color: var(--accent); background: var(--selected); }
+.pid-pick:has(#pid-file:focus-visible) .pid-drop { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pid-pick .form-status:empty { display: none; }
+
+/* The photo, and when and where it was taken, on the left; BirdLens's answer
+   on the right. On a phone: the photo, the answer, then when and where. */
+.pid-work {
+    margin-top: 32px; display: grid; gap: 20px 24px; align-items: start;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    grid-template-areas: "photo results" "context results";
+    grid-template-rows: auto 1fr;
+}
+.pid-photo-card { grid-area: photo; display: grid; gap: 14px; }
+.pid-results { grid-area: results; }
+.pid-context { grid-area: context; display: grid; gap: 14px; }
+/* The stage is exactly the photo's size, so boxes placed in % sit on the photo */
+.pid-stage {
+    position: relative; width: fit-content; max-width: 100%; margin: 0 auto;
+    border-radius: var(--r-control); overflow: hidden; background: var(--night);
+    -webkit-user-select: none; user-select: none;
+}
+.pid-stage img { width: auto; height: auto; max-width: 100%; max-height: 60vh; }
+.pid-stage.is-drawing { cursor: crosshair; touch-action: none; }
+.pid-stage.is-drawing .pid-box { pointer-events: none; }
+.pid-boxes { position: absolute; inset: 0; }
+.pid-box {
+    position: absolute; padding: 0; cursor: pointer; background: transparent;
+    border: 2px solid rgba(242, 240, 230, .9); border-radius: 6px;
+    box-shadow: 0 0 0 1px rgba(28, 48, 45, .7), inset 0 0 0 1px rgba(28, 48, 45, .7);
+}
+.pid-box:hover { border-color: var(--accent-hover); }
+.pid-box.is-chosen { border: 3px solid var(--accent); }
+.pid-box.is-drawn { border-style: dashed; }
+.pid-drawing {
+    position: absolute; pointer-events: none;
+    border: 2px dashed var(--accent); background: rgba(245, 204, 114, .14);
+}
+.pid-box-help { color: var(--ink-2); min-height: 1.4em; }
+.pid-frame-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.pid-small-btn { min-height: 40px; padding: 0 16px; font-size: 15px; }
+.pid-small-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.pid-when-where { display: grid; gap: 8px; }
+.pid-date { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 600; }
+.pid-date input[type=date] {
+    min-height: 40px; padding: 0 14px; border: 1px solid var(--field-line); border-radius: var(--r-pill);
+    background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 400; cursor: pointer;
+}
+.pid-date-note:empty { display: none; }
+.pid-place-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.pid-place-form { display: grid; gap: 8px; margin-top: 6px; }
+.pid-place-form .link-btn { justify-self: start; }
+.pid-context > .btn { justify-self: start; }
+
+.pid-results { min-width: 0; }
+.pid-working { color: var(--ink-2); padding: 12px 0; }
+.pid-results > .form-status { text-align: left; }
+.pid-verdict-row { display: flex; align-items: center; gap: 16px; }
+.pid-seen { flex: none; width: 88px; height: 88px; border-radius: var(--r-control); object-fit: cover; }
+.pid-verdict-text { min-width: 0; display: grid; gap: 4px; }
+.pid-guesses { list-style: none; margin-top: 18px; display: grid; gap: 10px; }
+.pid-guesses-more { margin-top: 10px; }
+.pid-guess {
+    display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: start;
+    padding: 14px; background: var(--surface); border-radius: var(--r-tile);
+}
+.pid-guess.is-first { box-shadow: inset 0 0 0 1px var(--accent); }
+.pid-ref { width: 96px; height: 96px; border-radius: var(--r-control); object-fit: cover; background: var(--surface-2); }
+.pid-guess-name { font-family: var(--serif); font-weight: 400; font-size: 25px; line-height: 1.15; }
+.pid-guess-name a { color: var(--ink); text-decoration: none; }
+.pid-guess-name a:hover { color: var(--accent-hover); text-decoration: underline; }
+.pid-guess-sci { color: var(--ink-2); font-size: 15px; }
+.pid-score { margin-top: 6px; font-family: var(--mono); font-size: 13px; letter-spacing: .02em; }
+/* Whether it's expected here: a dot by how often (always with the words) */
+.pid-local { margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.pid-local::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px;
+    border-radius: 50%; background: var(--line);
+}
+.pid-local.is-common::before { background: var(--moss); }
+.pid-local.is-uncommon::before { background: var(--blue-light); }
+.pid-local.is-rare, .pid-local.is-unreported { color: var(--ink); }
+.pid-local.is-rare::before, .pid-local.is-unreported::before { background: var(--accent); }
+.pid-ebird { margin-top: 6px; }
+.pid-found { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pid-found:empty { display: none; }
+.pid-found .list-btn { min-height: 38px; padding: 0 16px; font-size: 14px; }
+.pid-found .found-status { min-height: 38px; font-size: 14px; }
+.pid-found .form-status { margin-top: 0; min-height: 0; text-align: left; font-size: 14px; }
+.pid-found .form-status:empty { display: none; }
+.pid-toggle { margin-top: 14px; }
+.pid-close { margin-top: 14px; padding: 12px 16px; border-radius: var(--r-tile); background: var(--surface-2); }
+.pid-sign-in { margin-top: 14px; }
+.pid-hint { margin-top: 12px; }
+
+.pid-about { margin-top: 48px; max-width: 760px; }
+.pid-how { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 14px 0; }
+.pid-how > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.pid-how-body { display: grid; gap: 10px; margin-top: 12px; color: var(--ink-2); max-width: 65ch; }
+.pid-credit { margin-top: 14px; }
+
+/* Sorting a folder: numbered steps, then the photos grouped by bird */
+.pid-sort { margin-top: 32px; display: grid; gap: 20px; max-width: 1040px; }
+.pid-step { display: grid; gap: 12px; align-content: start; }
+.pid-step > .btn { justify-self: start; }
+.pid-step-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.15; }
+.pid-step-title:focus { outline: none; }
+.pid-step-num {
+    flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent); color: var(--night); font-family: var(--mono); font-size: 15px; transform: translateY(-3px);
+}
+.pid-step-optional { font-family: var(--sans); font-size: 15px; }
+.pid-folder-summary { font-weight: 600; }
+.pid-step .form-status { margin-top: 0; text-align: left; }
+.pid-step .form-status.is-ok { color: var(--ink); }
+.pid-step .form-status:empty { display: none; }
+.pid-choices { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pid-choices[hidden] { display: none; }
+.pid-choices-legend { margin-bottom: 8px; font-weight: 600; }
+.pid-choice {
+    display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px 12px; align-items: start;
+    padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-tile); cursor: pointer;
+    transition: border-color .12s, background-color .12s;
+}
+.pid-choice:hover { border-color: var(--field-line); }
+.pid-choice:has(input:checked) { border-color: var(--accent); background: var(--selected); }
+.pid-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pid-choice input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+.pid-choice-title { font-weight: 600; }
+.pid-choice-note { grid-column: 2; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.pid-choice-note .link-btn { margin-left: 4px; }
+.pid-progress { display: grid; gap: 8px; }
+.pid-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.pid-progress-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.pid-progress-row p { min-width: 0; overflow-wrap: anywhere; }
+.pid-progress .muted:empty { display: none; }
+
+.pid-groups { display: grid; gap: 28px; margin-top: 8px; }
+.pid-group { display: grid; gap: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+.pid-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1.15; }
+.pid-group-head a { color: var(--ink); text-decoration: none; }
+.pid-group-head a:hover { color: var(--accent-hover); text-decoration: underline; }
+.pid-group-count { font-family: var(--mono); font-size: 13px; letter-spacing: .02em; color: var(--ink-2); }
+.pid-tiles { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.pid-tile { display: grid; gap: 6px; align-content: start; min-width: 0; padding: 8px; background: var(--surface); border-radius: var(--r-tile); }
+.pid-tile[hidden] { display: none; }
+.pid-tile.is-changed { box-shadow: inset 0 0 0 2px var(--accent); }
+.pid-tile.is-staying .pid-tile-img { opacity: .72; }
+.pid-tile-view { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-control); background: none; cursor: zoom-in; }
+.pid-tile-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pid-tile-img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-control); background: var(--surface-2); }
+.pid-tile-name { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pid-tile-extra { font-family: var(--mono); font-size: 12px; }
+.pid-tile-select, .pid-tile-other {
+    width: 100%; min-width: 0; min-height: 36px; padding: 0 6px; font-size: 13px;
+    border: 1px solid var(--field-line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink);
+}
+.pid-tile-other[aria-invalid="true"] { border-color: var(--accent); }
+.pid-tile-note { color: var(--ink-2); }
+.pid-tile-note:empty { display: none; }
+.pid-tile-ebird { justify-self: start; }
+.pid-tile-ebird[hidden] { display: none; }
+.pid-more { justify-self: start; }
+.pid-sort-summary { font-weight: 600; }
+.pid-confirm { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: var(--r-tile); background: var(--selected); }
+.pid-confirm[hidden] { display: none; }
+.pid-done-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.pid-done-actions [hidden] { display: none; }
+.pid-done #srt-done-summary { display: grid; gap: 6px; }
+.pid-failed > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.pid-failed ul { margin: 8px 0 0 20px; color: var(--ink-2); font-size: 14px; }
+
+@media (max-width: 900px) {
+    .pid-work { grid-template-columns: minmax(0, 1fr); grid-template-areas: "photo" "results" "context"; grid-template-rows: none; }
+}
+@media (max-width: 640px) {
+    .pid-drop { min-height: 180px; }
+    .pid-guess { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; padding: 12px; }
+    .pid-ref { width: 72px; height: 72px; }
+    .pid-seen { width: 72px; height: 72px; }
+    .pid-guess-name { font-size: 22px; }
+    .pid-step-title { font-size: 24px; }
+    .pid-group-head { font-size: 22px; }
+    /* A narrow window: each photo is a row, so its menu has room for the bird's name */
+    .pid-tiles { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .pid-tile { grid-template-columns: 88px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: 12px; }
+    .pid-tile-view { grid-row: 1 / span 5; width: 88px; align-self: start; }
+    .pid-tile > :not(.pid-tile-view) { grid-column: 2; }
+    .pid-choice { padding: 10px 12px; }
+}
+
+/* --------------------------------------------------------------------------
    Reduced motion
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {

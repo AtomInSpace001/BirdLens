@@ -1,0 +1,600 @@
+{% extends "base.html" %}
+
+{% block title %}Photo ID — BirdLens{% endblock %}
+
+{% block head %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endblock %}
+
+{% block content %}
+<header class="pid-hero">
+    <p class="kicker">Photo ID</p>
+    <h1 class="display">What bird is this?</h1>
+    <p class="lede">Choose a photo. BirdLens finds the bird in it, compares it with the 1,428 birds on the US list, and checks which of them are reported where and when you took it.</p>
+    <p class="pid-hero-more muted small">A whole folder of photos? <a href="{% url 'photo_id:sort' %}">Sort them into a folder for each bird</a>.</p>
+</header>
+
+{% if not available %}
+<section class="card pid-off" aria-labelledby="pid-off-h">
+    <h2 class="subheading" id="pid-off-h">Photo ID isn't set up on this server</h2>
+    <p class="muted">Its model files aren't here yet. Whoever runs this BirdLens can make them with <code>scripts/build_photo_id.py</code>; the README says how.</p>
+</section>
+{% else %}
+<section class="card pid-pick" id="pid-pick" aria-label="Choose a photo">
+    <label class="pid-drop" id="pid-drop" for="pid-file">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.6-2.5h6.8L17 7.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="pid-drop-title">Choose a photo</span>
+        <span class="pid-drop-sub muted small">or drop it here. JPEG, PNG or WebP.</span>
+    </label>
+    {# Not image/heic: then iPhones hand over a JPEG, which every browser can open #}
+    <input type="file" id="pid-file" class="sr-only" accept="image/jpeg,image/png,image/webp">
+    <p class="form-status" id="pid-status" role="status"></p>
+</section>
+
+<section class="pid-work" id="pid-work" hidden aria-label="Your photo and what BirdLens makes of it">
+    <div class="card pid-photo-card">
+        <div class="pid-stage" id="pid-stage">
+            <img id="pid-img" alt="Your photo">
+            <div class="pid-boxes" id="pid-boxes"></div>
+            <div class="pid-drawing" id="pid-drawing" hidden></div>
+        </div>
+        <p class="pid-box-help small" id="pid-box-help"></p>
+        <div class="pid-frame-buttons">
+            <button type="button" class="btn btn-quiet pid-small-btn" id="pid-draw" aria-pressed="false">Draw a box around the bird</button>
+            <button type="button" class="btn btn-quiet pid-small-btn" id="pid-whole">Use the middle of the photo</button>
+        </div>
+    </div>
+
+    {# On a phone the answer comes straight after the photo; on a computer it fills the right column #}
+    <div class="pid-results" id="pid-results" aria-live="polite" aria-busy="false"></div>
+
+    <div class="card pid-context">
+        <div class="pid-when-where">
+            <label class="date-field pid-date">
+                <span>Taken on</span>
+                <input id="pid-date" type="date" value="{{ today }}" max="{{ today }}">
+            </label>
+            <p class="pid-date-note muted small" id="pid-date-note"></p>
+            <div class="pid-place">
+                <p class="pid-place-line"><span id="pid-place-text">No place yet.</span>
+                    <button type="button" class="link-btn" id="pid-place-change" aria-expanded="false" aria-controls="pid-place-form">Add a place</button></p>
+                <form class="pid-place-form" id="pid-place-form" autocomplete="off" novalidate hidden>
+                    <label class="sr-only" for="pid-place-input">Where the photo was taken</label>
+                    <div class="search-row search-pill">
+                        <div class="combo">
+                            <input id="pid-place-input" class="text-input" type="text" placeholder="City, park, or address"
+                                   aria-autocomplete="list" aria-controls="pid-place-suggestions">
+                            <div id="pid-place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
+                        </div>
+                    </div>
+                    <p class="muted small">BirdLens uses the place to favour birds reported there at that time of year. It sends the place rounded to about 10 km.</p>
+                    <button type="button" class="link-btn" id="pid-place-none" hidden>Don't use a place</button>
+                </form>
+            </div>
+        </div>
+        <button type="button" class="btn btn-quiet" id="pid-another">Choose another photo</button>
+    </div>
+</section>
+{% endif %}
+
+<section class="pid-about">
+    <details class="pid-how">
+        <summary>How Photo ID works, and how sure it is</summary>
+        <div class="pid-how-body">
+            <p>BirdLens looks for birds with YOLOX, a model that finds everyday objects, birds among them. It frames the bird you pick, and BioCLIP 2, a model trained on 200 million photos of living things, scores it against each of the 1,428 birds on the US list.</p>
+            <p>With a place and date, BirdLens then favours birds that eBird birders report there at that time of year (2010 to 2025). It only nudges: a confident answer is never overturned, because a bird far from home is exactly the photo worth naming.</p>
+            <p>On test photos from every month, it named the bird right first time on 9 photos in 10, and had it in its top five on 19 in 20. "Sure" answers were right 199 times in 200. It does worst on look-alikes (Hairy and Downy Woodpeckers, Greater and Lesser Yellowlegs), on birds far away or out of focus, and on young birds in confusing plumage. Treat it as a second opinion and compare it with the bird's page.</p>
+            <p>Your photo: the browser sends two small copies, one at most 640 pixels across for finding the bird and the framed bird at 224 pixels. They're used once and not kept. The place goes rounded to about 10 km.</p>
+        </div>
+    </details>
+    <p class="pid-credit muted small">Identification by <a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> (Imageomics Institute, MIT licence) and <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> (Megvii, Apache 2.0). Reference photos from iNaturalist.</p>
+</section>
+{% if available %}
+{% include "partials/place_search.html" %}
+{% include "partials/photo_id_core.html" %}
+<script>
+(function () {
+    var PID = window.BirdLensPhotoId;
+    var Places = window.BirdLensPlaces;
+    var FIND_URL = "{% url 'photo_id:find' %}";
+    var IDENTIFY_URL = "{% url 'photo_id:identify_photo' %}";
+    var SIGNED_IN = {% if user.is_authenticated %}true{% else %}false{% endif %};
+    var LOGIN_URL = "{% url 'account_login' %}?next={{ request.path|urlencode }}";
+    var BIRD_URL = "{% url 'users:bird_update' 'SCI' %}";
+    var SHOW_BOX = 0.15;   // boxes the finder is less sure of than this aren't shown
+    var csrf = document.querySelector('meta[name="photo-id-csrf"]').content;
+
+    // Today where the visitor is (the server's today is UTC's)
+    function localToday() {
+        var d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+
+    var fileInput = document.getElementById("pid-file");
+    var drop = document.getElementById("pid-drop");
+    var status = document.getElementById("pid-status");
+    var pick = document.getElementById("pid-pick");
+    var work = document.getElementById("pid-work");
+    var img = document.getElementById("pid-img");
+    var stage = document.getElementById("pid-stage");
+    var boxesEl = document.getElementById("pid-boxes");
+    var drawing = document.getElementById("pid-drawing");
+    var boxHelp = document.getElementById("pid-box-help");
+    var drawBtn = document.getElementById("pid-draw");
+    var wholeBtn = document.getElementById("pid-whole");
+    var dateInput = document.getElementById("pid-date");
+    var dateNote = document.getElementById("pid-date-note");
+    var placeText = document.getElementById("pid-place-text");
+    var placeChange = document.getElementById("pid-place-change");
+    var placeForm = document.getElementById("pid-place-form");
+    var placeInput = document.getElementById("pid-place-input");
+    var placeNone = document.getElementById("pid-place-none");
+    var results = document.getElementById("pid-results");
+
+    // The photo being identified
+    var state = null;   // {bitmap, width, height, url, birds, chosen: {box, score} | null, crop: Blob,
+                        //  picked: the person chose a box, frames: framings started}
+    var place = null;   // {name, lat, lon, fromPhoto}
+    var photoSeq = 0;   // photos opened: an answer about an older photo is dropped
+    var askSeq = 0;     // identify calls: only the latest one's answer is shown
+
+    function setStatus(text) { status.textContent = text || ""; }
+
+    function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
+
+    function post(url, body, type) {
+        return fetch(url, {method: "POST", body: body, credentials: "same-origin",
+                           headers: {"Content-Type": type, "X-CSRFToken": csrf}})
+            .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (data) {
+                    if (!r.ok) throw new Error(data.error || "BirdLens couldn't identify this photo. Try again.");
+                    return data;
+                });
+            });
+    }
+
+    function canvasBlob(canvas, type, quality) {
+        return new Promise(function (resolve, reject) {
+            canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error("The photo couldn't be read.")); }, type, quality);
+        });
+    }
+
+    // ---- Place ----
+    function showPlace() {
+        if (!place) {
+            placeText.textContent = "No place yet: add one to favour birds reported there.";
+            placeChange.textContent = "Add a place";
+        } else if (place.fromPhoto) {
+            placeText.textContent = "Place: from the photo, " + place.lat.toFixed(1) + ", " + place.lon.toFixed(1) + " (rounded to about 10 km).";
+            placeChange.textContent = "Change";
+        } else {
+            placeText.textContent = "Place: " + place.name.replace(/, United States$/, "") + ".";
+            placeChange.textContent = "Change";
+        }
+        placeNone.hidden = !place;
+    }
+    placeChange.addEventListener("click", function () {
+        var open = placeForm.hidden;
+        placeForm.hidden = !open;
+        placeChange.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) placeInput.focus();
+    });
+    function closePlaceForm() {
+        placeForm.hidden = true;
+        placeChange.setAttribute("aria-expanded", "false");
+    }
+    Places.attach({
+        input: placeInput,
+        list: document.getElementById("pid-place-suggestions"),
+        onPick: function (p) {
+            place = {name: p.name, lat: p.lat, lon: p.lon, fromPhoto: false};
+            Places.record({name: p.name, lat: p.lat, lon: p.lon});
+            closePlaceForm();
+            showPlace();
+            identifyAgain();
+        },
+    });
+    placeForm.addEventListener("submit", function (e) { e.preventDefault(); });
+    placeNone.addEventListener("click", function () {
+        place = null;
+        closePlaceForm();
+        showPlace();
+        identifyAgain();
+    });
+    dateInput.addEventListener("change", function () { dateNote.textContent = ""; identifyAgain(); });
+
+    // ---- Choosing a photo ----
+    fileInput.addEventListener("change", function () {
+        if (fileInput.files && fileInput.files[0]) open(fileInput.files[0]);
+        fileInput.value = "";
+    });
+    ["dragenter", "dragover"].forEach(function (type) {
+        drop.addEventListener(type, function (e) { e.preventDefault(); drop.classList.add("is-over"); });
+    });
+    ["dragleave", "drop"].forEach(function (type) {
+        drop.addEventListener(type, function () { drop.classList.remove("is-over"); });
+    });
+    drop.addEventListener("drop", function (e) {
+        e.preventDefault();
+        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) open(f);
+    });
+    document.getElementById("pid-another").addEventListener("click", function () { fileInput.click(); });
+
+    function open(file) {
+        var mine = ++photoSeq;
+        setStatus("");
+        if (file.type && !/^image\//.test(file.type)) {
+            setStatus("That isn't a photo. Choose a JPEG, PNG or WebP.");
+            return;
+        }
+        var exifRead = file.slice(0, 256 * 1024).arrayBuffer().then(function (buf) {
+            try { return PID.readExif(buf); } catch (e) { return null; }
+        });
+        Promise.all([createImageBitmap(file, {imageOrientation: "from-image"}), exifRead]).then(function (got) {
+            if (mine !== photoSeq) { got[0].close(); return; }
+            if (state) { state.bitmap.close(); URL.revokeObjectURL(state.url); }
+            var exif = got[1] || {};
+            askSeq++;   // an answer still coming for the last photo is dropped
+            state = {bitmap: got[0], width: got[0].width, height: got[0].height,
+                     url: URL.createObjectURL(file), birds: [], chosen: null, crop: null,
+                     picked: false, frames: 0};
+            img.src = state.url;
+            if (exif.date) {
+                dateInput.value = exif.date;
+                dateNote.textContent = "From the photo.";
+            } else {
+                dateInput.value = localToday();
+                dateNote.textContent = "The photo doesn't say when it was taken: check the date.";
+            }
+            if (exif.lat !== null && exif.lat !== undefined) {
+                var r = PID.roundPlace(exif.lat, exif.lon);
+                place = {name: "", lat: r.lat, lon: r.lon, fromPhoto: true};
+            } else if (place && place.fromPhoto) {
+                place = null;
+            }
+            showPlace();
+            pick.hidden = true;
+            work.hidden = false;
+            results.innerHTML = "";
+            boxesEl.innerHTML = "";
+            boxHelp.textContent = "Looking for birds…";
+            find(mine);
+        }).catch(function () {
+            if (mine === photoSeq) setStatus("This browser can't open that photo. Try a JPEG.");
+        });
+    }
+
+    // ---- Finding the bird ----
+    function find(mine) {
+        var s = state;
+        canvasBlob(PID.finderCopy(s.bitmap, s.width, s.height), "image/png").then(function (blob) {
+            return post(FIND_URL, blob, "image/png");
+        }).then(function (data) {
+            if (mine !== photoSeq) return;
+            var found = (data.birds || []).map(function (b) {
+                return {score: b.score, box: PID.photoBox(b.box, s.width, s.height)};
+            });
+            var best = PID.pickBird(found);
+            s.birds = found.filter(function (b) { return b.score >= SHOW_BOX; })
+                .concat(s.birds.filter(function (b) { return b.drawn; }));
+            drawBoxes();
+            // A box the person already chose stays chosen
+            if (!s.picked) choose(best);
+        }).catch(function (err) {
+            if (mine !== photoSeq) return;
+            boxHelp.textContent = err.message;
+            if (!s.picked) choose(null);
+        });
+    }
+
+    function pct(v, total) { return (v / total * 100).toFixed(2) + "%"; }
+
+    // One button per box: the finder's birds, then the one the person drew
+    function drawBoxes() {
+        boxesEl.innerHTML = "";
+        var n = 0;
+        state.birds.forEach(function (b) {
+            var btn = el("button", "pid-box" + (b.drawn ? " is-drawn" : ""));
+            btn.type = "button";
+            btn.style.left = pct(b.box[0], state.width);
+            btn.style.top = pct(b.box[1], state.height);
+            btn.style.width = pct(b.box[2] - b.box[0], state.width);
+            btn.style.height = pct(b.box[3] - b.box[1], state.height);
+            btn.setAttribute("aria-label", b.drawn ? "Your box: identify this one" : "Bird " + (++n) + ": identify this one");
+            btn.setAttribute("aria-pressed", b === state.chosen ? "true" : "false");
+            btn.classList.toggle("is-chosen", b === state.chosen);
+            btn.addEventListener("click", function () { state.picked = true; choose(b); });
+            boxesEl.appendChild(btn);
+            b.button = btn;
+        });
+        if (!n) boxHelp.textContent = "BirdLens couldn't find a bird. Draw a box around it for a better answer; for now it looks at the middle of the photo.";
+        else if (n === 1) boxHelp.textContent = "BirdLens found a bird. If it's not the one you mean, draw a box around yours.";
+        else boxHelp.textContent = "BirdLens found " + n + " birds. Tap the one to identify, or draw a box around another.";
+    }
+
+    function choose(bird) {
+        state.chosen = bird;
+        state.birds.forEach(function (b) {
+            if (b.button) {
+                b.button.classList.toggle("is-chosen", b === bird);
+                b.button.setAttribute("aria-pressed", b === bird ? "true" : "false");
+            }
+        });
+        frame();
+    }
+
+    // ---- Drawing a box ----
+    var drawMode = false, start = null;
+    function setDraw(on) {
+        drawMode = on;
+        drawBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        stage.classList.toggle("is-drawing", on);
+        drawBtn.textContent = on ? "Drag across the bird…" : "Draw a box around the bird";
+    }
+    drawBtn.addEventListener("click", function () { setDraw(!drawMode); });
+    wholeBtn.addEventListener("click", function () {
+        if (!state) return;
+        setDraw(false);
+        state.picked = true;
+        choose(null);
+    });
+    function stagePoint(e) {
+        var r = img.getBoundingClientRect();
+        return {x: Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1),
+                y: Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1)};
+    }
+    stage.addEventListener("pointerdown", function (e) {
+        if (!drawMode || !state) return;
+        e.preventDefault();
+        start = stagePoint(e);
+        stage.setPointerCapture(e.pointerId);
+        drawing.hidden = false;
+        drawing.style.left = (start.x * 100) + "%";
+        drawing.style.top = (start.y * 100) + "%";
+        drawing.style.width = drawing.style.height = "0";
+    });
+    stage.addEventListener("pointermove", function (e) {
+        if (!start) return;
+        var p = stagePoint(e);
+        drawing.style.left = (Math.min(p.x, start.x) * 100) + "%";
+        drawing.style.top = (Math.min(p.y, start.y) * 100) + "%";
+        drawing.style.width = (Math.abs(p.x - start.x) * 100) + "%";
+        drawing.style.height = (Math.abs(p.y - start.y) * 100) + "%";
+    });
+    stage.addEventListener("pointerup", function (e) {
+        if (!start) return;
+        var p = stagePoint(e), s = start;
+        start = null;
+        drawing.hidden = true;
+        var x1 = Math.min(p.x, s.x) * state.width, x2 = Math.max(p.x, s.x) * state.width;
+        var y1 = Math.min(p.y, s.y) * state.height, y2 = Math.max(p.y, s.y) * state.height;
+        if (x2 - x1 < 8 || y2 - y1 < 8) return;   // a tap, not a box
+        setDraw(false);
+        // A new box replaces the one drawn before
+        var bird = {score: 1, box: [x1, y1, x2, y2], drawn: true};
+        state.birds = state.birds.filter(function (b) { return !b.drawn; }).concat([bird]);
+        state.picked = true;
+        state.chosen = bird;
+        drawBoxes();
+        choose(bird);
+    });
+
+    // ---- Identifying ----
+    // The square the model sees, as the sort page frames it too; identified
+    // once it's ready, unless another photo or box came first
+    function frame() {
+        var s = state, mine = ++s.frames;
+        var canvas = PID.frameSquare(s.bitmap, s.chosen ? s.chosen.box : null, s.width, s.height);
+        var preview = canvas.toDataURL("image/jpeg", 0.85);
+        canvasBlob(canvas, "image/png").then(function (blob) {
+            if (s !== state || mine !== s.frames) return;
+            s.crop = blob;
+            s.preview = preview;
+            identifyAgain();
+        });
+    }
+
+    function identifyAgain() {
+        if (!state || !state.crop) return;
+        var mine = ++askSeq;
+        var q = {date: dateInput.value || ""};
+        if (place) {
+            var r = PID.roundPlace(place.lat, place.lon);
+            q.lat = r.lat;
+            q.lon = r.lon;
+        }
+        if (state.chosen) q.box = Math.min(state.chosen.score, 1);
+        results.setAttribute("aria-busy", "true");
+        results.innerHTML = "";
+        results.appendChild(el("p", "pid-working", "Identifying…"));
+        post(IDENTIFY_URL + "?" + new URLSearchParams(q).toString(), state.crop, "image/png").then(function (data) {
+            if (mine !== askSeq) return;
+            show(data);
+        }).catch(function (err) {
+            if (mine !== askSeq) return;
+            results.innerHTML = "";
+            results.appendChild(el("p", "form-status", err.message));
+        }).then(function () { if (mine === askSeq) results.setAttribute("aria-busy", "false"); });
+    }
+
+    var VERDICT = {
+        sure: "BirdLens is fairly sure.",
+        unsure: "BirdLens isn't sure. Its best guesses:",
+        none: "This doesn't look like a bird photo. If there's a bird, draw a box around it.",
+    };
+
+    function birdPageUrl(g) {
+        var q = {target_date: dateInput.value || ""};
+        if (place && !place.fromPhoto) { q.lat = place.lat; q.lon = place.lon; q.display_name = place.name; }
+        else if (place) { q.lat = place.lat; q.lon = place.lon; q.display_name = "Where your photo was taken"; }
+        return g.url + "?" + new URLSearchParams(q).toString();
+    }
+
+    var LIKELY_ENOUGH = 0.05;   // guesses below this share fold away
+
+    function percentText(score) {
+        return score < 0.005 ? "under 1%" : Math.round(score * 100) + "%";
+    }
+
+    // A button that shows and hides a list, and says which it will do
+    function toggleFor(list, showText, hideText) {
+        var toggle = el("button", "link-btn pid-toggle", showText);
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-controls", list.id);
+        list.hidden = true;
+        toggle.addEventListener("click", function () {
+            var open = list.hidden;
+            list.hidden = !open;
+            toggle.setAttribute("aria-expanded", open ? "true" : "false");
+            toggle.textContent = open ? hideText : showText;
+        });
+        return toggle;
+    }
+
+    function guessItem(g, i) {
+        var li = el("li", "pid-guess" + (i === 0 ? " is-first" : ""));
+        if (g.photo) {
+            var ref = el("img", "pid-ref");
+            ref.src = g.photo;
+            ref.alt = "";
+            ref.loading = "lazy";
+            li.appendChild(ref);
+        } else {
+            li.appendChild(el("span", "pid-ref pid-ref-empty"));
+        }
+        var body = el("div", "pid-guess-body");
+        var name = el("h3", "pid-guess-name");
+        var a = el("a", "", g.common);
+        a.href = birdPageUrl(g);
+        name.appendChild(a);
+        body.appendChild(name);
+        body.appendChild(el("p", "sci pid-guess-sci", g.sci));
+        body.appendChild(el("p", "pid-score", g.words + " · " + percentText(g.score)));
+        if (g.local) body.appendChild(el("p", "pid-local is-" + g.local.kind, g.local.text));
+        body.appendChild(ebirdLink(g.ebird));
+        body.appendChild(foundButton(g));
+        li.appendChild(body);
+        return li;
+    }
+
+    // eBird's own page for the bird, to check the guess against its photos,
+    // sounds and maps (a new tab, so the result stays here)
+    function ebirdLink(url) {
+        var p = el("p", "small pid-ebird");
+        var a = el("a", "", "Compare on eBird");
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        p.appendChild(a);
+        return p;
+    }
+
+    function show(data) {
+        results.innerHTML = "";
+        var head = el("div", "pid-verdict-row");
+        var seen = el("img", "pid-seen");
+        seen.src = state.preview;
+        seen.alt = "The part of your photo BirdLens looked at";
+        head.appendChild(seen);
+        var words = el("div", "pid-verdict-text");
+        words.appendChild(el("h2", "subheading pid-verdict", VERDICT[data.verdict] || VERDICT.unsure));
+        var placeWords = {
+            used: "Favouring birds eBird birders report within 10 miles at this time of year.",
+            thin: "Too few eBird checklists near this place to favour any birds.",
+            "no data": "BirdLens has no eBird data for this place (it covers the lower 48 states).",
+            none: "",
+        }[data.place] || "";
+        if (placeWords) words.appendChild(el("p", "muted small", placeWords));
+        head.appendChild(words);
+        results.appendChild(head);
+
+        // The likely birds; less likely ones, and every guess for a photo that
+        // doesn't look like a bird photo, are shown on request
+        var list = el("ol", "pid-guesses");
+        list.id = "pid-guesses";
+        var rest = el("ol", "pid-guesses pid-guesses-more");
+        rest.id = "pid-guesses-more";
+        data.guesses.forEach(function (g, i) {
+            var shown = data.verdict === "none" || i === 0 || g.score >= LIKELY_ENOUGH;
+            (shown ? list : rest).appendChild(guessItem(g, i));
+        });
+        if (data.verdict === "none") {
+            results.appendChild(toggleFor(list, "Show its guesses anyway", "Hide its guesses"));
+            results.appendChild(list);
+        } else {
+            results.appendChild(list);
+            if (rest.children.length) {
+                var n = rest.children.length;
+                results.appendChild(rest);
+                results.appendChild(toggleFor(rest, "Show " + n + " less likely bird" + (n > 1 ? "s" : ""),
+                                              "Hide the less likely bird" + (n > 1 ? "s" : "")));
+            }
+        }
+        if (data.close_call && data.verdict !== "none") {
+            var close = el("p", "pid-close", "Close call: ");
+            [0, 1].forEach(function (i) {
+                var a = el("a", "", data.guesses[i].common);
+                a.href = birdPageUrl(data.guesses[i]);
+                close.appendChild(a);
+                if (i === 0) close.appendChild(document.createTextNode(" or "));
+            });
+            close.appendChild(document.createTextNode("? Compare them on their pages before you decide."));
+            results.appendChild(close);
+        }
+        if (!SIGNED_IN) {
+            var signIn = el("p", "small pid-sign-in");
+            var link = el("a", "", "Sign in");
+            link.href = LOGIN_URL;
+            signIn.appendChild(link);
+            signIn.appendChild(document.createTextNode(" to mark the bird found and keep a list of the birds you've photographed."));
+            results.appendChild(signIn);
+        }
+        results.appendChild(el("p", "muted small pid-hint",
+            "Not your bird? Tap another box, draw one closely around the bird, or try a sharper photo where the bird is larger."));
+    }
+
+    // "This is my bird": marks it found on the photo's day (an earlier find
+    // stays). Signed out, the list ends with one sign-in link instead.
+    function foundButton(g) {
+        var wrap = el("div", "pid-found");
+        if (!SIGNED_IN) return wrap;
+        var btn = el("button", "list-btn", "This is my bird");
+        btn.type = "button";
+        var note = el("span", "form-status");
+        btn.addEventListener("click", function () {
+            btn.disabled = true;
+            note.textContent = "";
+            var day = dateInput.value || localToday();
+            var body = new URLSearchParams({action: "found", common_name: g.common, found_on: day, keep_earliest: "1"});
+            fetch(BIRD_URL.replace("SCI", encodeURIComponent(g.sci)), {
+                method: "POST", body: body, credentials: "same-origin",
+                headers: {"X-CSRFToken": csrf, "Accept": "application/json"},
+            }).then(function (r) {
+                if (!r.ok) throw new Error();
+                return r.json();
+            }).then(function (s) {
+                wrap.innerHTML = "";
+                wrap.appendChild(el("span", "found-status", s.found_on && s.found_on !== day
+                    ? "Already on your found birds, from " + s.found_on_text
+                    : "Added to your found birds, on " + s.found_on_text));
+            }).catch(function () {
+                btn.disabled = false;
+                note.textContent = "That didn't save. Try again.";
+            });
+        });
+        wrap.appendChild(btn);
+        wrap.appendChild(note);
+        return wrap;
+    }
+
+    dateInput.max = localToday();
+    showPlace();
+}());
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,1146 @@
+{% extends "base.html" %}
+
+{% block title %}Sort photos by bird — BirdLens{% endblock %}
+
+{% block head %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endblock %}
+
+{% block content %}
+<header class="pid-hero">
+    <p class="kicker">Photo ID</p>
+    <h1 class="display">Sort a folder of photos by bird</h1>
+    <p class="lede">Choose a folder. BirdLens identifies the bird in each photo on this computer and shows you its answers to check. Then it copies or moves each photo into a folder named for its bird.</p>
+    <p class="pid-hero-more muted small">Just one photo? <a href="{% url 'photo_id:identify' %}">Identify it here</a>, on any phone or computer.</p>
+</header>
+
+{% if not available %}
+<section class="card pid-off" aria-labelledby="pid-off-h">
+    <h2 class="subheading" id="pid-off-h">Photo ID isn't set up on this server</h2>
+    <p class="muted">Its model files aren't here yet. Whoever runs this BirdLens can make them with <code>scripts/build_photo_id.py</code>; the README says how.</p>
+</section>
+{% else %}
+<section class="card pid-off" id="srt-unsupported" aria-labelledby="srt-unsupported-h" hidden>
+    <h2 class="subheading" id="srt-unsupported-h">Sorting a folder needs Chrome or Edge on a computer</h2>
+    <p class="muted">This browser can't open a folder for BirdLens to sort. You can still <a href="{% url 'photo_id:identify' %}">identify one photo at a time</a>, here or on a phone.</p>
+</section>
+
+<div class="pid-sort" id="srt-app" hidden>
+    <section class="card pid-step" aria-labelledby="srt-folder-h">
+        <h2 class="pid-step-title" id="srt-folder-h"><span class="pid-step-num">1</span> Choose a folder of photos</h2>
+        <p class="muted">BirdLens looks at the JPEG, PNG and WebP photos directly in the folder, not in folders inside it, so it never re-sorts the bird folders it makes. Camera raw files and .xmp files with the same name as a photo go with it.</p>
+        <button type="button" class="btn btn-primary" id="srt-pick">Choose a folder</button>
+        <p class="pid-folder-summary" id="srt-folder-summary" hidden></p>
+        <p class="form-status" id="srt-folder-status" role="status"></p>
+    </section>
+
+    <section class="card pid-step" id="srt-step-place" aria-labelledby="srt-place-h" hidden>
+        <h2 class="pid-step-title" id="srt-place-h"><span class="pid-step-num">2</span> Where were they taken? <span class="muted pid-step-optional">Optional</span></h2>
+        <p class="muted">A photo with a place in it uses its own. For the others, a place favours birds reported there at the time of year each photo was taken.</p>
+        <p class="pid-place-line"><span id="srt-place-text">No place.</span>
+            <button type="button" class="link-btn" id="srt-place-change" aria-expanded="false" aria-controls="srt-place-form">Add a place</button></p>
+        <form class="pid-place-form" id="srt-place-form" autocomplete="off" novalidate hidden>
+            <label class="sr-only" for="srt-place-input">Where the photos were taken</label>
+            <div class="search-row search-pill">
+                <div class="combo">
+                    <input id="srt-place-input" class="text-input" type="text" placeholder="City, park, or address"
+                           aria-autocomplete="list" aria-controls="srt-place-suggestions">
+                    <div id="srt-place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
+                </div>
+            </div>
+            <p class="muted small">BirdLens sends the place rounded to about 10 km.</p>
+            <button type="button" class="link-btn" id="srt-place-none" hidden>Don't use a place</button>
+        </form>
+    </section>
+
+    <section class="card pid-step" id="srt-step-identify" aria-labelledby="srt-identify-h" hidden>
+        <h2 class="pid-step-title" id="srt-identify-h"><span class="pid-step-num">3</span> Identify the birds</h2>
+        <fieldset class="pid-choices" id="srt-run-choices">
+            <legend class="sr-only">Where to identify them</legend>
+            <label class="pid-choice">
+                <input type="radio" name="srt-run" value="here" checked>
+                <span class="pid-choice-title">On this computer</span>
+                <span class="pid-choice-note"><span id="srt-here-speed">Your photos stay here: BirdLens gets only 768 numbers summing up each one.</span>
+                    <span id="srt-here-download">It downloads the photo ID model once ({{ download_mb }} MB) and keeps it in this browser.</span></span>
+            </label>
+            <label class="pid-choice">
+                <input type="radio" name="srt-run" value="server">
+                <span class="pid-choice-title">On the BirdLens server</span>
+                <span class="pid-choice-note">Quicker on an older computer. Your browser finds each bird and sends the server a 224-pixel square of it, used once and not kept. It downloads a smaller model once ({{ finder_mb }} MB). Up to {{ hourly_limit }} photos an hour.</span>
+            </label>
+        </fieldset>
+        <button type="button" class="btn btn-primary" id="srt-start">Identify the photos</button>
+        <div class="pid-progress" id="srt-progress" hidden>
+            <progress id="srt-bar" max="1" value="0" aria-labelledby="srt-progress-text"></progress>
+            <div class="pid-progress-row">
+                <p id="srt-progress-text" aria-live="polite"></p>
+                <button type="button" class="btn btn-quiet pid-small-btn" id="srt-stop">Stop</button>
+            </div>
+            <p class="muted small" id="srt-progress-note"></p>
+        </div>
+        <p class="form-status" id="srt-run-status" role="status"></p>
+    </section>
+
+    <section class="pid-step pid-review" id="srt-step-review" aria-labelledby="srt-review-h" hidden>
+        <h2 class="pid-step-title" id="srt-review-h" tabindex="-1"><span class="pid-step-num">4</span> Check BirdLens's answers</h2>
+        <p class="muted">Photos BirdLens is fairly sure of go in their bird's folder. The rest stay where they are unless you pick a bird for them. Change any photo's bird with its menu.</p>
+        <p id="srt-review-note"></p>
+        <div class="pid-groups" id="srt-groups"></div>
+        <datalist id="srt-bird-list"></datalist>
+    </section>
+
+    <section class="card pid-step" id="srt-step-sort" aria-labelledby="srt-sort-h" hidden>
+        <h2 class="pid-step-title" id="srt-sort-h"><span class="pid-step-num">5</span> Sort them</h2>
+        <fieldset class="pid-choices">
+            <legend class="pid-choices-legend">Where the bird folders go</legend>
+            <label class="pid-choice">
+                <input type="radio" name="srt-dest" value="here" checked>
+                <span class="pid-choice-title">In this folder</span>
+                <span class="pid-choice-note" id="srt-dest-here-note"></span>
+            </label>
+            <label class="pid-choice">
+                <input type="radio" name="srt-dest" value="other">
+                <span class="pid-choice-title">In another folder</span>
+                <span class="pid-choice-note"><span id="srt-dest-other-note">A bird photo library, say. Existing folders named for a bird are used.</span>
+                    <button type="button" class="link-btn" id="srt-dest-pick">Choose a folder</button></span>
+            </label>
+        </fieldset>
+        <fieldset class="pid-choices">
+            <legend class="pid-choices-legend">Copy or move</legend>
+            <label class="pid-choice">
+                <input type="radio" name="srt-mode" value="copy" checked>
+                <span class="pid-choice-title">Copy</span>
+                <span class="pid-choice-note">The photos stay here too. Nothing is overwritten: a file with the same name and size already in a bird's folder is skipped, and any other file of that name is saved as "name (2)".</span>
+            </label>
+            <label class="pid-choice">
+                <input type="radio" name="srt-mode" value="move">
+                <span class="pid-choice-title">Move</span>
+                <span class="pid-choice-note">The photos leave this folder for their birds' folders. BirdLens asks first.</span>
+            </label>
+        </fieldset>
+        <p class="pid-sort-summary" id="srt-sort-summary"></p>
+        <div class="pid-confirm" id="srt-confirm" role="alertdialog" aria-labelledby="srt-confirm-text" hidden>
+            <p id="srt-confirm-text"></p>
+            <div class="pid-done-actions">
+                <button type="button" class="btn btn-primary" id="srt-confirm-yes">Move them</button>
+                <button type="button" class="btn btn-quiet" id="srt-confirm-no">Don't move them</button>
+            </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="srt-sort">Copy the photos</button>
+        <p id="srt-sort-progress" aria-live="polite"></p>
+        <p class="form-status" id="srt-sort-status" role="status"></p>
+    </section>
+
+    <section class="card pid-step pid-done" id="srt-done" aria-labelledby="srt-done-h" hidden>
+        <h2 class="pid-step-title" id="srt-done-h" tabindex="-1">Sorted</h2>
+        <div id="srt-done-summary"></div>
+        <div class="pid-done-actions">
+            <button type="button" class="btn btn-quiet" id="srt-undo">Undo this sort</button>
+            {% if user.is_authenticated %}<button type="button" class="btn btn-quiet" id="srt-found">Add these birds to your found birds</button>{% endif %}
+            <button type="button" class="btn btn-quiet" id="srt-again">Sort another folder</button>
+        </div>
+        {% if user.is_authenticated %}<p class="muted small" id="srt-found-note" hidden></p>{% endif %}
+        {% if not user.is_authenticated %}<p class="muted small" id="srt-found-signin"><a href="{% url 'account_login' %}?next={{ request.path|urlencode }}">Sign in</a> before you sort, and BirdLens can add the birds you sort to your found birds.</p>{% endif %}
+        <p class="form-status" id="srt-done-status" role="status"></p>
+    </section>
+</div>
+{% endif %}
+
+<section class="pid-about">
+    <details class="pid-how">
+        <summary>How sorting works, and what it changes</summary>
+        <div class="pid-how-body">
+            <p>BirdLens only changes your folders when you press Copy or Move. Until then it just reads the photos. Copying never overwrites a file. Moving asks first. While this page stays open, "Undo this sort" puts everything back, and every sort is written down in "BirdLens sort log.csv" in the folder it sorted into.</p>
+            <p>Identifying works as on the <a href="{% url 'photo_id:identify' %}">one-photo page</a>: the bird finder frames the bird, and BioCLIP 2 scores it against the 1,428 birds on the US list, nudged by what eBird birders report where and when the photo was taken. A photo's date and place come from the photo itself; a photo without a date isn't nudged.</p>
+            <p>On test photos, BirdLens's "sure" answers were right 199 times in 200. It does worst on look-alikes, on birds far away or out of focus, and on young birds, so check each bird's group before you sort.</p>
+            <p>Your photos stay on this computer. Identified here, BirdLens's server gets only 768 numbers summing up each photo, with its date and its place rounded to about 10 km. Identified on the server, it gets a 224-pixel square of each bird instead, used once and not kept.</p>
+        </div>
+    </details>
+    <p class="pid-credit muted small">Identification by <a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> (Imageomics Institute, MIT licence) and <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> (Megvii, Apache 2.0), run in the browser by <a href="https://onnxruntime.ai/">ONNX Runtime Web</a> (Microsoft, MIT licence).</p>
+</section>
+{% if available %}
+{{ config|json_script:"srt-config" }}
+{{ birds|json_script:"srt-birds" }}
+{% include "partials/place_search.html" %}
+{% include "partials/photo_id_core.html" %}
+<script>
+(function () {
+    "use strict";
+    var app = document.getElementById("srt-app");
+    if (typeof window.showDirectoryPicker !== "function" || typeof window.createImageBitmap !== "function") {
+        document.getElementById("srt-unsupported").hidden = false;
+        return;
+    }
+    app.hidden = false;
+
+    const PID = window.BirdLensPhotoId;
+    const Places = window.BirdLensPlaces;
+    const CFG = JSON.parse(document.getElementById("srt-config").textContent);
+    const BIRDS = JSON.parse(document.getElementById("srt-birds").textContent);   // [common, scientific]
+    const csrf = document.querySelector('meta[name="photo-id-csrf"]').content;
+    const LOG_NAME = "BirdLens sort log.csv";
+    const CACHE_NAME = "birdlens-photo-id";
+    const TILES_SHOWN = 12;     // a group shows this many photos until "Show all"
+    const UNREACHABLE = "BirdLens's server couldn't be reached. Check your connection, then identify the rest.";
+
+    const $ = (id) => document.getElementById(id);
+    const pickBtn = $("srt-pick"), folderSummary = $("srt-folder-summary"), folderStatus = $("srt-folder-status");
+    const stepPlace = $("srt-step-place"), stepIdentify = $("srt-step-identify"), stepReview = $("srt-step-review");
+    const stepSort = $("srt-step-sort"), doneEl = $("srt-done");
+    const placeText = $("srt-place-text"), placeChange = $("srt-place-change"), placeForm = $("srt-place-form");
+    const placeInput = $("srt-place-input"), placeNone = $("srt-place-none");
+    const startBtn = $("srt-start"), progressEl = $("srt-progress"), bar = $("srt-bar");
+    const progressText = $("srt-progress-text"), progressNote = $("srt-progress-note"), stopBtn = $("srt-stop");
+    const runStatus = $("srt-run-status"), runChoices = $("srt-run-choices");
+    const reviewNote = $("srt-review-note"), groupsEl = $("srt-groups"), birdList = $("srt-bird-list");
+    const destHereNote = $("srt-dest-here-note"), destOtherNote = $("srt-dest-other-note"), destPick = $("srt-dest-pick");
+    const sortSummary = $("srt-sort-summary"), sortBtn = $("srt-sort"), sortProgress = $("srt-sort-progress");
+    const sortStatus = $("srt-sort-status"), confirmEl = $("srt-confirm"), confirmText = $("srt-confirm-text");
+    const doneSummary = $("srt-done-summary"), doneStatus = $("srt-done-status");
+    const undoBtn = $("srt-undo"), foundBtn = $("srt-found"), againBtn = $("srt-again");
+
+    let folder = null;      // the folder being sorted
+    let items = [];         // one per photo: {id, photo: {name, handle}, sidecars, day, fileDay, spot,
+                            //  result, choice, first, thumb, error}
+    let otherCount = 0;     // files that aren't photos or their raw files
+    let place = null;       // {name, lat, lon}: for photos without a place of their own
+    let run = null;         // the identifying going on: {stop}
+    let busy = false;       // identifying or sorting
+    let destHandle = null;  // "another folder"
+    let lastSort = null;    // what the last sort did, for undo and found birds
+    const engine = {detector: null, vision: null, ep: null};
+
+    const BIRD_BY_NAME = new Map(BIRDS.map((b) => [b[0].toLowerCase(), {common: b[0], sci: b[1]}]));
+
+    // ---- Small helpers ----
+    function el(tag, cls, text) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
+    function plural(n, one, many) { return n.toLocaleString() + " " + (n === 1 ? one : (many || one + "s")); }
+    function quoted(name) { return "“" + name + "”"; }
+    function pct(score) { return score < 0.005 ? "under 1%" : Math.round(score * 100) + "%"; }
+    function birdUrl(sci) { return CFG.birdUrl.replace("SCI", encodeURIComponent(sci)); }
+    function ebirdUrl(sci) { return CFG.ebirdUrl.replace("SCI", encodeURIComponent(sci)); }
+    function localDay(d) {
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+    function stamp() {
+        const d = new Date();
+        return localDay(d) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+    function duration(seconds) {
+        if (seconds < 60) return Math.max(5, Math.round(seconds / 5) * 5) + " seconds";
+        const minutes = Math.round(seconds / 60);
+        if (minutes < 60) return plural(minutes, "minute");
+        const h = Math.floor(minutes / 60), m = minutes % 60;
+        return plural(h, "hour") + (m ? " " + plural(m, "minute") : "");
+    }
+    function stopError(message) { const e = new Error(message); e.stop = true; return e; }
+    function canvasBlob(canvas, type, quality) {
+        return new Promise((resolve, reject) => {
+            canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The photo couldn't be read."))), type, quality);
+        });
+    }
+    async function postJson(url, data) {
+        const r = await fetch(url, {method: "POST", body: JSON.stringify(data), credentials: "same-origin",
+                                    headers: {"Content-Type": "application/json", "X-CSRFToken": csrf}});
+        const answer = await r.json().catch(() => ({}));
+        return {status: r.status, ok: r.ok, data: answer};
+    }
+    function tell(target, text, ok) {
+        target.textContent = text;
+        target.classList.toggle("is-ok", !!ok);
+    }
+    function warnLeaving(e) { e.preventDefault(); e.returnValue = ""; }
+    function setBusy(on) {
+        busy = on;
+        pickBtn.disabled = on;
+        placeChange.disabled = on;
+        startBtn.disabled = on;
+        runChoices.disabled = on;
+        sortBtn.disabled = on || !chosenItems().length;
+        destPick.disabled = on;
+        document.querySelectorAll('input[name="srt-dest"], input[name="srt-mode"]').forEach((i) => { i.disabled = on; });
+        groupsEl.querySelectorAll("select, input").forEach((i) => { i.disabled = on; });
+        if (on) window.addEventListener("beforeunload", warnLeaving);
+        else window.removeEventListener("beforeunload", warnLeaving);
+    }
+
+    // ---- 1. The folder ----
+    function forgetResults() {
+        items.forEach((it) => { if (it.thumb) URL.revokeObjectURL(it.thumb); });
+        items = [];
+        lastSort = null;
+        groupsEl.innerHTML = "";
+        [stepReview, stepSort, doneEl, progressEl, confirmEl].forEach((e) => { e.hidden = true; });
+        [runStatus, sortStatus, sortProgress, doneStatus, reviewNote].forEach((e) => { e.textContent = ""; });
+    }
+
+    async function openFolder(dir) {
+        const files = {};
+        for await (const entry of dir.values()) {
+            if (entry.kind === "file") files[entry.name] = entry;
+        }
+        const plan = PID.planFiles(Object.keys(files));
+        forgetResults();
+        folder = dir;
+        otherCount = plan.others.length;
+        items = plan.photos.map((p, i) => ({
+            id: "p" + i, photo: {name: p.name, handle: files[p.name]},
+            sidecars: p.sidecars.map((name) => ({name: name, handle: files[name]})),
+            day: "", fileDay: "", spot: null, result: null, choice: null, first: null, thumb: "", error: "",
+        }));
+        const raws = items.reduce((n, it) => n + it.sidecars.length, 0);
+        folderSummary.hidden = false;
+        if (!items.length) {
+            folderSummary.textContent = "There are no JPEG, PNG or WebP photos directly in " + quoted(dir.name) +
+                ". Choose the folder the photos are in.";
+            stepPlace.hidden = stepIdentify.hidden = true;
+            return;
+        }
+        folderSummary.textContent = plural(items.length, "photo") + " in " + quoted(dir.name) +
+            (raws ? ", with " + plural(raws, "raw or .xmp file") + " that go with them" : "") + "." +
+            (otherCount ? " " + plural(otherCount, "other file") + (otherCount === 1 ? " stays where it is." : " stay where they are.") : "");
+        destHereNote.textContent = "Bird folders inside " + quoted(dir.name) + ".";
+        stepPlace.hidden = stepIdentify.hidden = false;
+        progressEl.hidden = true;
+        showStart();
+    }
+
+    pickBtn.addEventListener("click", async () => {
+        folderStatus.textContent = "";
+        let dir;
+        try {
+            dir = await window.showDirectoryPicker({id: "birdlens-sort", mode: "read"});
+        } catch (e) {
+            if (e.name !== "AbortError") folderStatus.textContent = "BirdLens couldn't open that folder: " + e.message;
+            return;
+        }
+        try {
+            await openFolder(dir);
+        } catch (e) {
+            folderStatus.textContent = "BirdLens couldn't read that folder: " + e.message;
+        }
+    });
+
+    // ---- 2. The place ----
+    function showPlace() {
+        placeText.textContent = place ? "Place: " + place.name.replace(/, United States$/, "") + "." : "No place.";
+        placeChange.textContent = place ? "Change" : "Add a place";
+        placeNone.hidden = !place;
+    }
+    function closePlaceForm() {
+        placeForm.hidden = true;
+        placeChange.setAttribute("aria-expanded", "false");
+    }
+    placeChange.addEventListener("click", () => {
+        const open = placeForm.hidden;
+        placeForm.hidden = !open;
+        placeChange.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) placeInput.focus();
+    });
+    Places.attach({
+        input: placeInput,
+        list: $("srt-place-suggestions"),
+        onPick: (p) => {
+            place = {name: p.name, lat: p.lat, lon: p.lon};
+            Places.record({name: p.name, lat: p.lat, lon: p.lon});
+            closePlaceForm();
+            showPlace();
+        },
+    });
+    placeForm.addEventListener("submit", (e) => e.preventDefault());
+    placeNone.addEventListener("click", () => { place = null; closePlaceForm(); showPlace(); });
+
+    // ---- 3. The models ----
+    function runMode() { return document.querySelector('input[name="srt-run"]:checked').value; }
+
+    function loadScript(src) {
+        if (window.ort) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const s = document.createElement("script");
+            s.src = src;
+            s.onload = resolve;
+            s.onerror = () => reject(new Error("the photo ID code didn't load"));
+            document.head.appendChild(s);
+        });
+    }
+
+    let gpuCheck = null;
+    function gpuAvailable() {
+        if (!gpuCheck) {
+            gpuCheck = (async () => {
+                try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { return false; }
+            })();
+        }
+        return gpuCheck;
+    }
+
+    async function cached(keys) {
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            for (const k of keys) if (!(await cache.match(CFG[k].url))) return false;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // A model file, from this browser's cache or downloaded (and kept)
+    async function modelBytes(key, onBytes) {
+        const url = CFG[key].url;
+        let cache = null;
+        try { cache = await caches.open(CACHE_NAME); } catch (e) { cache = null; }
+        const hit = cache && await cache.match(url);
+        if (hit) {
+            onBytes(CFG[key].bytes);
+            return new Uint8Array(await hit.arrayBuffer());
+        }
+        const response = await fetch(url, {credentials: "same-origin"});
+        if (!response.ok || !response.body) throw new Error("the model didn't download (" + response.status + ")");
+        const reader = response.body.getReader(), chunks = [];
+        let got = 0;
+        for (;;) {
+            const part = await reader.read();
+            if (part.done) break;
+            chunks.push(part.value);
+            got += part.value.length;
+            onBytes(got);
+        }
+        const bytes = new Uint8Array(got);
+        let at = 0;
+        chunks.forEach((c) => { bytes.set(c, at); at += c.length; });
+        if (cache) {
+            try {
+                await cache.put(url, new Response(bytes, {headers: {"Content-Type": "application/octet-stream"}}));
+                // Files from an earlier version of the model aren't needed any more
+                const keep = new Set([CFG.vision.url, CFG.detector.url]);
+                for (const req of await cache.keys()) {
+                    if (!keep.has(new URL(req.url).pathname)) await cache.delete(req);
+                }
+            } catch (e) { /* no room to keep it: it's downloaded again next time */ }
+        }
+        return bytes;
+    }
+
+    function withTimeout(promise, ms, message) {
+        let timer;
+        const late = new Promise((resolve, reject) => {
+            timer = setTimeout(() => { const e = new Error(message); e.timedOut = true; reject(e); }, ms);
+        });
+        return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+    }
+
+    async function session(bytes, ep) {
+        const create = (provider) => withTimeout(
+            ort.InferenceSession.create(bytes, {executionProviders: [provider], logSeverityLevel: 3}),
+            120000, "it didn't start within two minutes: reload the page and try again");
+        try {
+            return await create(ep);
+        } catch (e) {
+            if (ep === "wasm" || e.timedOut) throw e;
+            return create("wasm");   // the graphics card couldn't run it
+        }
+    }
+
+    // The runtime's threads are workers started from its .mjs file. Workers
+    // made from a blob: URL share this page's cross-origin isolation; loaded
+    // from /static/ they'd need their own Cross-Origin-Embedder-Policy header,
+    // which static file servers and CDNs don't send, and the threads would
+    // never start.
+    async function runtimePaths() {
+        const r = await fetch(CFG.ort.mjs, {credentials: "same-origin"});
+        if (!r.ok) throw new Error("the photo ID code didn't load (" + r.status + ")");
+        const code = await r.blob();
+        return {mjs: URL.createObjectURL(new Blob([code], {type: "text/javascript"})), wasm: CFG.ort.wasm};
+    }
+
+    async function loadEngine(mode) {
+        await loadScript(CFG.ort.script);
+        ort.env.logLevel = "error";   // not its notes on which steps run where
+        const gpu = await gpuAvailable();
+        if (!engine.ep) {
+            ort.env.wasm.wasmPaths = await runtimePaths();
+            engine.ep = gpu ? "webgpu" : "wasm";
+        }
+        const keys = mode === "here" ? ["detector", "vision"] : ["detector"];
+        const need = keys.filter((k) => !engine[k]);
+        if (!need.length) return;
+        const total = need.reduce((n, k) => n + CFG[k].bytes, 0), got = {};
+        const fresh = !(await cached(need));
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        for (const k of need) {
+            const bytes = await modelBytes(k, (n) => {
+                got[k] = n;
+                const mb = Object.values(got).reduce((a, b) => a + b, 0) / 1e6;
+                progressText.textContent = fresh
+                    ? "Downloading the photo ID model: " + Math.round(mb) + " of " + Math.round(total / 1e6) + " MB"
+                    : "Opening the photo ID model…";
+                bar.max = total;
+                bar.value = Math.min(total, mb * 1e6);
+            });
+            progressText.textContent = "Starting the photo ID model…";
+            engine[k] = await session(bytes, engine.ep);
+        }
+    }
+
+    async function runFinder(input) {
+        const s = engine.detector;
+        const out = await s.run({[s.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, PID.DETECT_SIZE, PID.DETECT_SIZE])});
+        return out[s.outputNames[0]].data;
+    }
+
+    async function embed(square) {
+        const s = engine.vision;
+        const px = square.getContext("2d").getImageData(0, 0, PID.MODEL_SIZE, PID.MODEL_SIZE).data;
+        const out = await s.run({[s.inputNames[0]]: new ort.Tensor("float32", PID.modelInput(px), [1, 3, PID.MODEL_SIZE, PID.MODEL_SIZE])});
+        return out[s.outputNames[0]].data;
+    }
+
+    // 768 float32 numbers, little-endian, as base64 (the view may be part of a bigger buffer)
+    function base64(vector) {
+        const bytes = new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength);
+        let s = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+    }
+
+    // Sharp in the biggest tile on a high-density screen: the short side up to
+    // 640 pixels, drawn from the full photo (not the finder's small copy)
+    const THUMB_SHORT_SIDE = 640;
+
+    async function thumbnail(source) {
+        const scale = Math.min(1, THUMB_SHORT_SIDE / Math.min(source.width, source.height));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(source.width * scale));
+        c.height = Math.max(1, Math.round(source.height * scale));
+        const ctx = c.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(source, 0, 0, c.width, c.height);
+        return URL.createObjectURL(await canvasBlob(c, "image/jpeg", 0.8));
+    }
+
+    // One photo, framed exactly as the one-photo page frames it: the bird the
+    // finder is surest of, or the middle of the photo
+    async function prepare(item) {
+        const file = await item.photo.handle.getFile();
+        let exif = {};
+        try { exif = PID.readExif(await file.slice(0, 256 * 1024).arrayBuffer()) || {}; } catch (e) { exif = {}; }
+        item.day = exif.date || "";
+        item.fileDay = localDay(new Date(file.lastModified));
+        if (exif.lat !== null && exif.lat !== undefined) item.spot = PID.roundPlace(exif.lat, exif.lon);
+        else item.spot = place ? PID.roundPlace(place.lat, place.lon) : null;
+        const bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
+        try {
+            const w = bitmap.width, h = bitmap.height;
+            const copy = PID.finderCopy(bitmap, w, h);
+            const rgba = copy.getContext("2d").getImageData(0, 0, copy.width, copy.height).data;
+            const raw = await runFinder(PID.detectorInput(rgba, copy.width, copy.height));
+            // Rounded as the server's bird finder call rounds its answer
+            const birds = PID.findBirds(raw, 1).slice(0, 5).map((b) => ({
+                score: Math.round(b.score * 1000) / 1000,
+                box: PID.photoBox(PID.shareBox(b.box, copy.width, copy.height), w, h),
+            }));
+            const best = PID.pickBird(birds);
+            const square = PID.frameSquare(bitmap, best ? best.box : null, w, h);
+            item.thumb = await thumbnail(bitmap);
+            return {square: square, box: best ? Math.min(best.score, 1) : null};
+        } finally {
+            bitmap.close();
+        }
+    }
+
+    function query(item, box) {
+        const q = {};
+        if (item.day) q.date = item.day;
+        if (item.spot) { q.lat = item.spot.lat; q.lon = item.spot.lon; }
+        if (box !== null) q.box = box;
+        return q;
+    }
+
+    function setResult(item, result) {
+        item.result = result;
+        item.verdict = result.verdict;
+        item.error = "";
+        const top = result.guesses[0];
+        item.first = result.verdict === "sure" ? {common: top.common, sci: top.sci, score: top.score} : null;
+        item.choice = item.first;
+    }
+
+    async function identifyOnServer(item, prepared) {
+        const blob = await canvasBlob(prepared.square, "image/png");
+        const url = CFG.identifyUrl + "?" + new URLSearchParams(Object.assign({refs: "0"}, query(item, prepared.box)));
+        for (let attempt = 0; ; attempt++) {
+            let r;
+            try {
+                r = await fetch(url, {method: "POST", body: blob, credentials: "same-origin",
+                                      headers: {"Content-Type": "image/png", "X-CSRFToken": csrf}});
+            } catch (e) {
+                throw stopError(UNREACHABLE);
+            }
+            const data = await r.json().catch(() => ({}));
+            if (r.ok) return data;
+            if (r.status === 429) {
+                throw stopError("BirdLens's server has identified as many photos as it can for you this hour. " +
+                                "Identify the rest on this computer, or try again in an hour.");
+            }
+            if (r.status === 503 && attempt < 5 && /busy/i.test(data.error || "")) {
+                await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+                continue;
+            }
+            throw stopError(data.error || "BirdLens's server couldn't identify the photos. Try again.");
+        }
+    }
+
+    async function rankBatch(batch) {
+        const answer = await postJson(CFG.rankUrl, {model: CFG.version, photos: batch.map((b) => b.payload)})
+            .catch(() => { throw stopError(UNREACHABLE); });
+        if (answer.status === 409) throw stopError("The photo ID model has changed on the server: reload the page to get the new one.");
+        if (answer.status === 429) throw stopError("That's a lot of photos for one hour. Try again later.");
+        if (!answer.ok) throw stopError(answer.data.error || "BirdLens couldn't rank the photos. Try again.");
+        const byId = new Map(answer.data.results.map((r) => [r.id, r]));
+        batch.forEach((b) => { const r = byId.get(b.item.id); if (r) setResult(b.item, r); });
+    }
+
+    function showStart() {
+        const left = items.filter((it) => !it.result).length;
+        startBtn.hidden = !left;
+        startBtn.textContent = left === items.length ? "Identify " + plural(left, "photo") : "Identify the other " + plural(left, "photo");
+        runChoices.hidden = !left;
+    }
+
+    async function describeRun() {
+        const gpu = await gpuAvailable();
+        $("srt-here-speed").textContent = "Your photos stay here: BirdLens gets only 768 numbers summing up each one. " +
+            (gpu ? "On this computer's graphics card, it takes about a second a photo or less."
+                 : "This browser can't use the graphics card, so it runs on the processor: a few seconds a photo.");
+        if (await cached(["detector", "vision"])) $("srt-here-download").textContent = "The photo ID model is already in this browser.";
+    }
+
+    async function identifyAll() {
+        const todo = items.filter((it) => !it.result);
+        if (!todo.length) return;
+        const mode = runMode();
+        runStatus.textContent = "";
+        progressNote.textContent = "";
+        progressEl.hidden = false;
+        startBtn.hidden = true;
+        stopBtn.hidden = false;
+        stopBtn.disabled = false;
+        bar.value = 0;
+        progressText.textContent = "Getting the photo ID model ready…";
+        run = {stop: false};
+        setBusy(true);
+        let stopReason = "";
+        try {
+            await loadEngine(mode);
+        } catch (e) {
+            stopReason = "BirdLens couldn't start the photo ID model: " + e.message + ".";
+        }
+        let done = 0, sending = Promise.resolve(), batch = [];
+        const started = performance.now();
+        const send = (photos) => {
+            sending = sending.then(() => (stopReason ? null : rankBatch(photos))).catch((e) => {
+                stopReason = stopReason || e.message;
+                run.stop = true;
+            });
+        };
+        bar.max = todo.length;
+        for (let i = 0; i < todo.length && !stopReason && !run.stop; i++) {
+            const item = todo[i];
+            progressText.textContent = "Identifying photo " + (done + 1).toLocaleString() + " of " + todo.length.toLocaleString() + ": " + item.photo.name;
+            try {
+                const prepared = await prepare(item);
+                if (mode === "here") {
+                    const vector = await embed(prepared.square);
+                    const payload = Object.assign({id: item.id, embedding: base64(vector)}, query(item, prepared.box));
+                    if (payload.box === undefined) payload.box = null;
+                    batch.push({item: item, payload: payload});
+                    if (batch.length >= CFG.batch) send(batch.splice(0));
+                } else {
+                    setResult(item, await identifyOnServer(item, prepared));
+                }
+            } catch (e) {
+                if (e.stop) { stopReason = e.message; break; }
+                item.error = e && e.message ? e.message : String(e);
+            }
+            done++;
+            bar.value = done;
+            const each = (performance.now() - started) / done / 1000;
+            if (done >= 3 && done < todo.length) {
+                progressNote.textContent = "About " + duration((todo.length - done) * each) + " left." +
+                    (mode === "here" && engine.ep === "wasm" && each > 2 && todo.length - done > 100
+                        ? " That's slow on this computer's processor: you can stop and identify the rest on the BirdLens server." : "");
+            }
+        }
+        if (batch.length) send(batch.splice(0));
+        progressText.textContent = "Finishing…";
+        await sending;
+        const identified = items.filter((it) => it.result).length;
+        progressText.textContent = "Identified " + plural(identified, "photo") + " of " + items.length.toLocaleString() + ".";
+        progressNote.textContent = "";
+        bar.max = Math.max(1, items.length);
+        bar.value = identified;
+        stopBtn.hidden = true;
+        if (stopReason) runStatus.textContent = stopReason;
+        run = null;
+        setBusy(false);
+        showStart();
+        if (identified) showReview(true);
+    }
+
+    startBtn.addEventListener("click", () => { identifyAll(); });
+    stopBtn.addEventListener("click", () => {
+        if (!run) return;
+        run.stop = true;
+        stopBtn.disabled = true;
+        progressNote.textContent = "Stopping after this photo…";
+    });
+
+    // ---- 4. Checking the answers ----
+    function choiceValue(item) {
+        if (!item.choice) return item.otherOpen ? "other" : "leave";
+        const i = item.result.guesses.findIndex((g) => g.sci === item.choice.sci);
+        return i >= 0 ? "g" + i : "other";
+    }
+
+    function sameChoice(a, b) { return (a && a.sci) === (b && b.sci); }
+
+    function tile(item) {
+        const li = el("li", "pid-tile");
+        li.dataset.id = item.id;
+        // The photo itself, full size in a new tab, to check the bird's marks
+        const view = el("button", "pid-tile-view");
+        view.type = "button";
+        view.setAttribute("aria-label", "See " + item.photo.name + " full size");
+        view.title = "See it full size";
+        const img = el("img", "pid-tile-img");
+        img.src = item.thumb;
+        img.alt = "";
+        img.loading = "lazy";
+        view.appendChild(img);
+        li.appendChild(view);
+        const name = el("p", "pid-tile-name", item.photo.name);
+        name.title = item.photo.name + (item.sidecars.length ? ", with " + item.sidecars.map((s) => s.name).join(", ") : "");
+        if (item.sidecars.length) name.appendChild(el("span", "pid-tile-extra", " +" + item.sidecars.length));
+        li.appendChild(name);
+        const label = el("label", "sr-only", "Bird for " + item.photo.name);
+        label.htmlFor = "srt-c-" + item.id;
+        const select = el("select", "pid-tile-select");
+        select.id = "srt-c-" + item.id;
+        item.result.guesses.forEach((g, i) => {
+            const o = el("option", "", g.common + " · " + pct(g.score));
+            o.value = "g" + i;
+            select.appendChild(o);
+        });
+        const other = el("option", "", "Other bird…");
+        other.value = "other";
+        const leave = el("option", "", "Leave it where it is");
+        leave.value = "leave";
+        select.append(other, leave);
+        const input = el("input", "text-input pid-tile-other");
+        input.type = "text";
+        input.setAttribute("list", "srt-bird-list");
+        input.setAttribute("aria-label", "Another bird for " + item.photo.name);
+        input.placeholder = "Type the bird's name";
+        const note = el("p", "pid-tile-note small", "");
+        note.setAttribute("aria-live", "polite");
+        const ebird = el("a", "pid-tile-ebird small", "Compare on eBird");
+        ebird.target = "_blank";
+        ebird.rel = "noopener";
+        view.addEventListener("click", async () => {
+            try {
+                const url = URL.createObjectURL(await item.photo.handle.getFile());
+                window.open(url, "_blank");
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            } catch (e) {
+                note.textContent = "The photo couldn't be opened: it may have been moved or renamed.";
+            }
+        });
+
+        function sync() {
+            select.value = choiceValue(item);
+            input.hidden = select.value !== "other";
+            if (select.value === "other" && item.choice) input.value = item.choice.common;
+            li.classList.toggle("is-changed", !sameChoice(item.choice, item.first));
+            li.classList.toggle("is-staying", !item.choice);
+            ebird.hidden = !item.choice;
+            if (item.choice) {
+                ebird.href = ebirdUrl(item.choice.sci);
+                ebird.setAttribute("aria-label", "Compare " + item.photo.name + " with " + item.choice.common + " on eBird");
+            }
+        }
+        select.addEventListener("change", () => {
+            item.otherOpen = select.value === "other";
+            if (select.value === "leave") item.choice = null;
+            else if (select.value === "other") item.choice = null;
+            else {
+                const g = item.result.guesses[Number(select.value.slice(1))];
+                item.choice = {common: g.common, sci: g.sci, score: g.score};
+            }
+            note.textContent = "";
+            input.value = "";
+            sync();
+            if (select.value === "other") input.focus();
+            updateSortSummary();
+        });
+        input.addEventListener("change", () => {
+            const bird = BIRD_BY_NAME.get(input.value.trim().toLowerCase());
+            item.choice = bird ? {common: bird.common, sci: bird.sci, score: null} : null;
+            note.textContent = bird || !input.value.trim() ? "" : "Pick a bird from the list.";
+            input.setAttribute("aria-invalid", bird || !input.value.trim() ? "false" : "true");
+            sync();
+            updateSortSummary();
+        });
+        li.append(label, select, input, note, ebird);
+        sync();
+        return li;
+    }
+
+    function group(g) {
+        const sec = el("section", "pid-group");
+        const head = el("h3", "pid-group-head");
+        if (g.key === "unsure" || g.key === "none") {
+            head.appendChild(el("span", "", g.label));
+        } else {
+            const a = el("a", "", g.label);
+            a.href = birdUrl(g.key);
+            head.appendChild(a);
+        }
+        head.appendChild(el("span", "pid-group-count", plural(g.items.length, "photo")));
+        sec.appendChild(head);
+        if (g.key === "unsure") sec.appendChild(el("p", "muted small", "BirdLens isn't sure of these, so they stay where they are unless you pick a bird."));
+        if (g.key === "none") sec.appendChild(el("p", "muted small", "BirdLens didn't find a bird in these, so they stay where they are unless you pick one."));
+        const list = el("ul", "pid-tiles");
+        g.items.forEach((item, i) => {
+            const t = tile(item);
+            if (i >= TILES_SHOWN) t.hidden = true;
+            list.appendChild(t);
+        });
+        sec.appendChild(list);
+        if (g.items.length > TILES_SHOWN) {
+            const more = el("button", "link-btn pid-more");
+            more.type = "button";
+            let open = false;
+            const label = () => {
+                more.textContent = open ? "Show fewer" : "Show all " + g.items.length.toLocaleString();
+                more.setAttribute("aria-expanded", open ? "true" : "false");
+            };
+            more.addEventListener("click", () => {
+                open = !open;
+                Array.from(list.children).forEach((t, i) => { if (i >= TILES_SHOWN) t.hidden = !open; });
+                label();
+                if (!open) sec.scrollIntoView({block: "nearest"});
+            });
+            label();
+            sec.appendChild(more);
+        }
+        return sec;
+    }
+
+    function showReview(focus) {
+        if (!birdList.childElementCount) {
+            BIRDS.forEach((b) => { const o = document.createElement("option"); o.value = b[0]; birdList.appendChild(o); });
+        }
+        groupsEl.innerHTML = "";
+        PID.groups(items.filter((it) => it.result)).forEach((g) => groupsEl.appendChild(group(g)));
+        const failed = items.filter((it) => !it.result && it.error);
+        const waiting = items.filter((it) => !it.result && !it.error).length;
+        const notes = [];
+        if (failed.length) {
+            notes.push(plural(failed.length, "photo") + " couldn't be opened, so " + (failed.length === 1 ? "it stays" : "they stay") +
+                       " where " + (failed.length === 1 ? "it is" : "they are") + ": " +
+                       failed.slice(0, 5).map((it) => it.photo.name).join(", ") + (failed.length > 5 ? "…" : "") + ".");
+        }
+        if (waiting) notes.push(plural(waiting, "photo") + " " + (waiting === 1 ? "isn't" : "aren't") + " identified yet, so " +
+                                (waiting === 1 ? "it stays" : "they stay") + " where " + (waiting === 1 ? "it is." : "they are."));
+        reviewNote.textContent = notes.join(" ");
+        reviewNote.hidden = !notes.length;
+        stepReview.hidden = false;
+        stepSort.hidden = false;
+        doneEl.hidden = true;
+        updateSortSummary();
+        if (focus) {
+            $("srt-review-h").focus({preventScroll: true});
+            stepReview.scrollIntoView({behavior: "smooth", block: "start"});
+        }
+    }
+
+    // ---- 5. Sorting ----
+    function chosenItems() { return items.filter((it) => it.result && it.choice); }
+    function sortMode() { return document.querySelector('input[name="srt-mode"]:checked').value; }
+    function destChoice() { return document.querySelector('input[name="srt-dest"]:checked').value; }
+    function destName() { return destChoice() === "other" ? (destHandle ? destHandle.name : "") : (folder ? folder.name : ""); }
+
+    function updateSortSummary() {
+        confirmEl.hidden = true;
+        sortBtn.hidden = false;
+        const chosen = chosenItems();
+        const birds = new Set(chosen.map((it) => it.choice.sci));
+        const raws = chosen.reduce((n, it) => n + it.sidecars.length, 0);
+        const staying = items.length - chosen.length;
+        const verb = sortMode() === "move" ? "Move" : "Copy";
+        if (!chosen.length) {
+            sortSummary.textContent = "No photo has a bird picked yet, so there's nothing to sort.";
+        } else if (destChoice() === "other" && !destHandle) {
+            sortSummary.textContent = "Choose the folder to put the bird folders in.";
+        } else {
+            sortSummary.textContent = verb + " " + plural(chosen.length, "photo") +
+                (raws ? " and the " + plural(raws, "raw or .xmp file") + " that go with them" : "") +
+                " into " + plural(birds.size, "bird folder") + " in " + quoted(destName()) + "." +
+                (staying ? " " + plural(staying, "photo") + (staying === 1 ? " stays where it is." : " stay where they are.") : "");
+        }
+        sortBtn.textContent = verb + " " + plural(chosen.length, "photo");
+        sortBtn.disabled = busy || !chosen.length || (destChoice() === "other" && !destHandle);
+    }
+    document.querySelectorAll('input[name="srt-dest"], input[name="srt-mode"]').forEach((i) => {
+        i.addEventListener("change", updateSortSummary);
+    });
+
+    // The other folder is remembered in this browser for next time
+    function handles(mode, work) {
+        return new Promise((resolve, reject) => {
+            const open = indexedDB.open("birdlens-photo-id", 1);
+            open.onupgradeneeded = () => open.result.createObjectStore("handles");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const db = open.result, tx = db.transaction("handles", mode), req = work(tx.objectStore("handles"));
+                tx.oncomplete = () => { db.close(); resolve(req.result); };
+                tx.onerror = () => { db.close(); reject(tx.error); };
+            };
+        });
+    }
+    function showDest(lastTime) {
+        destOtherNote.textContent = destHandle
+            ? quoted(destHandle.name) + (lastTime ? ", the folder you used last time." : ".") + " Existing folders named for a bird are used."
+            : "A bird photo library, say. Existing folders named for a bird are used.";
+        destPick.textContent = destHandle ? "Choose a different folder" : "Choose a folder";
+    }
+    handles("readonly", (store) => store.get("destination")).then((h) => {
+        if (h && !destHandle) { destHandle = h; showDest(true); updateSortSummary(); }
+    }).catch(() => {});
+    destPick.addEventListener("click", async () => {
+        try {
+            const h = await window.showDirectoryPicker({id: "birdlens-sort-into", mode: "readwrite"});
+            destHandle = h;
+            document.querySelector('input[name="srt-dest"][value="other"]').checked = true;
+            showDest(false);
+            updateSortSummary();
+            handles("readwrite", (store) => store.put(h, "destination")).catch(() => {});
+        } catch (e) {
+            if (e.name !== "AbortError") tell(sortStatus, "BirdLens couldn't open that folder: " + e.message, false);
+        }
+    });
+
+    async function mayChange(handle) {
+        const opts = {mode: "readwrite"};
+        if ((await handle.queryPermission(opts)) === "granted") return true;
+        return (await handle.requestPermission(opts)) === "granted";
+    }
+
+    async function appendLog(dest, rows, when) {
+        if (!rows.length) return;
+        const handle = await dest.getFileHandle(LOG_NAME, {create: true});
+        const before = await handle.getFile();
+        const writer = await handle.createWritable({keepExistingData: true});
+        await writer.seek(before.size);
+        await writer.write(PID.logCsv(rows, when, before.size === 0));
+        await writer.close();
+    }
+
+    sortBtn.addEventListener("click", () => {
+        tell(sortStatus, "", false);
+        if (sortMode() === "move") {
+            const chosen = chosenItems();
+            confirmText.textContent = "Move " + plural(chosen.length, "photo") + " out of " + quoted(folder.name) +
+                " and into their birds' folders in " + quoted(destName()) + "? Until you leave this page, “Undo this sort” puts them back.";
+            confirmEl.hidden = false;
+            sortBtn.hidden = true;
+            $("srt-confirm-yes").focus();
+            return;
+        }
+        sortAll("copy");
+    });
+    $("srt-confirm-yes").addEventListener("click", () => { confirmEl.hidden = true; sortBtn.hidden = false; sortAll("move"); });
+    $("srt-confirm-no").addEventListener("click", () => { confirmEl.hidden = true; sortBtn.hidden = false; sortBtn.focus(); });
+
+    async function sortAll(mode) {
+        let dest = destChoice() === "other" ? destHandle : folder;
+        if (!dest) return;
+        if (dest !== folder && await dest.isSameEntry(folder)) dest = folder;
+        try {
+            const allowed = await mayChange(dest) && (mode === "copy" || dest === folder || await mayChange(folder));
+            if (!allowed) {
+                tell(sortStatus, "BirdLens needs your permission to change " +
+                    (mode === "move" && dest !== folder ? "both folders" : "the folder") + " before it can sort.", false);
+                return;
+            }
+        } catch (e) {
+            tell(sortStatus, "BirdLens couldn't get permission to change the folder: " + e.message, false);
+            return;
+        }
+        const chosen = chosenItems();
+        const opts = {
+            source: folder, dest: dest, mode: mode,
+            items: chosen.map((it) => ({photo: it.photo, sidecars: it.sidecars, choice: it.choice,
+                                        confidence: it.choice.score})),
+            onProgress: (n, total) => {
+                sortProgress.textContent = (mode === "move" ? "Moving" : "Copying") + " photo " + n.toLocaleString() + " of " + total.toLocaleString() + "…";
+            },
+        };
+        setBusy(true);
+        let result;
+        try {
+            result = await PID.sortPhotos(opts);
+        } catch (e) {
+            setBusy(false);
+            sortProgress.textContent = "";
+            tell(sortStatus, "BirdLens couldn't sort the photos: " + e.message, false);
+            return;
+        }
+        const when = stamp();
+        let logError = "";
+        try { await appendLog(dest, result.log, when); } catch (e) { logError = e.message || String(e); }
+        lastSort = {result: result, opts: opts, mode: mode, dest: dest, items: chosen, logError: logError};
+        sortProgress.textContent = "";
+        setBusy(false);
+        showDone();
+    }
+
+    function showDone() {
+        const s = lastSort, photoNames = new Set(s.items.map((it) => it.photo.name));
+        const count = (actions, photos) => s.result.log.filter((r) => actions.includes(r.action) && photoNames.has(r.file) === photos).length;
+        const did = s.mode === "move" ? "moved" : "copied";
+        const photos = count([did], true), raws = count([did], false);
+        const there = count(["already there"], true);
+        const failed = s.result.log.filter((r) => r.action === "failed");
+        const folders = new Set(s.result.log.filter((r) => r.action === did || r.action === "already there").map((r) => r.folder));
+        doneSummary.innerHTML = "";
+        const lines = [];
+        lines.push((s.mode === "move" ? "Moved " : "Copied ") + plural(photos, "photo") +
+                   (raws ? " and " + plural(raws, "raw or .xmp file") : "") + " into " + plural(folders.size, "bird folder") +
+                   " in " + quoted(s.dest.name) + ".");
+        if (there) lines.push(plural(there, "photo") + " " + (there === 1 ? "was" : "were") + " already there, with the same name and size, so " + (there === 1 ? "it wasn't" : "they weren't") + " copied again.");
+        const staying = items.length - s.items.length;
+        if (staying) lines.push(plural(staying, "photo") + " stayed where " + (staying === 1 ? "it was." : "they were."));
+        lines.push(s.logError ? "The sort log couldn't be written: " + s.logError
+                              : "Every file is listed in " + quoted(LOG_NAME) + " in " + quoted(s.dest.name) + ".");
+        lines.forEach((t) => doneSummary.appendChild(el("p", "", t)));
+        if (failed.length) {
+            const details = el("details", "pid-failed");
+            details.appendChild(el("summary", "", plural(failed.length, "file") + " couldn't be sorted"));
+            const ul = el("ul");
+            failed.forEach((r) => ul.appendChild(el("li", "", r.file + ": " + (r.error || "unknown error"))));
+            details.appendChild(ul);
+            doneSummary.appendChild(details);
+        }
+        undoBtn.hidden = !(photos || raws);
+        undoBtn.disabled = false;
+        if (foundBtn) {
+            const birds = foundBirds();
+            foundBtn.hidden = !birds.length;
+            foundBtn.disabled = false;
+            foundBtn.textContent = "Add " + (birds.length === 1 ? "this bird" : "these " + birds.length.toLocaleString() + " birds") + " to your found birds";
+            const undated = sortedItems().filter((it) => !it.day).length, note = $("srt-found-note");
+            note.textContent = undated ? plural(undated, "photo") + (undated === 1 ? " doesn't say when it was" : " don't say when they were") +
+                " taken: for " + (undated === 1 ? "it" : "them") + ", the day found is the file's date." : "";
+            note.hidden = !(undated && birds.length);
+        }
+        tell(doneStatus, "", false);
+        stepReview.hidden = stepSort.hidden = true;
+        doneEl.hidden = false;
+        $("srt-done-h").focus({preventScroll: true});
+        doneEl.scrollIntoView({behavior: "smooth", block: "start"});
+    }
+
+    // The photos the last sort put in a bird's folder
+    function sortedItems() {
+        if (!lastSort) return [];
+        const sorted = new Set(lastSort.result.log.filter((r) => ["copied", "moved", "already there"].includes(r.action)).map((r) => r.file));
+        return lastSort.items.filter((it) => sorted.has(it.photo.name));
+    }
+
+    // Each bird sorted, on the day of its earliest photo (the file's date when
+    // a photo doesn't say)
+    function foundBirds() {
+        const byBird = new Map();
+        sortedItems().forEach((it) => {
+            const day = it.day || it.fileDay;
+            const had = byBird.get(it.choice.sci);
+            if (!had || (day && day < had.found_on)) byBird.set(it.choice.sci, {sci: it.choice.sci, common: it.choice.common, found_on: day});
+        });
+        return Array.from(byBird.values());
+    }
+
+    if (foundBtn) {
+        foundBtn.addEventListener("click", async () => {
+            const birds = foundBirds();
+            if (!birds.length) return;
+            foundBtn.disabled = true;
+            const answer = await postJson(CFG.foundUrl, {birds: birds}).catch(() => ({ok: false, data: {}}));
+            if (!answer.ok) {
+                foundBtn.disabled = false;
+                tell(doneStatus, answer.data.error || "BirdLens couldn't add the birds. Try again.", false);
+                return;
+            }
+            const d = answer.data, parts = [];
+            if (d.added) parts.push("Added " + plural(d.added, "bird") + " to your found birds.");
+            if (d.earlier) parts.push(plural(d.earlier, "bird") + " you'd found already now " + (d.earlier === 1 ? "has" : "have") + " an earlier day.");
+            if (d.kept) parts.push(plural(d.kept, "bird") + " " + (d.kept === 1 ? "was" : "were") + " already on your found birds from earlier.");
+            tell(doneStatus, parts.join(" ") || "Those birds are already on your found birds.", true);
+            foundBtn.hidden = true;
+        });
+    }
+
+    // Undo: copies are removed and moved files go back; then the photos can be sorted again
+    async function refreshHandles() {
+        const files = {};
+        for await (const entry of folder.values()) if (entry.kind === "file") files[entry.name] = entry;
+        items.forEach((it) => {
+            if (files[it.photo.name]) it.photo.handle = files[it.photo.name];
+            it.sidecars.forEach((s) => { if (files[s.name]) s.handle = files[s.name]; });
+        });
+    }
+
+    undoBtn.addEventListener("click", async () => {
+        if (!lastSort) return;
+        undoBtn.disabled = true;
+        setBusy(true);
+        tell(doneStatus, "Putting everything back…", true);
+        let undone;
+        try {
+            undone = await PID.undoSort(lastSort.opts, lastSort.result);
+            await appendLog(lastSort.dest, lastSort.result.log.filter((r) => r.action === "copy removed" || r.action === "moved back"), stamp())
+                .catch(() => {});
+            await refreshHandles();
+        } catch (e) {
+            setBusy(false);
+            undoBtn.disabled = false;
+            tell(doneStatus, "BirdLens couldn't undo the sort: " + e.message, false);
+            return;
+        }
+        setBusy(false);
+        const what = lastSort.mode === "move" ? "Moved " + plural(undone.undone, "file") + " back" : "Removed " + plural(undone.undone, "copy", "copies");
+        lastSort = null;
+        showReview(false);
+        tell(sortStatus, what + "." + (undone.failed.length ? " " + plural(undone.failed.length, "file") + " couldn't be put back: " +
+            undone.failed.slice(0, 5).join(", ") + "." : "") + " You can change the birds and sort again.", !undone.failed.length);
+        stepSort.scrollIntoView({behavior: "smooth", block: "start"});
+    });
+
+    againBtn.addEventListener("click", () => {
+        forgetResults();
+        folder = null;
+        folderSummary.hidden = true;
+        stepPlace.hidden = stepIdentify.hidden = true;
+        pickBtn.focus();
+        window.scrollTo({top: 0, behavior: "smooth"});
+    });
+
+    showPlace();
+    describeRun();
+}());
+</script>
+{% endif %}
+{% endblock %}

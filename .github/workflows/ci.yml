@@ -19,7 +19,8 @@ env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   # Tests mock every external API (see config/test_runner.py), so no keys
   # are needed. The local encounter-rate file isn't in the repo; scoring
-  # falls back to iNaturalist and eBird without it.
+  # falls back to iNaturalist and eBird without it. Nor are Photo ID's models:
+  # its tests use stand-ins, and its page says it isn't set up.
   EBIRD_API_KEY: ""
   BIRDLENS_DATA_DIR: ${{ github.workspace }}/no-local-data
 
@@ -67,6 +68,8 @@ jobs:
             tests: birds.tests.test_theme
           - feature: Accounts
             tests: users
+          - feature: Photo ID
+            tests: photo_id
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -185,7 +188,7 @@ jobs:
           gunicorn config.wsgi --config gunicorn.conf.py > gunicorn.log 2>&1 &
           echo $! > gunicorn.pid
           for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/ && break; sleep 0.5; done
-          for path in / /map/ /results/; do
+          for path in / /map/ /results/ /photo-id/ /photo-id/sort/; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$path")
             echo "$path -> $code"
             test "$code" = 200
@@ -228,7 +231,7 @@ jobs:
       - name: The image holds no local data or secrets
         run: |
           docker run --rm --entrypoint sh birdlens:ci -c \
-            'test ! -e db.sqlite3 && test ! -e .env && test ! -e venv && test -z "$(find /app /data -name "*.parquet")"'
+            'test ! -e db.sqlite3 && test ! -e .env && test ! -e venv && test -z "$(find /app /data -name "*.parquet" -o -name "*.onnx")"'
       - name: Container log
         if: always()
         run: docker logs birdlens 2>&1 || true

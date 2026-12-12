@@ -8,6 +8,8 @@ app_name = "users"
 urlpatterns = [
     path("", views.account_view, name="account"),
     path("birds/", views.my_birds_view, name="my_birds"),
+    # Before the one-bird path, which would otherwise take "found" for a bird's name
+    path("birds/found/", views.birds_found_view, name="birds_found"),
     path("birds/<str:scientific_name>/", views.bird_update_view, name="bird_update"),
     path("trips/", views.trip_save_view, name="trip_save"),
     path("trips/<int:trip_id>/delete/", views.trip_delete_view, name="trip_delete"),
