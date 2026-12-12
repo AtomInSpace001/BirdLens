@@ -73,6 +73,11 @@
     --r-control: 14px;
     --r-pill:    999px;
 
+    /* Motion: quick to answer, slow to settle */
+    --ease-out:  cubic-bezier(.2, 1, .3, 1);
+    --ease-soft: cubic-bezier(.45, 0, .2, 1);
+    --shadow-lift: 0 18px 36px -16px rgba(8, 18, 16, .7);
+
     --page-max: 1240px;
     --gutter:   32px;
     --card-pad: clamp(20px, 2.6vw, 32px);
@@ -283,11 +288,6 @@ input[type=range] { accent-color: var(--accent); }
 .loader-note { color: var(--ink-2); font-size: 14px; }
 
 @keyframes bl-spin { to { transform: rotate(360deg); } }
-.bl-spinner {
-    width: 44px; height: 44px; border-radius: 50%;
-    border: 3px solid rgba(242, 240, 230, .18); border-top-color: var(--accent);
-    animation: bl-spin .8s linear infinite;
-}
 .bl-spinner-sm {
     display: inline-block; width: 14px; height: 14px; border-radius: 50%;
     border: 2px solid rgba(31, 49, 46, .3); border-top-color: currentColor;
@@ -1597,11 +1597,200 @@ input[type=range] { accent-color: var(--accent); }
 }
 
 /* --------------------------------------------------------------------------
+   Motion and effects
+   Quick to answer, slow to settle: one easing curve, nothing waits on an
+   animation before it can be clicked, and "reduce motion" turns it all off.
+   -------------------------------------------------------------------------- */
+@keyframes fx-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes fx-fade { from { opacity: 0; } }
+@keyframes fx-pop  { from { opacity: 0; transform: scale(.85); } }
+
+/* The last of the light, glowing above the nav */
+body {
+    background: radial-gradient(70% 520px at 50% -170px, rgba(245, 204, 114, .075), transparent 72%) no-repeat, var(--bg);
+}
+::selection { background: rgba(245, 204, 114, .85); color: var(--on-accent); }
+html { scrollbar-color: var(--line) var(--bg); }
+
+/* Links: the underline settles in on hover */
+a, .link-btn {
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+    transition: color .2s, text-decoration-color .2s;
+}
+a:hover, .link-btn:hover { text-decoration-color: currentColor; }
+
+/* Each page's sections rise into place, one after another. Animations fill
+   backwards only, so nothing is left transformed once they end. */
+.page > * { animation: fx-rise .8s var(--ease-out) backwards; }
+/* Only the first sections wait their turn: steps that scripts reveal later rise at once */
+.page > :nth-child(2) { animation-delay: .07s; }
+.page > :nth-child(3) { animation-delay: .14s; }
+/* Maps only fade: Leaflet measures its box, so nothing above a map moves */
+.page > :has(#map, #nearby-map, #mig-map) { animation-name: fx-fade; }
+.page > .to-top, .to-top.is-visible { animation: fx-pop .35s var(--ease-out) backwards; }
+
+/* Results arrive as a quick cascade */
+@keyframes fx-tile { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+#species-grid > .tile { animation: fx-tile .6s var(--ease-out) backwards; }
+@supports (animation-delay: calc(sibling-index() * 1ms)) {
+    #species-grid > .tile { animation-delay: calc(min(sibling-index(), 10) * 35ms); }
+}
+
+/* Photos fade in once they have loaded, instead of painting in strips
+   (base.html marks each loaded photo; without scripts they simply show) */
+:is(.tile-photo, .species-photo) img { transition: opacity .7s ease, transform 1s var(--ease-out); }
+.fx-js :is(.tile-photo, .species-photo) img:not(.fx-shown) { opacity: 0; transform: scale(1.04); }
+
+/* Nav */
+.site-links a, .nav-account { transition: background-color .2s, border-color .2s, color .2s; }
+.wordmark img { transform-origin: 50% 100%; }
+@keyframes fx-hop {
+    0%, 100% { transform: none; }
+    30%      { transform: translateY(-5px) rotate(-7deg); }
+    55%      { transform: translateY(0) rotate(0); }
+    70%      { transform: translateY(-1.5px); }
+}
+
+/* Controls */
+.btn { transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s, transform .25s var(--ease-out); }
+.btn:active:not([disabled]) { transform: scale(.97); }
+.chip { transition: border-color .2s, background-color .2s, color .2s, transform .2s var(--ease-out); }
+.chip:active { transform: scale(.96); }
+.text-input, .select { transition: border-color .2s, box-shadow .25s; }
+.to-top { transition: background-color .2s, transform .35s var(--ease-out); }
+
+/* Primary buttons: "Tamaya", after Codrops' Button Styles Inspiration
+   (https://github.com/codrops/ButtonStylesInspiration, by Mary Lou), re-made in
+   LeBird's own CSS with no extra markup, so labels that scripts rewrite keep
+   working and screen readers hear each label once. On hover or keyboard focus
+   the amber pill splits along its middle: the halves slide up and down and leave
+   amber text in an amber outline. */
+@media (forced-colors: none) {
+    .btn-primary,
+    .btn-primary:hover {
+        border-color: var(--accent);
+        background-color: transparent;
+        background-image: linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent));
+        background-size: 100% 51%;
+        background-position: 0 0, 0 100%;
+        background-repeat: no-repeat;
+        background-origin: border-box;
+        color: var(--on-accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .btn-primary {
+        transition: background-position .55s var(--ease-out), color .25s, transform .25s var(--ease-out), opacity .2s;
+    }
+    .btn-primary:focus-visible:not([disabled]) { background-position: 0 -110%, 0 210%; color: var(--accent); }
+    @media (hover: hover) and (pointer: fine) {
+        .btn-primary:hover:not([disabled]) { background-position: 0 -110%, 0 210%; color: var(--accent); }
+    }
+
+    /* Where the browser can, the label splits too: its dark halves leave with
+       the panels, uncovering the amber label beneath. Layers, top to bottom: the
+       label's top and bottom halves, the amber label, the top and bottom panels.
+       Firefox paints a text-clipped layer that sits over other layers as a solid
+       block, hiding the label, so it keeps the colour change above (it is the
+       browser that knows -moz-appearance). */
+    @supports ((background-clip: text, border-box) or (-webkit-background-clip: text, border-box)) and (not (-moz-appearance: none)) {
+        .btn-primary,
+        .btn-primary:hover {
+            background-image:
+                linear-gradient(var(--on-accent), var(--on-accent)),
+                linear-gradient(var(--on-accent), var(--on-accent)),
+                linear-gradient(var(--accent), var(--accent)),
+                linear-gradient(var(--accent), var(--accent)),
+                linear-gradient(var(--accent), var(--accent));
+            background-size: 100% 51%, 100% 51%, 100% 100%, 100% 51%, 100% 51%;
+            background-position: 0 0, 0 100%, 0 0, 0 0, 0 100%;
+            -webkit-background-clip: text, text, text, border-box, border-box;
+            background-clip: text, text, text, border-box, border-box;
+            -webkit-text-fill-color: transparent;   /* color still paints spinners and icons */
+        }
+        .btn-primary:focus-visible:not([disabled]) { background-position: 0 -110%, 0 210%, 0 0, 0 -110%, 0 210%; }
+        @media (hover: hover) and (pointer: fine) {
+            .btn-primary:hover:not([disabled]) { background-position: 0 -110%, 0 210%, 0 0, 0 -110%, 0 210%; }
+        }
+    }
+}
+
+/* Cards lift towards the pointer; a tile's photo eases in closer */
+@media (hover: hover) and (pointer: fine) {
+    .tile, .guide-item, .recent-item {
+        transition: border-color .2s, background-color .2s, transform .45s var(--ease-out), box-shadow .45s var(--ease-out);
+    }
+    .tile:is(:hover, :focus-visible), .guide-item:is(:hover, :focus-visible), .recent-item:is(:hover, :focus-visible) {
+        transform: translateY(-4px); box-shadow: var(--shadow-lift);
+    }
+    .tile:hover .tile-photo img { transform: scale(1.045); }
+    .to-top:hover { transform: translateY(-3px); }
+    .wordmark:hover img { animation: fx-hop .7s var(--ease-soft); }
+}
+
+/* Home: the hero's "first light." catches the light once (not in high contrast,
+   which drops the gradient the words are painted with) */
+@media (forced-colors: none) {
+    @supports (background-clip: text) or (-webkit-background-clip: text) {
+        .planner-hero .display em {
+            padding-inline-end: .1em; margin-inline-end: -.1em;   /* room for the italic's overhang */
+            background: linear-gradient(105deg, var(--accent) 42%, #fff4d8 50%, var(--accent) 58%) 100% 0 / 250% 100% no-repeat;
+            -webkit-background-clip: text; background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: fx-first-light 1.8s cubic-bezier(.4, 0, .3, 1) .9s;   /* the band just clears the words at each end */
+        }
+    }
+}
+@keyframes fx-first-light { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Disclosures open and close smoothly (and still close) */
+@supports selector(::details-content) {
+    details { interpolate-size: allow-keywords; }   /* lets the content's height animate to auto */
+    details::details-content {
+        block-size: 0; min-block-size: 0;   /* also when a details is a flex box (.more-birds) */
+        overflow: clip; overflow-clip-margin: 6px;
+        transition: block-size .4s var(--ease-out), content-visibility .4s allow-discrete;
+    }
+    details[open]::details-content { block-size: auto; }
+}
+
+/* Page loader: the LeBird bird hops while the page is gathered */
+#page-loader.visible { animation: fx-fade .3s ease backwards; }
+.loader-bird { position: relative; width: 76px; height: 70px; display: flex; align-items: flex-end; justify-content: center; }
+.loader-bird img { width: 64px; height: auto; transform-origin: 50% 100%; animation: fx-loader-hop 1.1s infinite; }
+.loader-bird::after {
+    content: ""; position: absolute; left: 50%; bottom: -5px; width: 40px; height: 6px; margin-left: -20px;
+    border-radius: 50%; background: rgba(8, 18, 16, .5); animation: fx-loader-shadow 1.1s infinite;
+}
+@keyframes fx-loader-hop {
+    0%       { transform: translateY(0) scale(1.06, .94); animation-timing-function: cubic-bezier(.3, .7, .4, 1); }
+    32%      { transform: translateY(-18px) scale(.97, 1.03) rotate(-5deg); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+    58%      { transform: translateY(0) scale(1.06, .94); animation-timing-function: ease-out; }
+    70%, 100% { transform: none; }
+}
+@keyframes fx-loader-shadow {
+    0%       { transform: scale(1); opacity: 1; animation-timing-function: cubic-bezier(.3, .7, .4, 1); }
+    32%      { transform: scale(.55); opacity: .45; animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+    58%, 100% { transform: scale(1); opacity: 1; }
+}
+
+/* Moving between pages cross-fades, and the amber "you are here" pill glides to
+   the new page's link (base.html drops its name when it is off screen) */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }
+.site-nav [aria-current="page"] { view-transition-name: fx-here; }
+::view-transition-group(fx-here) { animation-duration: .5s; animation-timing-function: var(--ease-out); }
+::view-transition-old(fx-here), ::view-transition-new(fx-here) {
+    block-size: 100%; inline-size: auto; inset-inline: 0; margin-inline: auto;   /* unstretched, centred */
+}
+
+/* --------------------------------------------------------------------------
    Reduced motion
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         animation-duration: .01ms !important; animation-iteration-count: 1 !important;
         transition-duration: .01ms !important; scroll-behavior: auto !important;
+        animation-delay: 0s !important;
     }
+    @view-transition { navigation: none; }
 }

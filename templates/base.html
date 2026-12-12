@@ -21,7 +21,7 @@
 <a class="skip-link" href="#main">Skip to content</a>
 
 <div id="page-loader" role="status" aria-live="polite">
-    <div class="bl-spinner"></div>
+    <div class="loader-bird" aria-hidden="true"><img src="{% static 'img/lebird-mark.svg' %}" alt="" width="64" height="55"></div>
     <div id="loader-msg">Loading…</div>
     <div class="loader-note">Gathering sightings and light for this place. This usually takes 3 to 8 seconds.</div>
 </div>
@@ -35,6 +35,27 @@ function showLoader(msg) {
 window.addEventListener("pageshow", function(e) {
     if (e.persisted) document.getElementById("page-loader").classList.remove("visible");
 });
+// Effects ("Motion and effects" in birdlens.css): photos fade in once they have loaded
+document.documentElement.classList.add("fx-js");
+function fxShown(e) { if (e.target.tagName === "IMG") e.target.classList.add("fx-shown"); }
+document.addEventListener("load", fxShown, true);
+document.addEventListener("error", fxShown, true);
+// Between pages the "you are here" pill glides to its new link, but only when all of
+// it shows (on a phone the links scroll sideways, and the glide ignores that clipping)
+// and the loader isn't covering it; otherwise it just fades with the page
+function fxPill(e) {
+    var here = document.querySelector('.site-nav [aria-current="page"]');
+    if (!here || !e.viewTransition) return;
+    var r = here.getBoundingClientRect();
+    var row = here.closest(".site-links");
+    var v = row ? row.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+    var shown = r.top >= 0 && r.bottom <= window.innerHeight
+        && r.left >= Math.max(v.left, 0) - 1 && r.right <= Math.min(v.right, window.innerWidth) + 1;
+    var covered = document.getElementById("page-loader").classList.contains("visible");
+    here.style.viewTransitionName = shown && !covered ? "" : "none";
+}
+window.addEventListener("pageswap", fxPill);
+window.addEventListener("pagereveal", fxPill);
 </script>
 
 <header class="site-nav">
