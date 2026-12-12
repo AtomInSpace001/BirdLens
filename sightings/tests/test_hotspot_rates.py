@@ -1,21 +1,9 @@
 """How often each eBird hotspot's checklists reported a bird, from tiny
 rates_hs.parquet and denom_hs.parquet files written for each test."""
-import tempfile
-from pathlib import Path
-from unittest import mock
+from django.test import SimpleTestCase
 
-import duckdb
-from django.test import SimpleTestCase, override_settings
-
+from core.testing import DataFolderMixin, write_parquet
 from sightings.services import hotspot_rates as hr
-
-
-def write(folder, name, columns, rows):
-    con = duckdb.connect()
-    con.execute(f"CREATE TABLE t ({columns})")
-    con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
-    con.execute(f"COPY t TO '{(Path(folder) / name).as_posix()}' (FORMAT parquet)")
-    con.close()
 
 
 DENOM = [("L1", 20, 120), ("L2", 20, 60), ("L3", 20, 30), ("L1", 21, 100)]
@@ -28,22 +16,16 @@ RATES = [
 ]
 
 
-class HotspotRatesTests(SimpleTestCase):
+class HotspotRatesTests(DataFolderMixin, SimpleTestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.folder = folder.name
-        patch = override_settings(BIRDLENS_DATA_DIR=self.folder)
-        patch.enable()
-        self.addCleanup(patch.disable)
-        cache = mock.patch.object(hr, "_cache", {})
-        cache.start()
-        self.addCleanup(cache.stop)
+        super().setUp()
+        self.start_clean(hr, _cache={})
 
     def write_files(self):
-        write(self.folder, hr.DENOM_FILE, '"LOCALITY ID" VARCHAR, wk BIGINT, checklists BIGINT', DENOM)
-        write(self.folder, hr.RATES_FILE,
-              'species VARCHAR, "LOCALITY ID" VARCHAR, wk INTEGER, detections BIGINT, checklists BIGINT', RATES)
+        write_parquet(self.data_dir / hr.DENOM_FILE, '"LOCALITY ID" VARCHAR, wk BIGINT, checklists BIGINT', DENOM)
+        write_parquet(
+            self.data_dir / hr.RATES_FILE,
+            'species VARCHAR, "LOCALITY ID" VARCHAR, wk INTEGER, detections BIGINT, checklists BIGINT', RATES)
 
     def test_every_hotspot_in_the_week_with_the_birds_reports(self):
         self.write_files()
@@ -75,5 +57,5 @@ class HotspotRatesTests(SimpleTestCase):
     def test_answers_are_cached(self):
         self.write_files()
         first = hr.get_hotspot_rates(["Willet"], 20)
-        (Path(self.folder) / hr.RATES_FILE).unlink()
+        (self.data_dir / hr.RATES_FILE).unlink()
         self.assertEqual(hr.get_hotspot_rates(["Willet"], 20), first)

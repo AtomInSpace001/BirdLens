@@ -1,0 +1,38 @@
+{% comment %}
+What the maps load in their page's head: Leaflet, and window.LeBirdMap with what they
+share. With vector=True, also MapLibre, for a basemap drawn from Stadia's vector styles.
+{% endcomment %}
+{% load static %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}" />
+<script src="{% static 'vendor/leaflet-1.9.4/leaflet.js' %}"></script>
+{% if vector %}
+<link rel="stylesheet" href="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.css' %}" />
+<script src="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.js' %}"></script>
+<script src="{% static 'vendor/maplibre-gl-leaflet-0.1.4/leaflet-maplibre-gl.js' %}"></script>
+{% endif %}
+<script>
+window.LeBirdMap = {
+    ATTRIBUTION:
+        '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
+        '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    // Share of checklists, light to dark: one hue, checked against the light basemap
+    // with the dataviz palette validator
+    SHARES: [
+        { from: 0,  label: "under 2%", color: "#8fa8db" },
+        { from: 2,  label: "2–5%",     color: "#6c8acb" },
+        { from: 5,  label: "5–15%",    color: "#5072ba" },
+        { from: 15, label: "15–30%",   color: "#3d5a99" },
+        { from: 30, label: "30%+",     color: "#1f3166" }
+    ],
+    KM_PER_MILE: 1.609344,
+    // Whether a vector basemap can be drawn: its code loaded, and the browser has WebGL
+    canDrawVector: function() {
+        if (!window.maplibregl || !L.maplibreGL) return false;
+        try {
+            var c = document.createElement("canvas");
+            return !!(c.getContext("webgl2") || c.getContext("webgl"));
+        } catch (e) { return false; }
+    }
+};
+</script>

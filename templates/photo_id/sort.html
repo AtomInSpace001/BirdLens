@@ -13,10 +13,7 @@
 </header>
 
 {% if not available %}
-<section class="card pid-off" aria-labelledby="pid-off-h">
-    <h2 class="subheading" id="pid-off-h">Photo ID isn't set up on this server</h2>
-    <p class="muted">Its model files aren't here yet. Whoever runs this LeBird can make them with <code>scripts/build_photo_id.py</code>; the README says how.</p>
-</section>
+{% include "partials/photo_id_off.html" %}
 {% else %}
 <section class="card pid-off" id="srt-unsupported" aria-labelledby="srt-unsupported-h" hidden>
     <h2 class="subheading" id="srt-unsupported-h">Sorting a folder needs Chrome or Edge on a computer</h2>
@@ -35,20 +32,7 @@
     <section class="card pid-step" id="srt-step-place" aria-labelledby="srt-place-h" hidden>
         <h2 class="pid-step-title" id="srt-place-h"><span class="pid-step-num">2</span> Where were they taken? <span class="muted pid-step-optional">Optional</span></h2>
         <p class="muted">A photo with a place in it uses its own. For the others, a place favours birds reported there at the time of year each photo was taken.</p>
-        <p class="pid-place-line"><span id="srt-place-text">No place.</span>
-            <button type="button" class="link-btn" id="srt-place-change" aria-expanded="false" aria-controls="srt-place-form">Add a place</button></p>
-        <form class="pid-place-form" id="srt-place-form" autocomplete="off" novalidate hidden>
-            <label class="sr-only" for="srt-place-input">Where the photos were taken</label>
-            <div class="search-row search-pill">
-                <div class="combo">
-                    <input id="srt-place-input" class="text-input" type="text" placeholder="City, park, or address"
-                           aria-autocomplete="list" aria-controls="srt-place-suggestions">
-                    <div id="srt-place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
-                </div>
-            </div>
-            <p class="muted small">LeBird sends the place rounded to about 10 km.</p>
-            <button type="button" class="link-btn" id="srt-place-none" hidden>Don't use a place</button>
-        </form>
+        {% include "partials/photo_id_place.html" with id="srt" label="Where the photos were taken" start="No place." note="LeBird sends the place rounded to about 10 km." %}
     </section>
 
     <section class="card pid-step" id="srt-step-identify" aria-labelledby="srt-identify-h" hidden>
@@ -172,7 +156,7 @@
     app.hidden = false;
 
     const PID = window.BirdLensPhotoId;
-    const Places = window.BirdLensPlaces;
+    const el = LeBird.el;
     const CFG = JSON.parse(document.getElementById("srt-config").textContent);
     const BIRDS = JSON.parse(document.getElementById("srt-birds").textContent);   // [common, scientific]
     const csrf = document.querySelector('meta[name="photo-id-csrf"]').content;
@@ -185,9 +169,7 @@
     const pickBtn = $("srt-pick"), folderSummary = $("srt-folder-summary"), folderStatus = $("srt-folder-status");
     const stepPlace = $("srt-step-place"), stepIdentify = $("srt-step-identify"), stepReview = $("srt-step-review");
     const stepSort = $("srt-step-sort"), doneEl = $("srt-done");
-    const placeText = $("srt-place-text"), placeChange = $("srt-place-change"), placeForm = $("srt-place-form");
-    const placeInput = $("srt-place-input"), placeNone = $("srt-place-none");
-    const startBtn = $("srt-start"), progressEl = $("srt-progress"), bar = $("srt-bar");
+    const placeChange = $("srt-place-change"), startBtn = $("srt-start"), progressEl = $("srt-progress"), bar = $("srt-bar");
     const progressText = $("srt-progress-text"), progressNote = $("srt-progress-note"), stopBtn = $("srt-stop");
     const runStatus = $("srt-run-status"), runChoices = $("srt-run-choices");
     const reviewNote = $("srt-review-note"), groupsEl = $("srt-groups"), birdList = $("srt-bird-list");
@@ -211,23 +193,14 @@
     const BIRD_BY_NAME = new Map(BIRDS.map((b) => [b[0].toLowerCase(), {common: b[0], sci: b[1]}]));
 
     // ---- Small helpers ----
-    function el(tag, cls, text) {
-        const e = document.createElement(tag);
-        if (cls) e.className = cls;
-        if (text !== undefined) e.textContent = text;
-        return e;
-    }
     function plural(n, one, many) { return n.toLocaleString() + " " + (n === 1 ? one : (many || one + "s")); }
     function quoted(name) { return "“" + name + "”"; }
     function pct(score) { return score < 0.005 ? "under 1%" : Math.round(score * 100) + "%"; }
     function birdUrl(sci) { return CFG.birdUrl.replace("SCI", encodeURIComponent(sci)); }
     function ebirdUrl(sci) { return CFG.ebirdUrl.replace("SCI", encodeURIComponent(sci)); }
-    function localDay(d) {
-        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    }
     function stamp() {
         const d = new Date();
-        return localDay(d) + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+        return LeBird.day(d) + " " + LeBird.two(d.getHours()) + ":" + LeBird.two(d.getMinutes());
     }
     function duration(seconds) {
         if (seconds < 60) return Math.max(5, Math.round(seconds / 5) * 5) + " seconds";
@@ -237,11 +210,6 @@
         return plural(h, "hour") + (m ? " " + plural(m, "minute") : "");
     }
     function stopError(message) { const e = new Error(message); e.stop = true; return e; }
-    function canvasBlob(canvas, type, quality) {
-        return new Promise((resolve, reject) => {
-            canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The photo couldn't be read."))), type, quality);
-        });
-    }
     async function postJson(url, data) {
         const r = await fetch(url, {method: "POST", body: JSON.stringify(data), credentials: "same-origin",
                                     headers: {"Content-Type": "application/json", "X-CSRFToken": csrf}});
@@ -325,33 +293,8 @@
     });
 
     // ---- 2. The place ----
-    function showPlace() {
-        placeText.textContent = place ? "Place: " + place.name.replace(/, United States$/, "") + "." : "No place.";
-        placeChange.textContent = place ? "Change" : "Add a place";
-        placeNone.hidden = !place;
-    }
-    function closePlaceForm() {
-        LeBirdFx.unfold(placeForm, false);
-        placeChange.setAttribute("aria-expanded", "false");
-    }
-    placeChange.addEventListener("click", () => {
-        const open = placeChange.getAttribute("aria-expanded") !== "true";
-        LeBirdFx.unfold(placeForm, open);
-        placeChange.setAttribute("aria-expanded", open ? "true" : "false");
-        if (open) placeInput.focus();
-    });
-    Places.attach({
-        input: placeInput,
-        list: $("srt-place-suggestions"),
-        onPick: (p) => {
-            place = {name: p.name, lat: p.lat, lon: p.lon};
-            Places.record({name: p.name, lat: p.lat, lon: p.lon});
-            closePlaceForm();
-            showPlace();
-        },
-    });
-    placeForm.addEventListener("submit", (e) => e.preventDefault());
-    placeNone.addEventListener("click", () => { place = null; closePlaceForm(); showPlace(); });
+    const showPlace = BirdLensPhotoPlace("srt", (p) => { place = p; },
+        (p) => (p ? "Place: " + p.name.replace(/, United States$/, "") + "." : "No place."));
 
     // ---- 3. The models ----
     function runMode() { return document.querySelector('input[name="srt-run"]:checked').value; }
@@ -518,7 +461,7 @@
         const ctx = c.getContext("2d");
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(source, 0, 0, c.width, c.height);
-        return URL.createObjectURL(await canvasBlob(c, "image/jpeg", 0.8));
+        return URL.createObjectURL(await PID.canvasBlob(c, "image/jpeg", 0.8));
     }
 
     // One photo, framed exactly as the one-photo page frames it: the bird the
@@ -528,7 +471,7 @@
         let exif = {};
         try { exif = PID.readExif(await file.slice(0, 256 * 1024).arrayBuffer()) || {}; } catch (e) { exif = {}; }
         item.day = exif.date || "";
-        item.fileDay = localDay(new Date(file.lastModified));
+        item.fileDay = LeBird.day(new Date(file.lastModified));
         if (exif.lat !== null && exif.lat !== undefined) item.spot = PID.roundPlace(exif.lat, exif.lon);
         else item.spot = place ? PID.roundPlace(place.lat, place.lon) : null;
         const bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
@@ -569,7 +512,7 @@
     }
 
     async function identifyOnServer(item, prepared) {
-        const blob = await canvasBlob(prepared.square, "image/png");
+        const blob = await PID.canvasBlob(prepared.square, "image/png");
         const url = CFG.identifyUrl + "?" + new URLSearchParams(Object.assign({refs: "0"}, query(item, prepared.box)));
         for (let attempt = 0; ; attempt++) {
             let r;
@@ -1128,7 +1071,7 @@
         window.scrollTo({top: 0, behavior: "smooth"});
     });
 
-    showPlace();
+    showPlace(null);
     describeRun();
 }());
 </script>

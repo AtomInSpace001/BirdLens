@@ -1,23 +1,18 @@
 """Checklists inside each park in the four weeks around a day, from a tiny
 checklist_points.parquet written for each test."""
-import tempfile
 from datetime import date
 from pathlib import Path
 
-import duckdb
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
+from core.testing import DataFolderMixin, write_parquet
 from sightings.services import park_checklists as pc
 
 
 def write_points(folder, rows):
     """checklist_points.parquet from (lat_e3, lon_e3, wk, checklists) rows."""
     path = Path(folder) / pc.POINTS_FILE
-    con = duckdb.connect()
-    con.execute("CREATE TABLE p (lat_e3 INTEGER, lon_e3 INTEGER, wk UTINYINT, checklists UINTEGER)")
-    con.executemany("INSERT INTO p VALUES (?, ?, ?, ?)", rows)
-    con.execute(f"COPY p TO '{path.as_posix()}' (FORMAT parquet)")
-    con.close()
+    write_parquet(path, "lat_e3 INTEGER, lon_e3 INTEGER, wk UTINYINT, checklists UINTEGER", rows)
     return path
 
 
@@ -48,14 +43,10 @@ class WindowTests(SimpleTestCase):
         self.assertEqual(pc.window_weeks(date(2026, 12, 31)), [1, 50, 51, 52])
 
 
-class CountTests(SimpleTestCase):
+class CountTests(DataFolderMixin, SimpleTestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        write_points(folder.name, POINTS)
-        patch = override_settings(BIRDLENS_DATA_DIR=folder.name)
-        patch.enable()
-        self.addCleanup(patch.disable)
+        super().setUp()
+        write_points(self.data_dir, POINTS)
 
     def test_counts_places_inside_the_park_in_the_four_weeks(self):
         self.assertEqual(pc.count_checklists({"Tiger Mountain": [[OUTER]]}, WEEK_20), {"Tiger Mountain": 5 + 11 + 2 + 3})
@@ -102,9 +93,8 @@ class PlaceCountTests(CountTests):
         self.assertEqual(pc.count_at_places([], WEEK_20), [])
 
 
-class NoDataTests(SimpleTestCase):
+class NoDataTests(DataFolderMixin, SimpleTestCase):
     def test_no_file_means_no_counts(self):
-        with tempfile.TemporaryDirectory() as folder, override_settings(BIRDLENS_DATA_DIR=folder):
-            self.assertFalse(pc.available())
-            self.assertIsNone(pc.count_checklists({"Tiger Mountain": [[OUTER]]}, WEEK_20))
-            self.assertIsNone(pc.count_at_places([(38.95, -74.918)], WEEK_20))
+        self.assertFalse(pc.available())
+        self.assertIsNone(pc.count_checklists({"Tiger Mountain": [[OUTER]]}, WEEK_20))
+        self.assertIsNone(pc.count_at_places([(38.95, -74.918)], WEEK_20))

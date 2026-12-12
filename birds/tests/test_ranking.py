@@ -1,12 +1,9 @@
 """Ranking helpers: bird categories, photo appeal and the no-water penalty."""
+import json
 from unittest import mock
 
 import requests
 from django.test import SimpleTestCase
-
-from locations.services import habitat
-
-import json
 
 from birds.utils import (
     FAMILY_GROUPS,
@@ -19,6 +16,9 @@ from birds.utils import (
     get_species_category,
     is_waterbird,
 )
+from core.lookups import FAILURE_BACKOFF_SECONDS
+from core.testing import fake_response
+from locations.services import habitat
 
 
 class CategoryTests(SimpleTestCase):
@@ -134,18 +134,14 @@ class WaterCheckTests(SimpleTestCase):
     """The OpenStreetMap lookup that decides whether there's water nearby."""
 
     def setUp(self):
-        for patcher in (mock.patch.object(habitat, "_cache", {}),
-                        mock.patch.object(habitat, "_failed_at", {}),
-                        mock.patch("locations.services.habitat.requests.post")):
-            started = patcher.start()
-            self.addCleanup(patcher.stop)
-        self.post = started
+        habitat._lookups.clear()
+        self.addCleanup(habitat._lookups.clear)
+        patcher = mock.patch("locations.services.habitat.requests.post")
+        self.post = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def respond(self, total):
-        response = mock.Mock()
-        response.json.return_value = {"elements": [{"tags": {"total": str(total)}}]}
-        response.raise_for_status.return_value = None
-        self.post.return_value = response
+        self.post.return_value = fake_response({"elements": [{"tags": {"total": str(total)}}]})
 
     def test_reports_whether_water_is_nearby(self):
         self.respond(3)
@@ -168,9 +164,9 @@ class WaterCheckTests(SimpleTestCase):
     def test_failed_lookups_are_retried_after_the_backoff(self):
         self.post.side_effect = requests.ConnectionError("Overpass unreachable")
         habitat.check_water_habitat(35.0, -110.0, 8)
-        later = habitat._failed_at[(35.0, -110.0, 8)] + habitat.FAILURE_BACKOFF_SECONDS + 1
+        later = habitat._lookups._failed_at[(35.0, -110.0, 8)] + FAILURE_BACKOFF_SECONDS + 1
         self.respond(0)
         self.post.side_effect = None
-        with mock.patch("locations.services.habitat.time.monotonic", return_value=later):
+        with mock.patch("core.lookups.time.monotonic", return_value=later):
             self.assertFalse(habitat.check_water_habitat(35.0, -110.0, 8))
         self.assertEqual(self.post.call_count, 2)

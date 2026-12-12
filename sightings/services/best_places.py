@@ -19,11 +19,11 @@ from pathlib import Path
 
 import duckdb
 
+from core.geo import distance_km
 from core.lookups import LookupCache
 
-from .ebird import _distance_km
-from .hotspot_rates import MIN_CHECKLISTS, RATES_FILE, _path
-from .local_rates import NOT_COVERED
+from .hotspot_rates import MIN_CHECKLISTS, RATES_FILE
+from .local_rates import covered_names, data_file
 
 NAMES_FILE = "hotspot_names.parquet"
 Z = 2.576              # the low end of a 99% interval
@@ -100,19 +100,16 @@ def rank_hotspots(names) -> list[dict] | None:
 
     names: the bird's names in the dataset, summed. None for birds the data
     can't measure (NOT_COVERED). Raises without the file or on a read error."""
-    names = sorted({name for name in names if name and name not in NOT_COVERED})
+    names = covered_names(names)
     if not names:
         return None
-    con = duckdb.connect()
-    try:
+    with duckdb.connect() as con:
         rows = con.execute(
             f"""SELECT "LOCALITY ID", wk, SUM(detections)::BIGINT, MAX(checklists)::BIGINT
                 FROM read_parquet(?) WHERE species IN ({", ".join("?" * len(names))})
                 GROUP BY 1, 2 HAVING MAX(checklists) >= ?""",
-            [_path(RATES_FILE), *names, MIN_CHECKLISTS],
+            [data_file(RATES_FILE), *names, MIN_CHECKLISTS],
         ).fetchall()
-    finally:
-        con.close()
     by_hotspot: dict[str, dict[int, tuple[int, int]]] = {}
     for loc, wk, d, n in rows:
         by_hotspot.setdefault(loc, {})[int(wk)] = (int(d), int(n))
@@ -127,27 +124,31 @@ def rank_hotspots(names) -> list[dict] | None:
     return ranked
 
 
+def _names_version() -> tuple[int, int] | None:
+    """What tells one names file from the next: its size and time. None without it."""
+    try:
+        stat = Path(data_file(NAMES_FILE)).stat()
+    except OSError:
+        return None
+    return stat.st_size, stat.st_mtime_ns
+
+
 def hotspot_names() -> dict[str, dict] | None:
     """{loc_id: {"name", "lat", "lon", "state_code", "state"}} for every
     hotspot in the data, read once per process (again when the file changes).
     None without the file or on a read error."""
     global _names, _names_key
-    path = Path(_path(NAMES_FILE))
-    try:
-        stat = path.stat()
-    except OSError:
+    key = _names_version()
+    if key is None:
         return None
-    key = (stat.st_size, stat.st_mtime_ns)
     with _names_lock:
         if _names is None or _names_key != key:
-            con = duckdb.connect()
             try:
-                rows = con.execute("SELECT loc_id, name, state_code, lat, lon FROM read_parquet(?)",
-                                   [str(path)]).fetchall()
+                with duckdb.connect() as con:
+                    rows = con.execute("SELECT loc_id, name, state_code, lat, lon FROM read_parquet(?)",
+                                       [data_file(NAMES_FILE)]).fetchall()
             except duckdb.Error:
                 return None
-            finally:
-                con.close()
             _names = {
                 loc: {"name": name, "state_code": code, "state": STATES.get(code.removeprefix("US-"), ""),
                       "lat": lat, "lon": lon}
@@ -161,9 +162,8 @@ def places_available(names) -> bool:
     """Whether get_best_places can answer for the bird: one of its names is
     one the data measures, and the hotspot and names files are there. Only
     looks at the files, so a page can ask before offering the places."""
-    if not any(name and name not in NOT_COVERED for name in names):
-        return False
-    return all(Path(_path(name)).is_file() for name in (RATES_FILE, NAMES_FILE))
+    return bool(covered_names(names)) and all(
+        Path(data_file(name)).is_file() for name in (RATES_FILE, NAMES_FILE))
 
 
 def get_best_places(names, shown: int = SHOWN) -> dict | None:
@@ -173,12 +173,7 @@ def get_best_places(names, shown: int = SHOWN) -> dict | None:
     birds the data can't measure, or on a read error. Kept a day per bird,
     and asked again as soon as the names file changes."""
     names = tuple(sorted({name for name in names if name}))
-    try:
-        stat = Path(_path(NAMES_FILE)).stat()
-        stamp = (stat.st_size, stat.st_mtime_ns)
-    except OSError:
-        stamp = None
-    return _best.lookup((names, shown, stamp), _find_best_places, names, shown)
+    return _best.lookup((names, shown, _names_version()), _find_best_places, names, shown)
 
 
 def _find_best_places(names, shown: int) -> dict | None:
@@ -191,7 +186,7 @@ def _find_best_places(names, shown: int) -> dict | None:
         info = named.get(h["loc_id"])
         if not info or CLOSED.search(info["name"]):
             continue
-        if any(_distance_km(info["lat"], info["lon"], p["lat"], p["lon"]) < MIN_APART_KM for p in places):
+        if any(distance_km(info["lat"], info["lon"], p["lat"], p["lon"]) < MIN_APART_KM for p in places):
             continue
         places.append({**h, **info})
         if len(places) >= shown:

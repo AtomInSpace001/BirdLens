@@ -44,13 +44,13 @@
             <input type="hidden" name="date" value="{{ target_date }}">
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
             {% if trip_saved %}
-            <a class="btn btn-quiet save-trip is-saved" href="{% url 'users:account' %}#trips"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Trip saved</a>
+            <a class="btn btn-quiet save-trip is-saved" href="{% url 'users:account' %}#trips">{% icon "bookmark-filled" %}Trip saved</a>
             {% else %}
-            <button type="submit" class="btn btn-quiet save-trip"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Save trip</button>
+            <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Save trip</button>
             {% endif %}
         </form>
         {% else %}
-        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Save trip</a>
+        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">{% icon "bookmark" %}Save trip</a>
         {% endif %}
         <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
     </div>
@@ -210,17 +210,17 @@ function _cardVisible(el) {
     return el.dataset.cat === _fVal;
 }
 
-function applyFilter(btn) {
-    _fType = btn.dataset.filterType;
-    _fVal  = btn.dataset.cat;
-    document.querySelectorAll(".cat-btn").forEach(function(b) {
-        var on = (b === btn);
-        b.classList.toggle("is-selected", on);
-        b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
+function showMatching() {
     document.querySelectorAll(".species-card-link").forEach(function(el) {
         el.style.display = _cardVisible(el) ? "" : "none";
     });
+}
+
+function applyFilter(btn) {
+    _fType = btn.dataset.filterType;
+    _fVal  = btn.dataset.cat;
+    document.querySelectorAll(".cat-btn").forEach(function(b) { LeBird.press(b, b === btn); });
+    showMatching();
 }
 
 document.addEventListener("DOMContentLoaded", function() {
@@ -310,9 +310,7 @@ document.addEventListener("DOMContentLoaded", function() {
     window.addEventListener("resize", function() { clearTimeout(rt); rt = setTimeout(resolveCollisions, 120); });
 
     // "Now" marker — only when the planned day is today (at the location)
-    var t = new Date();
-    var todayStr = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
-    if (d.targetDate !== todayStr) return;
+    if (d.targetDate !== LeBird.today()) return;
 
     var statusEl = document.getElementById("now-status");
     var marker = document.createElement("div");
@@ -365,14 +363,9 @@ document.addEventListener("DOMContentLoaded", function() {
     var noMore    = document.getElementById("no-more");
     var errBox    = document.getElementById("birds-error");
     var heading   = document.getElementById("total-count");
-
-    function esc(s) {
-        return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
-                        .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-    }
+    var esc = LeBird.esc;
     var CONF = { high: 3, medium: 2, low: 1 };
-    var CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    var BOOKMARK = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+    var CHECK = '{% icon "check" %}', BOOKMARK = '{% icon "bookmark-filled" %}';
 
     // Signed in: the birds this person has found and wants to see, by scientific name
     var MY_BIRDS_URL = {% if user.is_authenticated %}"{% url 'users:my_birds' %}"{% else %}null{% endif %};
@@ -396,11 +389,8 @@ document.addEventListener("DOMContentLoaded", function() {
     }
     document.getElementById("hide-found").addEventListener("click", function() {
         _hideFound = !_hideFound;
-        this.setAttribute("aria-pressed", _hideFound ? "true" : "false");
-        this.classList.toggle("is-selected", _hideFound);
-        document.querySelectorAll(".species-card-link").forEach(function(el) {
-            el.style.display = _cardVisible(el) ? "" : "none";
-        });
+        LeBird.press(this, _hideFound);
+        showMatching();
     });
 
     function evidence(c) {
@@ -515,10 +505,7 @@ document.addEventListener("DOMContentLoaded", function() {
     var API = "{% url 'birds:birds_data' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}&target_date={{ target_date }}&display_name={{ display_name|urlencode }}";
 
     fetch(API)
-        .then(function(r) {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.json();
-        })
+        .then(LeBird.json)
         .then(function(data) { return mineLoaded.then(function() { return data; }); })
         .then(function(data) {
             grid.querySelectorAll(".sk-tile").forEach(function(el) { el.remove(); });
@@ -565,7 +552,7 @@ document.addEventListener("DOMContentLoaded", function() {
         button.disabled = true;
         fetch(form.getAttribute("action"), {method: "POST", body: new FormData(form), credentials: "same-origin",
                             headers: {"Accept": "application/json"}})
-            .then(function(r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+            .then(LeBird.json)
             .then(function() {
                 var link = document.createElement("a");
                 link.className = "btn btn-quiet save-trip is-saved";
@@ -593,15 +580,8 @@ document.addEventListener("DOMContentLoaded", function() {
     var lands   = document.getElementById("place-lands");
     var sources = document.getElementById("place-sources");
 
-    function esc(s) {
-        return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
-            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-        });
-    }
+    var esc = LeBird.esc;
     function miles(n) { return n + (n === 1 ? " mile" : " miles"); }
-    function checklists(n) {
-        return n === 0 ? "No checklists" : n.toLocaleString("en-US") + (n === 1 ? " checklist" : " checklists");
-    }
 
     // A park's birds: a new search at its centre, within 2 miles, on this trip's date
     var tripDate = JSON.parse(document.getElementById("gh-data").textContent).targetDate;
@@ -677,7 +657,7 @@ document.addEventListener("DOMContentLoaded", function() {
                     list += '<li><span class="land-name">' + esc(land.name) + "</span>" +
                         '<span class="land-type">' + esc(land.type) +
                         (land.restricted ? ' · limited access, check the rules before you go' : "") + "</span>" +
-                        (land.checklists != null ? '<span class="land-count">' + esc(checklists(land.checklists)) + "</span>" : "") +
+                        (land.checklists != null ? '<span class="land-count">' + esc(LeBird.checklists(land.checklists)) + "</span>" : "") +
                         '<span class="land-links">' + links + "</span></li>";
                 });
                 list += "</ul>";
@@ -700,10 +680,7 @@ document.addEventListener("DOMContentLoaded", function() {
     }
 
     fetch("{% url 'birds:place_profile' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}&target_date={{ target_date }}")
-        .then(function(r) {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.json();
-        })
+        .then(LeBird.json)
         .then(render)
         .catch(function(e) {
             console.error("LeBird place error:", e);

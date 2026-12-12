@@ -99,10 +99,12 @@ def _allow(request, kind: str, cost: int, limit: int) -> bool:
 
 
 def _too_big(request, limit: int) -> bool:
+    """Whether the body is over limit bytes: by its stated length first, so a huge one is never read."""
     try:
-        return int(request.META.get("CONTENT_LENGTH") or 0) > limit
+        stated = int(request.META.get("CONTENT_LENGTH") or 0)
     except ValueError:
         return True
+    return stated > limit or len(request.body) > limit
 
 
 def _image(body: bytes, max_side: int, exact: int | None = None) -> np.ndarray | None:
@@ -178,7 +180,7 @@ def find_view(request):
     """Birds in a photo scaled to fit 640 pixels: boxes as shares of its width and height."""
     if not model.available():
         return _error("Photo ID isn't set up on this server.", 503)
-    if _too_big(request, MAX_FIND_BYTES) or len(request.body) > MAX_FIND_BYTES:
+    if _too_big(request, MAX_FIND_BYTES):
         return _error("Send a copy of the photo scaled to fit 640 pixels.", 413)
     if not _allow(request, "photos", 1, int(settings.PHOTO_ID_HOURLY_LIMIT)):
         return _error("That's a lot of photos for one hour. Try again later.", 429)
@@ -203,7 +205,7 @@ def identify_view(request):
     """The likeliest birds for a 224 x 224 PNG of the framed bird."""
     if not model.available():
         return _error("Photo ID isn't set up on this server.", 503)
-    if _too_big(request, MAX_IDENTIFY_BYTES) or len(request.body) > MAX_IDENTIFY_BYTES:
+    if _too_big(request, MAX_IDENTIFY_BYTES):
         return _error("Send the framed bird as a 224 by 224 PNG.", 413)
     if not _allow(request, "photos", 1, int(settings.PHOTO_ID_HOURLY_LIMIT)):
         return _error("That's a lot of photos for one hour. Try again later.", 429)
@@ -233,7 +235,7 @@ def rank_view(request):
     float32), "box", "lat", "lon", "date"}]}, up to 25 at a time."""
     if not model.available():
         return _error("Photo ID isn't set up on this server.", 503)
-    if _too_big(request, MAX_RANK_BYTES) or len(request.body) > MAX_RANK_BYTES:
+    if _too_big(request, MAX_RANK_BYTES):
         return _error("Send at most 25 photos at a time.", 413)
     try:
         data = json.loads(request.body)

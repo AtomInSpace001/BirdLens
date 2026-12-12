@@ -42,7 +42,7 @@ class ListTests(SimpleTestCase):
 
     def test_each_bird_has_its_family_and_group(self):
         hawk = bird("Red-tailed Hawk")
-        self.assertEqual((hawk.family, hawk.group, hawk.group_name), ("Hawks, Eagles, and Kites", "raptor", "Raptors"))
+        self.assertEqual((hawk.family, hawk.group), ("Hawks, Eagles, and Kites", "raptor"))
         self.assertEqual(bird("Yellow-rumped Warbler").group, "warbler")
         self.assertTrue(all(b.group in directory.GROUP_NAMES for b in all_birds()))
 
@@ -148,12 +148,11 @@ class SearchTests(SimpleTestCase):
 
 class BrowseTests(SimpleTestCase):
     def test_most_reported_first_then_birds_without_data_alphabetically(self):
-        raptors = most_reported(SHARES, "raptor")
+        raptors = [b for b in most_reported(SHARES) if b.group == "raptor"]
         self.assertEqual(names(raptors)[:3], ["Red-tailed Hawk", "Great Horned Owl", "Barred Owl"])
         rest = names(raptors)[raptors.index(bird("Crane Hawk")) + 1:]
         self.assertEqual(rest, sorted(rest))
-        self.assertTrue(all(b.group == "raptor" for b in raptors))
 
-    def test_all_groups(self):
+    def test_every_bird_is_listed(self):
         self.assertEqual(len(most_reported(SHARES)), len(all_birds()))
         self.assertEqual(names(most_reported(SHARES))[0], "Northern Cardinal")

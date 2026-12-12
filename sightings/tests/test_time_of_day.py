@@ -1,13 +1,11 @@
 """What time of day a bird is most often reported (sightings.services.time_of_day),
 read from small hours60 files written per test."""
-import tempfile
 from datetime import date
-from pathlib import Path
 from unittest import mock
 
-import duckdb
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
+from core.testing import DataFolderMixin, write_parquet
 from sightings.services import time_of_day
 from sightings.services.time_of_day import block_of, get_time_of_day
 
@@ -18,17 +16,10 @@ SPRING, WINTER = 2, 1
 OWL = "Eastern Screech-Owl"
 
 
-class TimeOfDayTestCase(SimpleTestCase):
+class TimeOfDayTestCase(DataFolderMixin, SimpleTestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.data_dir = Path(tmp.name)
-        settings_patch = override_settings(BIRDLENS_DATA_DIR=str(self.data_dir))
-        settings_patch.enable()
-        self.addCleanup(settings_patch.disable)
-        patcher = mock.patch.object(time_of_day, "_national_cache", {})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.start_clean(time_of_day, _national_cache={})
         self.hours = []
         self.denom = []
         self.home = block_of(*CAPE_MAY)
@@ -43,18 +34,12 @@ class TimeOfDayTestCase(SimpleTestCase):
                 self.hours.append((species, bx, by, season, part, found))
 
     def write(self):
-        con = duckdb.connect()
-        for table, columns, rows in (
-            ("hours", "species VARCHAR, bx INTEGER, by_ INTEGER, season UTINYINT, part UTINYINT, detections UINTEGER",
-             self.hours),
-            ("denom", "bx INTEGER, by_ INTEGER, season UTINYINT, part UTINYINT, checklists UINTEGER", self.denom),
-        ):
-            con.execute(f"CREATE TABLE {table} ({columns})")
-            if rows:
-                con.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
-        con.execute(f"COPY hours TO '{(self.data_dir / time_of_day.HOURS_FILE).as_posix()}' (FORMAT parquet)")
-        con.execute(f"COPY denom TO '{(self.data_dir / time_of_day.DENOM_FILE).as_posix()}' (FORMAT parquet)")
-        con.close()
+        write_parquet(
+            self.data_dir / time_of_day.HOURS_FILE,
+            "species VARCHAR, bx INTEGER, by_ INTEGER, season UTINYINT, part UTINYINT, detections UINTEGER", self.hours)
+        write_parquet(
+            self.data_dir / time_of_day.DENOM_FILE,
+            "bx INTEGER, by_ INTEGER, season UTINYINT, part UTINYINT, checklists UINTEGER", self.denom)
 
     def rates(self, result):
         return [p["rate"] for p in result["parts"]]

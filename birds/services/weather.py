@@ -13,19 +13,22 @@ Sources:
   dancadphotography.com — "Why I Love Cloudy Days For Bird Photography"
   wildlife-photography.uk — "Best Time of Day for Bird Photography"
 """
-import math
-import time as _time
-import requests
 from datetime import date
+
+import requests
+
+from core.dates import clock
+from core.geo import KM_PER_MILE
+from core.lookups import LookupCache
 
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
-_CACHE_TTL = 900  # 15 minutes
 FORECAST_DAYS = 7  # Open-Meteo forecasts today plus the next 6 days
 
 WINDY_MPH = 18        # at or above this, birds stay in cover (rated Poor)
 RAIN_LIKELY_PCT = 50  # chance of rain at which a shower is more likely than not
-_weather_cache: dict = {}
+# Kept 15 minutes; a failed lookup is tried again on the next page view
+_lookups = LookupCache(ttl=15 * 60, backoff=0)
 
 _COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
             "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -39,17 +42,6 @@ WMO_LABEL = {
     80: "Light showers", 81: "Showers", 82: "Heavy showers",
     85: "Snow showers", 86: "Heavy snow showers",
     95: "Thunderstorm", 96: "Thunderstorm + hail", 99: "Severe thunderstorm",
-}
-
-WMO_ICON = {
-    0: "☀️", 1: "🌤️", 2: "⛅", 3: "☁️",
-    45: "🌫️", 48: "🌫️",
-    51: "🌦️", 53: "🌦️", 55: "🌧️",
-    61: "🌧️", 63: "🌧️", 65: "🌧️",
-    71: "🌨️", 73: "🌨️", 75: "🌨️", 77: "🌨️",
-    80: "🌦️", 81: "🌧️", 82: "🌧️",
-    85: "🌨️", 86: "🌨️",
-    95: "⛈️", 96: "⛈️", 99: "⛈️",
 }
 
 # Approximate cloud cover % implied by each WMO code (for forecast days).
@@ -70,8 +62,8 @@ def _wind_compass(degrees: int) -> str:
 
 
 def _photo_quality(cloud_cover: int, wind_mph: float, weather_code: int,
-                   rain_prob: int = 0, visibility_m: float | None = None) -> tuple:
-    """Return (quality_label, hex_color, tip, emoji).
+                   rain_prob: int = 0, visibility_m: float | None = None) -> str:
+    """How good the conditions are for photographing birds:
 
     Excellent: wind <8 mph, rain <15%, cloud 20-70%, visibility >8 km
     Good:      wind <12 mph, rain <30%
@@ -79,22 +71,22 @@ def _photo_quality(cloud_cover: int, wind_mph: float, weather_code: int,
     Poor:      heavy rain, wind >=18 mph, or very poor visibility
     """
     if weather_code >= 95:
-        return "Poor", "#dc2626", "Thunderstorms — stay home", "🔴"
+        return "Poor"   # thunderstorms
     if weather_code in (61, 63, 65, 80, 81, 82):
-        return "Poor", "#dc2626", "Rain — birds sheltering, camera at risk", "🔴"
+        return "Poor"   # rain: birds shelter, and the camera is at risk
     if visibility_m is not None and visibility_m < 1500:
-        return "Poor", "#dc2626", "Very poor visibility — photography not viable", "🔴"
+        return "Poor"
     if wind_mph >= WINDY_MPH:
-        return "Poor", "#dc2626", "Strong winds — birds grounded and sheltering", "🔴"
+        return "Poor"
 
     vis_ok = visibility_m is None or visibility_m >= 8000
     if wind_mph < 8 and rain_prob < 15 and 20 <= cloud_cover <= 70 and vis_ok:
-        return "Excellent", "#16a34a", "Excellent soft lighting for bird photography", "🟢"
+        return "Excellent"
 
     if wind_mph < 12 and rain_prob < 30:
-        return "Good", "#0284c7", "Good conditions — prioritise golden hour for warmest light", "🟡"
+        return "Good"
 
-    return "Fair", "#d97706", "Fair conditions — some limitations for photography", "🟠"
+    return "Fair"
 
 
 def generate_insights(cloud_cover: int, wind_mph: float, weather_code: int,
@@ -142,28 +134,6 @@ def generate_insights(cloud_cover: int, wind_mph: float, weather_code: int,
     return msgs[:3]
 
 
-def _shooting_window(cloud_cover: int, weather_code: int) -> str:
-    if weather_code >= 61:
-        return "Not recommended today"
-    if weather_code in (45, 48):
-        return "Foggy — wait for clearing"
-    if 40 <= cloud_cover <= 92:
-        return "All day — soft light throughout"
-    if cloud_cover < 20:
-        return "Golden hour only (first/last ~45 min of light)"
-    return "Golden hour preferred"
-
-
-def _fmt_m(mins: float | None) -> str:
-    if mins is None:
-        return "—"
-    # Round to the nearest minute, as the page's light ribbon does
-    h, m = divmod(math.floor(mins + 0.5) % 1440, 60)
-    period = "AM" if h < 12 else "PM"
-    h12 = h % 12 or 12
-    return f"{h12}:{m:02d} {period}"
-
-
 def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
                           wind_mph: float = 0, rain_prob: int = 0) -> list:
     """
@@ -197,29 +167,29 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
         return [{"label": "Not recommended", "time_range": "Rain", "priority": 0,
                  "note": "Birds sheltering under cover; camera risk"}]
     if weather_code in (51, 53, 55):
-        return [{"label": "Marginal", "time_range": _fmt_m(sr) + " onward", "priority": 0,
+        return [{"label": "Marginal", "time_range": clock(sr) + " onward", "priority": 0,
                  "note": "Drizzle — protect lens, birds less active"}]
     if weather_code in (45, 48):
         return [{"label": "Wait for clearing", "time_range": "Post-fog", "priority": 0,
                  "note": "Fog limits autofocus range and background separation"}]
     if weather_code in (71, 73, 75, 77, 85, 86):
-        return [{"label": "Marginal", "time_range": _fmt_m(sr) + " – " + _fmt_m(ss), "priority": 0,
+        return [{"label": "Marginal", "time_range": clock(sr) + " – " + clock(ss), "priority": 0,
                  "note": "Snow — birds active at feeders; protect gear"}]
 
     suggestions = []
 
     if cloud_cover < 20:
-        am_end = _fmt_m(gm)
-        pm_start = _fmt_m(ge)
+        am_end = clock(gm)
+        pm_start = clock(ge)
         suggestions.append({
             "label": "Prime AM",
-            "time_range": f"{_fmt_m(sr)} – {am_end}",
+            "time_range": f"{clock(sr)} – {am_end}",
             "priority": 1,
             "note": "Golden low-angle light; soft shadows, warm tones on plumage",
         })
         suggestions.append({
             "label": "Prime PM",
-            "time_range": f"{pm_start} – {_fmt_m(ss)}",
+            "time_range": f"{pm_start} – {clock(ss)}",
             "priority": 1,
             "note": "Same quality in reverse; birds active before roost",
         })
@@ -233,17 +203,17 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
 
     elif cloud_cover < 40:
         ext = 45
-        am_end_ext = _fmt_m((gm + ext) if gm is not None else None)
-        pm_start_ext = _fmt_m((ge - ext) if ge is not None else None)
+        am_end_ext = clock((gm + ext) if gm is not None else None)
+        pm_start_ext = clock((ge - ext) if ge is not None else None)
         suggestions.append({
             "label": "Best AM",
-            "time_range": f"{_fmt_m(sr)} – {am_end_ext}",
+            "time_range": f"{clock(sr)} – {am_end_ext}",
             "priority": 1,
             "note": "Warm light softened by cloud — better feather texture than full sun",
         })
         suggestions.append({
             "label": "Best PM",
-            "time_range": f"{pm_start_ext} – {_fmt_m(ss)}",
+            "time_range": f"{pm_start_ext} – {clock(ss)}",
             "priority": 1,
             "note": "Directional warmth with cloud diffusion — ideal bird portraits",
         })
@@ -257,7 +227,7 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
     elif cloud_cover <= 80:
         suggestions.append({
             "label": "All day",
-            "time_range": f"{_fmt_m(sr)} – {_fmt_m(ss)}",
+            "time_range": f"{clock(sr)} – {clock(ss)}",
             "priority": 1,
             "note": "Overcast is ideal — even light, no blown highlights, rich feather detail",
         })
@@ -271,7 +241,7 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
     else:
         suggestions.append({
             "label": "All day",
-            "time_range": f"{_fmt_m(sr)} – {_fmt_m(ss)}",
+            "time_range": f"{clock(sr)} – {clock(ss)}",
             "priority": 2,
             "note": "Flat even light — raise ISO (3200+) to keep 1/1000s+ shutter for flight shots",
         })
@@ -314,121 +284,92 @@ def get_light_suggestions(sun_times: dict) -> list:
     return [
         {
             "label": "Morning golden hour",
-            "time_range": f"{_fmt_m(sr)} – {_fmt_m(gm)}",
+            "time_range": f"{clock(sr)} – {clock(gm)}",
             "priority": 1,
             "note": "Low, warm light on plumage, and birds are most active after dawn",
         },
         {
             "label": "Evening golden hour",
-            "time_range": f"{_fmt_m(ge)} – {_fmt_m(ss)}",
+            "time_range": f"{clock(ge)} – {clock(ss)}",
             "priority": 1,
             "note": "Warm side light as birds feed before roosting",
         },
     ]
 
 
+def _forecast(lat: float, lon: float, days: int, **fields: str) -> dict:
+    """Open-Meteo's answer for the place, over days from today."""
+    resp = requests.get(
+        _FORECAST_URL,
+        params={"latitude": lat, "longitude": lon, **fields, "timezone": "auto", "forecast_days": days},
+        timeout=6,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
 def get_weather(lat: float, lon: float, target_date: date) -> dict:
     """
     Fetch photographer-focused weather from Open-Meteo for the given location/date.
-    Results cached for 15 minutes to avoid redundant API calls.
+    {} for days outside the forecast, or when it can't be reached.
     """
-    cache_key = f"{round(lat, 3)},{round(lon, 3)},{target_date}"
-    now_ts = _time.monotonic()
-    cached = _weather_cache.get(cache_key)
-    if cached and (now_ts - cached[1]) < _CACHE_TTL:
-        return cached[0]
-
-    today = date.today()
-    days_out = (target_date - today).days
-    if days_out < 0 or days_out >= FORECAST_DAYS:
+    days_out = (target_date - date.today()).days
+    if not 0 <= days_out < FORECAST_DAYS:
         return {}
+    key = (round(lat, 3), round(lon, 3), target_date)
+    return _lookups.lookup(key, _fetch_weather, lat, lon, days_out) or {}
 
-    try:
-        if days_out == 0:
-            resp = requests.get(
-                _FORECAST_URL,
-                params={
-                    "latitude":  lat,
-                    "longitude": lon,
-                    "current": (
-                        "temperature_2m,apparent_temperature,relative_humidity_2m,"
-                        "cloud_cover,precipitation,wind_speed_10m,wind_direction_10m,"
-                        "weather_code,visibility"
-                    ),
-                    "daily":    "precipitation_probability_max",
-                    "timezone": "auto",
-                    "forecast_days": 1,
-                },
-                timeout=6,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            cur = data.get("current", {})
 
-            cloud_cover  = round(cur.get("cloud_cover", 0) or 0)
-            wind_mph     = round((cur.get("wind_speed_10m", 0) or 0) / 1.60934)
-            wind_dir     = int(cur.get("wind_direction_10m", 0) or 0)
-            weather_code = int(cur.get("weather_code", 0) or 0)
-            temp_c       = cur.get("temperature_2m")
-            feels_c      = cur.get("apparent_temperature")
-            humidity     = round(cur.get("relative_humidity_2m", 0) or 0)
-            visibility_m = cur.get("visibility")
+def _fetch_weather(lat: float, lon: float, days_out: int) -> dict:
+    if days_out == 0:
+        data = _forecast(
+            lat, lon, 1,
+            current=("temperature_2m,apparent_temperature,relative_humidity_2m,"
+                     "cloud_cover,precipitation,wind_speed_10m,wind_direction_10m,"
+                     "weather_code,visibility"),
+            daily="precipitation_probability_max",
+        )
+        cur = data.get("current", {})
 
-            daily     = data.get("daily", {})
-            rain_prob = int(((daily.get("precipitation_probability_max") or [0])[0] or 0))
-            is_live   = True
+        cloud_cover  = round(cur.get("cloud_cover", 0) or 0)
+        wind_mph     = round((cur.get("wind_speed_10m", 0) or 0) / KM_PER_MILE)
+        wind_dir     = int(cur.get("wind_direction_10m", 0) or 0)
+        weather_code = int(cur.get("weather_code", 0) or 0)
+        temp_c       = cur.get("temperature_2m")
+        feels_c      = cur.get("apparent_temperature")
+        humidity     = round(cur.get("relative_humidity_2m", 0) or 0)
+        visibility_m = cur.get("visibility")
 
-        else:
-            resp = requests.get(
-                _FORECAST_URL,
-                params={
-                    "latitude":  lat,
-                    "longitude": lon,
-                    "daily": (
-                        "weather_code,temperature_2m_max,temperature_2m_min,"
-                        "wind_speed_10m_max,wind_direction_10m_dominant,"
-                        "precipitation_probability_max"
-                    ),
-                    "timezone": "auto",
-                    "forecast_days": days_out + 1,
-                },
-                timeout=6,
-            )
-            resp.raise_for_status()
-            data  = resp.json()
-            daily = data.get("daily", {})
+        daily     = data.get("daily", {})
+        rain_prob = int(((daily.get("precipitation_probability_max") or [0])[0] or 0))
 
-            weather_code = int((daily.get("weather_code") or [0])[days_out] or 0)
-            wind_mph     = round(((daily.get("wind_speed_10m_max") or [0])[days_out] or 0) / 1.60934)
-            wind_dir     = int((daily.get("wind_direction_10m_dominant") or [0])[days_out] or 0)
-            tmax         = (daily.get("temperature_2m_max") or [None])[days_out]
-            tmin         = (daily.get("temperature_2m_min") or [None])[days_out]
-            temp_c       = round((tmax + tmin) / 2) if tmax is not None and tmin is not None else None
-            feels_c      = None
-            humidity     = None
-            cloud_cover  = _WMO_CLOUD.get(weather_code, 60)
-            rain_prob    = int((daily.get("precipitation_probability_max") or [0])[days_out] or 0)
-            visibility_m = None
-            is_live      = False
+    else:
+        data = _forecast(
+            lat, lon, days_out + 1,
+            daily=("weather_code,temperature_2m_max,temperature_2m_min,"
+                   "wind_speed_10m_max,wind_direction_10m_dominant,"
+                   "precipitation_probability_max"),
+        )
+        daily = data.get("daily", {})
 
-    except Exception:
-        return {}
-
-    quality, color, tip, emoji = _photo_quality(
-        cloud_cover, wind_mph, weather_code, rain_prob, visibility_m
-    )
+        weather_code = int((daily.get("weather_code") or [0])[days_out] or 0)
+        wind_mph     = round(((daily.get("wind_speed_10m_max") or [0])[days_out] or 0) / KM_PER_MILE)
+        wind_dir     = int((daily.get("wind_direction_10m_dominant") or [0])[days_out] or 0)
+        tmax         = (daily.get("temperature_2m_max") or [None])[days_out]
+        tmin         = (daily.get("temperature_2m_min") or [None])[days_out]
+        temp_c       = round((tmax + tmin) / 2) if tmax is not None and tmin is not None else None
+        feels_c      = None
+        humidity     = None
+        cloud_cover  = _WMO_CLOUD.get(weather_code, 60)
+        rain_prob    = int((daily.get("precipitation_probability_max") or [0])[days_out] or 0)
+        visibility_m = None
 
     temp_f  = round(temp_c  * 9 / 5 + 32) if temp_c  is not None else None
     feels_f = round(feels_c * 9 / 5 + 32) if feels_c is not None else None
-    vis_mi  = round(visibility_m / 1609.34, 1) if visibility_m is not None else None
+    vis_mi  = round(visibility_m / (KM_PER_MILE * 1000), 1) if visibility_m is not None else None
 
-    insights = generate_insights(
-        cloud_cover, wind_mph, weather_code, rain_prob, visibility_m, temp_f
-    )
-
-    result = {
+    return {
         "condition":      WMO_LABEL.get(weather_code, "Unknown"),
-        "icon":           WMO_ICON.get(weather_code, "🌡️"),
         "cloud_cover":    cloud_cover,
         "wind_mph":       wind_mph,
         "wind_direction": _wind_compass(wind_dir),
@@ -438,14 +379,7 @@ def get_weather(lat: float, lon: float, target_date: date) -> dict:
         "rain_prob":      rain_prob,
         "visibility_mi":  vis_mi,
         "weather_code":   weather_code,
-        "photo_quality":  quality,
-        "quality_color":  color,
-        "quality_emoji":  emoji,
-        "photo_tip":      tip,
-        "shoot_window":   _shooting_window(cloud_cover, weather_code),
-        "is_live":        is_live,
-        "insights":       insights,
+        "photo_quality":  _photo_quality(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m),
+        "is_live":        days_out == 0,
+        "insights":       generate_insights(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m, temp_f),
     }
-
-    _weather_cache[cache_key] = (result, now_ts)
-    return result

@@ -1,0 +1,54 @@
+{% comment %}
+Small helpers the pages' own scripts share, as window.LeBird. Inline in base.html's
+head, so they're always there before a page's scripts run.
+{% endcomment %}
+<script>
+window.LeBird = (function() {
+    var ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    function two(n) { return String(n).padStart(2, "0"); }
+
+    // Text made safe to put in HTML, in attributes too
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) { return ENTITIES[c]; });
+    }
+    // A moment's day where the visitor is, as 2026-05-04. The server's today is UTC's.
+    function day(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); }
+    function today() { return day(new Date()); }
+
+    // Mark a chip or other toggle as on or off
+    function press(button, on) {
+        button.classList.toggle("is-selected", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    // For fetch: the answer's JSON, or an error if the request failed
+    function json(r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+    }
+    function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
+    function checklists(n) {
+        return n === 0 ? "No checklists" : n.toLocaleString("en-US") + (n === 1 ? " checklist" : " checklists");
+    }
+    // Who recorded a sound and its licence, as HTML; withPage also links its catalogue page
+    function soundCredit(s, withPage) {
+        function link(url, words) {
+            return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(words) + "</a>";
+        }
+        return "Recorded by " + esc(s.recordist) + (s.place ? " in " + esc(s.place) : "") + ". " +
+            (withPage ? link(s.page, s.catalogue) + ", " : "") +
+            (s.licence_url ? link(s.licence_url, s.licence) : esc(s.licence)) + ".";
+    }
+
+    return {
+        MONTHS: ["January", "February", "March", "April", "May", "June", "July",
+                 "August", "September", "October", "November", "December"],
+        esc: esc, day: day, today: today, two: two, press: press, json: json, el: el,
+        checklists: checklists, soundCredit: soundCredit
+    };
+}());
+</script>

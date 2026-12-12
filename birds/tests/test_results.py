@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from birds.views import RADIUS_OPTIONS, _recency_weight
+from core.dates import long_date
 
 from .helpers import (
     PLACE_PROFILE,
@@ -50,10 +51,6 @@ INAT_SEASON = [
     inat_result(*SWAN, count=80, taxon_id=11),
     inat_result(*MALLARD, count=40, taxon_id=13),
 ]
-
-
-def long_date(d: date) -> str:
-    return f"{d.strftime('%B')} {d.day}, {d.year}"
 
 
 class ResultsPageTests(StubbedSourcesMixin, TestCase):
@@ -217,7 +214,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
     def test_requires_coordinates(self):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json(), {"error": "Missing lat/lon"})
+        self.assertEqual(response.json(), {"error": "Missing or invalid lat/lon"})
 
     def test_rejects_invalid_coordinates(self):
         response = self.client.get(self.url, {"lat": "x", "lon": "y"})

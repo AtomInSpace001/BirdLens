@@ -7,6 +7,8 @@ from django.test import SimpleTestCase, override_settings
 
 from birds.services import sounds
 from birds.services.sounds import get_sounds
+from core import lookups
+from core.testing import fake_response
 
 SECRET = "xc-secret-key"
 
@@ -29,17 +31,6 @@ def inat(id, licence="cc-by-nc", file=True):
     }
 
 
-class FakeResponse:
-    def __init__(self, data):
-        self.data = data
-
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return self.data
-
-
 class SoundsTestCase(SimpleTestCase):
     def setUp(self):
         sounds._lookups.clear()
@@ -47,7 +38,7 @@ class SoundsTestCase(SimpleTestCase):
         self.xeno_canto = {"us": [], "anywhere": []}
         self.inaturalist = {"us": [], "anywhere": []}
         self.calls = []
-        patcher = mock.patch.object(sounds.requests, "get", side_effect=self.fake_get)
+        patcher = mock.patch.object(lookups.requests, "get", side_effect=self.fake_get)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -57,10 +48,10 @@ class SoundsTestCase(SimpleTestCase):
             if isinstance(self.xeno_canto, Exception):
                 raise self.xeno_canto
             where = "us" if "cnt:" in params["query"] else "anywhere"
-            return FakeResponse({"recordings": self.xeno_canto[where]})
+            return fake_response({"recordings": self.xeno_canto[where]})
         if url == sounds.INAT_OBSERVATIONS_URL:
             where = "us" if "place_id" in params else "anywhere"
-            return FakeResponse({"results": self.inaturalist[where]})
+            return fake_response({"results": self.inaturalist[where]})
         raise AssertionError(f"Unexpected request to {url}")
 
 
@@ -157,7 +148,7 @@ class INaturalistTests(SoundsTestCase):
         self.assertIsNone(get_sounds("Junco hyemalis"))
 
     def test_failures_return_none_and_pause_before_asking_again(self):
-        with (mock.patch.object(sounds.requests, "get", side_effect=requests.Timeout("slow")) as get,
+        with (mock.patch.object(lookups.requests, "get", side_effect=requests.Timeout("slow")) as get,
               self.assertLogs("core.lookups", "WARNING") as logs):
             self.assertIsNone(get_sounds("Junco hyemalis"))
             self.assertIsNone(get_sounds("Junco hyemalis"))

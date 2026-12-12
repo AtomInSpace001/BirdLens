@@ -1,0 +1,27 @@
+"""The small line icons the site repeats, drawn from one place: {% icon "check" %}.
+
+A template built-in (see TEMPLATES in config/settings.py), so it needs no {% load %}.
+Each is decoration beside words that say the same, so screen readers skip it.
+"""
+
+from django import template
+from django.utils.safestring import mark_safe
+
+register = template.Library()
+
+_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">%s</svg>'
+_LINE = 'stroke="currentColor" stroke-width="1.5"'
+_ICONS = {
+    "check": '<path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2"'
+             ' stroke-linecap="round" stroke-linejoin="round"/>',
+    "bookmark": f'<path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" {_LINE} stroke-linejoin="round"/>',
+    "bookmark-filled": f'<path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" {_LINE} stroke-linejoin="round"/>',
+    "person": f'<circle cx="8" cy="5.5" r="2.75" fill="none" {_LINE}/>'
+              f'<path d="M2.75 14c.6-2.9 2.7-4.5 5.25-4.5s4.65 1.6 5.25 4.5" fill="none" {_LINE} stroke-linecap="round"/>',
+}
+
+
+@register.simple_tag
+def icon(name):
+    """The icon as inline SVG. On one line, so it also fits in a script's string."""
+    return mark_safe(_SVG % _ICONS[name])

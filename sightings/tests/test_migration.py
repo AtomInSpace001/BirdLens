@@ -1,15 +1,14 @@
 """A bird's year across the lower 48 for its migration map (sightings.services.migration),
 read from small rates20/denom20 parquet files written per test."""
 import csv
-import tempfile
-from pathlib import Path
 from unittest import mock
 
 import duckdb
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
+from core.testing import DataFolderMixin
 from sightings.services import local_rates, migration
-from sightings.services.local_rates import _latlon_to_cell
+from sightings.services.local_rates import searched_cells
 from sightings.services.migration import (
     CODES,
     against_season,
@@ -25,7 +24,7 @@ SOUTH, NORTH = 30.0, 44.0
 
 
 def block_of(lat, lon):
-    cx, cy = _latlon_to_cell(lat, lon)
+    cx, cy = searched_cells(lat, lon, 0)[0]
     return cx // migration.BLOCK_CELLS, cy // migration.BLOCK_CELLS
 
 
@@ -40,22 +39,12 @@ def migrant_lat(wk):
     return NORTH - (NORTH - SOUTH) * (wk - 30) / 18
 
 
-class MigrationTestCase(SimpleTestCase):
+class MigrationTestCase(DataFolderMixin, SimpleTestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.data_dir = Path(tmp.name)
-        settings_patch = override_settings(BIRDLENS_DATA_DIR=str(self.data_dir))
-        settings_patch.enable()
-        self.addCleanup(settings_patch.disable)
-        # Both modules remember their files and answers; start clean
-        for module, name, value in ((local_rates, "_rates_path", None), (local_rates, "_species", None),
-                                    (local_rates, "_national", None), (migration, "_block_totals", None),
-                                    (migration, "_cache", {}), (migration, "_all_sums", None),
-                                    (migration, "_all_paths", {}), (migration, "_season_cache", {})):
-            patcher = mock.patch.object(module, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        super().setUp()
+        # Both modules remember their answers
+        self.start_clean(local_rates, _species=None, _national=None)
+        self.start_clean(migration, _block_totals=None, _cache={}, _all_sums=None, _all_paths={}, _season_cache={})
         self.rates = []
         self.denom = {}
 

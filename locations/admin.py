@@ -1,10 +1,5 @@
 from django.contrib import admin
-from .models import SavedLocation, GeocodeCache
-
-
-@admin.register(SavedLocation)
-class SavedLocationAdmin(admin.ModelAdmin):
-    list_display = ("name", "lat", "lon", "display_name", "created_at")
+from .models import GeocodeCache
 
 
 @admin.register(GeocodeCache)

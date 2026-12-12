@@ -24,12 +24,13 @@ from urllib.parse import urlsplit
 import requests
 from django.core.cache import cache
 
+from core import lookups
 from core.lookups import run_all
 
 logger = logging.getLogger(__name__)
 
 HEADERS = {
-    "User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)",
+    **lookups.HEADERS,
     "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8",
 }
 TIMEOUT = (4, 10)

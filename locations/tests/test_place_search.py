@@ -5,6 +5,7 @@ import requests
 from django.test import TestCase
 from django.urls import reverse
 
+from core.testing import fake_response
 from locations.models import GeocodeCache
 from locations.services.geocoder import NOMINATIM_URL
 
@@ -24,10 +25,7 @@ class PlaceSearchTests(TestCase):
         self.respond(NOMINATIM_MATCHES)
 
     def respond(self, payload):
-        response = mock.Mock()
-        response.json.return_value = payload
-        response.raise_for_status.return_value = None
-        self.get.return_value = response
+        self.get.return_value = fake_response(payload)
 
     def search(self, q):
         return self.client.get(self.url, {"q": q})

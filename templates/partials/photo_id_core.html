@@ -536,6 +536,13 @@ window.BirdLensPhotoId = (function () {
         return lines.join("\r\n") + "\r\n";
     }
 
+    // A canvas as an image file's bytes
+    function canvasBlob(canvas, type, quality) {
+        return new Promise(function (resolve, reject) {
+            canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error("The photo couldn't be read.")); }, type, quality);
+        });
+    }
+
     return {
         MODEL_SIZE: MODEL_SIZE, DETECT_SIZE: DETECT_SIZE, PAD: PAD, BOX_SCORE: BOX_SCORE,
         readExif: readExif, roundPlace: roundPlace,
@@ -543,7 +550,7 @@ window.BirdLensPhotoId = (function () {
         photoBox: photoBox, pickBird: pickBird, frameSquare: frameSquare,
         modelInput: modelInput, detectorInput: detectorInput,
         findBirds: findBirds, planFiles: planFiles, folderName: folderName, freeName: freeName,
-        groups: groups, sortPhotos: sortPhotos, undoSort: undoSort, logCsv: logCsv,
+        groups: groups, sortPhotos: sortPhotos, undoSort: undoSort, logCsv: logCsv, canvasBlob: canvasBlob,
     };
 }());
 </script>

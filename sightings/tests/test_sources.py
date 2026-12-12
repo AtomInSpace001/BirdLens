@@ -7,6 +7,7 @@ import requests
 from django.test import SimpleTestCase, override_settings
 
 from core.lookups import LookupCache
+from core.testing import fake_response
 from sightings.services import ebird, taxonomy
 from sightings.services.ebird import (
     EBIRD_URL,
@@ -22,14 +23,8 @@ from sightings.services.inaturalist import (
     fetch_species_counts,
     get_inat_metadata,
     season_for_date,
+    species_counts,
 )
-
-
-def fake_response(payload=None, error=None):
-    response = mock.Mock()
-    response.json.return_value = payload
-    response.raise_for_status.side_effect = error
-    return response
 
 
 def record(sci, days_ago, common="Bird", code="x"):
@@ -64,7 +59,6 @@ class EbirdTests(SimpleTestCase):
         self.assertEqual(meta["Junco hyemalis"], {
             "common_name": "Dark-eyed Junco (Oregon)",
             "last_seen_date": date.today() - timedelta(days=1),
-            "ebird_species_code": "orejun",
         })
 
     @override_settings(EBIRD_API_KEY="test-key")
@@ -182,6 +176,16 @@ class InaturalistTests(SimpleTestCase):
         self.assertNotIn("month", first)
         self.assertEqual(second["month"], "1,2,12")
         self.assertEqual((first["radius"], first["iconic_taxa"]), (16, "Aves"))
+
+    @mock.patch("sightings.services.inaturalist.requests.get")
+    def test_the_last_five_years_on_a_leap_day(self, get):
+        get.return_value = fake_response({"results": []})
+        for today, since in ((date(2028, 2, 29), "2023-02-28"), (date(2026, 12, 6), "2021-12-06")):
+            with mock.patch("sightings.services.inaturalist.date", wraps=date) as day:
+                day.today.return_value = today
+                species_counts(38.9, -74.9, 16)
+            params = get.call_args.kwargs["params"]
+            self.assertEqual((params["d1"], params["d2"]), (since, today.isoformat()))
 
 
 class TaxonomyTests(SimpleTestCase):

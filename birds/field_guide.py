@@ -9,7 +9,8 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from birds.utils import US_BIRDS_PATH, _family, get_species_category
+from birds.utils import _family, get_species_category, us_families
+from core.dates import iso_week, month_day, part_of_month, week_first_day, week_monday
 
 FIELD_NOTES_PATH = Path(__file__).resolve().parent / "data" / "family_guides.json"
 
@@ -62,36 +63,14 @@ def get_field_notes(common_name: str, scientific_name: str) -> dict:
     notes = _notes()
     family = _family(common_name or "", scientific_name or "")
     if family in notes["families"]:
-        return {"about": _family_names().get(family, family), "family": family, **notes["families"][family]}
+        return {"about": us_families()[family]["name"], "family": family, **notes["families"][family]}
     group = get_species_category(common_name or "", scientific_name or "")
     return {"about": GROUP_NAMES[group], "family": None, **notes["groups"][group]}
 
 
-@lru_cache(maxsize=1)
-def _family_names() -> dict[str, str]:
-    """{family: English family name}, e.g. Accipitridae: Hawks, Eagles, and Kites."""
-    families = json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
-    return {family: info["name"] for family, info in families.items()}
-
-
 # ── When to see it here ──────────────────────────────────────────────────────
 
-def _week_start(year: int, wk: int) -> date:
-    """Monday of ISO week wk (the data's weeks are ISO weeks; 53 folds into 52)."""
-    return date.fromisocalendar(year, min(wk, 52), 1)
-
-
-def _week_first_day(year: int, wk: int) -> date:
-    """The day a week is named by: its Monday, or January 1 when week 1
-    starts in late December (2026's week 1 starts December 29, 2025)."""
-    return max(_week_start(year, wk), date(year, 1, 1))
-
-
-def _day_label(d: date) -> str:
-    return f"{d.strftime('%B')} {d.day}"
-
-
-def _percent(rate: float) -> str:
+def percent(rate: float) -> str:
     if rate <= 0:
         return "0%"
     if rate < 0.01:
@@ -100,20 +79,11 @@ def _percent(rate: float) -> str:
 
 
 def _fine_percent(rate: float) -> str:
-    """As _percent, but a tenth of a percent under 1%, so two small parts of
+    """As percent, but a tenth of a percent under 1%, so two small parts of
     the day can still be told apart ("0.9%" against "0.2%")."""
     if 0 < rate < 0.01:
         return "under 0.1%" if rate < 0.001 else f"{rate * 100:.1f}%"
-    return _percent(rate)
-
-
-def _part_of_month(d: date) -> str:
-    month = d.strftime("%B")
-    if d.day <= 10:
-        return f"early {month}"
-    if d.day <= 20:
-        return f"mid-{month}"
-    return f"late {month}"
+    return percent(rate)
 
 
 def _span_words(first: date, last: date) -> str:
@@ -121,11 +91,11 @@ def _span_words(first: date, last: date) -> str:
     if (first.year, first.month) == (last.year, last.month):
         if first.day <= 10 and last.day > 20:
             return f"in {first.strftime('%B')}"
-        start, end = _part_of_month(first), _part_of_month(last)
+        start, end = part_of_month(first), part_of_month(last)
         if start == end:
             return f"in {start}"
         return f"from {start} to {end}"
-    return f"from {_part_of_month(first)} to {_part_of_month(last)}"
+    return f"from {part_of_month(first)} to {part_of_month(last)}"
 
 
 def best_weeks_words(weeks: tuple[int, int] | None, peak: int, year: int) -> dict:
@@ -142,7 +112,7 @@ def best_weeks_words(weeks: tuple[int, int] | None, peak: int, year: int) -> dic
         first, last = weeks
         when = _span_words(date.fromisocalendar(year, first, 4),
                            date.fromisocalendar(year + (last < first), last, 4))
-    return {"when": when, "peak": _part_of_month(peak_day)}
+    return {"when": when, "peak": part_of_month(peak_day)}
 
 
 def _best_runs(bars: list[dict], threshold: float, dip: int = 0) -> list[list[dict]]:
@@ -190,11 +160,11 @@ def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> d
     year = target_date.year
     bars = []
     for w in weeks:
-        start = _week_start(year, w["wk"])
+        start = week_monday(year, w["wk"])
         checklists = w["checklists"]
         bars.append({
             "wk": w["wk"],
-            "label": _day_label(_week_first_day(year, w["wk"])),
+            "label": month_day(week_first_day(year, w["wk"])),
             # A week belongs to the month its Thursday is in, as ISO weeks do,
             # so week 1 is always January and week 52 December.
             "month": (start + timedelta(days=3)).month,
@@ -203,7 +173,7 @@ def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> d
             "rate": round(w["detections"] / checklists, 4) if checklists else None,
             "thin": checklists < THIN_WEEK,
         })
-    trip_wk = min(target_date.isocalendar()[1], 52)
+    trip_wk = iso_week(target_date)
     usable = [b for b in bars if not b["thin"]]
     peak = max(usable, key=lambda b: b["rate"], default=None)
     shape, share = _shape(bars, usable, peak)
@@ -252,9 +222,9 @@ def _best_spans(bars, peak, year, share) -> list[str]:
     strongest.sort(key=lambda run: run[0]["wk"])
     spans = []
     for run in strongest:
-        first = _week_first_day(year, run[0]["wk"])
+        first = week_first_day(year, run[0]["wk"])
         end_year = year + 1 if run[-1]["wk"] < run[0]["wk"] else year  # crosses the new year
-        last = _week_start(end_year, run[-1]["wk"]) + timedelta(days=6)  # that week's Sunday
+        last = week_monday(end_year, run[-1]["wk"]) + timedelta(days=6)  # that week's Sunday
         spans.append(_span_words(first, last))
     return spans
 
@@ -266,9 +236,9 @@ def _summary(shape, share, bars, usable, peak, year, words) -> str:
         return f"Not reported on eBird checklists {words['in']} from 2010 to 2025."
     if shape == "all_year":
         low = min(b["rate"] for b in usable)
-        return (f"{words['all_year']}, reported on {_percent(low)} to {_percent(peak['rate'])} "
+        return (f"{words['all_year']}, reported on {percent(low)} to {percent(peak['rate'])} "
                 "of checklists each week.")
-    peaks = f"peaks at {_percent(peak['rate'])} of checklists the week of {peak['label']}."
+    peaks = f"peaks at {percent(peak['rate'])} of checklists the week of {peak['label']}."
     if shape == "most_year":
         return f"{words['most_year']}; {peaks}"
     spans = " and ".join(_best_spans(bars, peak, year, share))
@@ -299,10 +269,10 @@ def _trip_note(trip_bar: dict, peak: dict | None, share: float) -> str:
         return ""
     rate = trip_bar["rate"]
     if rate >= share * peak["rate"]:
-        return f"Your trip is in its best season here: reported on {_percent(rate)} of checklists that week."
+        return f"Your trip is in its best season here: reported on {percent(rate)} of checklists that week."
     if rate > 0:
-        return (f"In your trip's week it's reported on {_percent(rate)} of checklists, "
-                f"below its peak of {_percent(peak['rate'])} here.")
+        return (f"In your trip's week it's reported on {percent(rate)} of checklists, "
+                f"below its peak of {percent(peak['rate'])} here.")
     return "Not reported here in your trip's week in past years."
 
 

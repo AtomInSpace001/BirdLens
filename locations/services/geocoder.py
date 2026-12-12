@@ -1,12 +1,8 @@
 import requests
 
-NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+from core.lookups import HEADERS   # Nominatim asks for an identifying User-Agent
 
-# Nominatim asks for an identifying User-Agent; the project page names
-# BirdLens without putting anyone's email in the code.
-HEADERS = {
-    "User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"
-}
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 
 
 def _normalize_query(query: str) -> str:

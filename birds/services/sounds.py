@@ -7,14 +7,12 @@ page links, the recordist and the licence.
 """
 import re
 
-import requests
 from django.conf import settings
 
-from core.lookups import LookupCache
+from core.lookups import LookupCache, get_json
 
 XENO_CANTO_URL = "https://xeno-canto.org/api/3/recordings"
 INAT_OBSERVATIONS_URL = "https://api.inaturalist.org/v1/observations"
-HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 TIMEOUT = (4, 12)
 MAX_SOUNDS = 3
 US_PLACE_ID = 1  # iNaturalist's place id for the United States
@@ -24,10 +22,6 @@ GOOD_LENGTH_S = 60
 
 # Recordings don't change; keep answers for a week per bird
 _lookups = LookupCache(ttl=7 * 24 * 3600)
-
-
-class SoundsError(Exception):
-    pass
 
 
 def get_sounds(scientific_name: str) -> dict | None:
@@ -48,20 +42,11 @@ def get_sounds(scientific_name: str) -> dict | None:
     return None
 
 
-def _get_json(url, params):
-    response = requests.get(url, params=params, headers=HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    data = response.json()
-    if isinstance(data, dict) and data.get("error"):
-        raise SoundsError(str(data["error"])[:200])
-    return data
-
-
 # ── xeno-canto ───────────────────────────────────────────────────────────────
 
 def _xeno_canto(scientific_name: str, key: str) -> list[dict]:
     def search(query):
-        return _get_json(XENO_CANTO_URL, {"query": query, "key": key, "per_page": 100}).get("recordings") or []
+        return get_json(XENO_CANTO_URL, {"query": query, "key": key, "per_page": 100}, TIMEOUT).get("recordings") or []
 
     # Quality A or B ("better than C"), recorded in the US, where its
     # dialects match what a US birder hears; anywhere if the US has few.
@@ -172,10 +157,10 @@ def _inaturalist(scientific_name: str) -> list[dict]:
         "order_by": "votes",
         "per_page": 20,
     }
-    results = _get_json(INAT_OBSERVATIONS_URL, {**params, "place_id": US_PLACE_ID}).get("results") or []
+    results = get_json(INAT_OBSERVATIONS_URL, {**params, "place_id": US_PLACE_ID}, TIMEOUT).get("results") or []
     sounds = _pick_inaturalist(results)
     if len(sounds) < MAX_SOUNDS:
-        more = _get_json(INAT_OBSERVATIONS_URL, params).get("results") or []
+        more = get_json(INAT_OBSERVATIONS_URL, params, TIMEOUT).get("results") or []
         seen = {s["page"] for s in sounds}
         sounds += [s for s in _pick_inaturalist(more) if s["page"] not in seen]
     return sounds[:MAX_SOUNDS]

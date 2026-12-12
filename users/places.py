@@ -10,6 +10,8 @@ from datetime import date, datetime, timezone
 
 from django.db import IntegrityError, transaction
 
+from core.geo import on_map
+
 from .models import PlaceSearch
 
 MAX_PLACES = 30      # as many as the browser keeps
@@ -40,7 +42,7 @@ def _clean(entry) -> dict | None:
         lat, lon = float(entry.get("lat")), float(entry.get("lon"))
     except (TypeError, ValueError):
         return None
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+    if not on_map(lat, lon):
         return None
     last = _when(entry.get("last"))
     if last is None or last.year < 2020:

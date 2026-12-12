@@ -38,7 +38,7 @@
     <ol class="my-birds">
         {% for b in saved %}
         <li class="my-bird">
-            <span class="saved-mark" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+            <span class="saved-mark" aria-hidden="true">{% icon "bookmark" %}</span>
             <span class="my-bird-names">
                 <a href="{% url 'birds:species_detail' b.scientific_name %}">{{ b.common_name }}</a>
                 <span class="sci">{{ b.scientific_name }}</span>
@@ -125,9 +125,6 @@
 
 <script>
 // A bird found today is found on the visitor's own today, not the server's
-document.querySelectorAll("input[data-today]").forEach(function(input) {
-    var d = new Date();
-    input.value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-});
+document.querySelectorAll("input[data-today]").forEach(function(input) { input.value = LeBird.today(); });
 </script>
 {% endblock %}

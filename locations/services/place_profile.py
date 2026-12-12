@@ -12,10 +12,7 @@ import time
 from datetime import date
 from urllib.parse import quote
 
-import requests
-
-from core.lookups import LookupCache, run_all
-from locations.services.geocoder import HEADERS as NOMINATIM_HEADERS
+from core.lookups import LookupCache, ServiceError, get_json, run_all
 from sightings.services import park_checklists
 
 LAND_COVER_URL = (
@@ -36,7 +33,6 @@ PUBLIC_LANDS_URL = (
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 WIKIPEDIA_SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/"
 
-HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 TIMEOUT = (4, 10)          # seconds to connect, seconds to answer
 OVERALL_TIMEOUT = 14       # longest the whole profile waits for its parts
 KM_PER_DEGREE = 111.32
@@ -148,17 +144,19 @@ OUTSIDE_CHECKLIST_DATA = {"AK", "HI", "PR", "VI", "GU", "AS", "MP"}
 _lookups = LookupCache()
 
 
-class SourceError(Exception):
-    """A service failed or answered with something unusable."""
-
-
-def _get_json(url, params=None, headers=HEADERS, timeout=TIMEOUT):
-    response = requests.get(url, params=params, headers=headers, timeout=timeout)
-    response.raise_for_status()
-    data = response.json()
-    if isinstance(data, dict) and data.get("error"):
-        raise SourceError(str(data["error"])[:200])
-    return data
+def _around(lat, lon, radius_km=None, **more):
+    """An ArcGIS query for what's at a point, or within radius_km of it."""
+    query = {
+        "geometry": f"{lon},{lat}",
+        "geometryType": "esriGeometryPoint",
+        "inSR": 4326,
+        "spatialRel": "esriSpatialRelIntersects",
+        "f": "json",
+        **more,
+    }
+    if radius_km is not None:
+        query.update(distance=radius_km, units="esriSRUnit_Kilometer", outSR=4326)
+    return query
 
 
 def _circle(lat, lon, radius_km, n):
@@ -191,7 +189,7 @@ def _land_cover(lat, lon, radius_km):
     # Maps are made once a year; last year's is the newest complete one.
     for year in (date.today().year - 1, date.today().year - 2):
         mid_year_ms = int(time.mktime(date(year, 7, 1).timetuple()) * 1000)
-        data = _get_json(LAND_COVER_URL, {
+        data = get_json(LAND_COVER_URL, {
             "f": "json",
             "geometry": json.dumps(geometry),
             "geometryType": "esriGeometryPolygon",
@@ -228,13 +226,13 @@ def _land_cover(lat, lon, radius_km):
 
 def _terrain(lat, lon, radius_km):
     points = [(lat, lon)] + _circle(lat, lon, radius_km, 8) + _circle(lat, lon, radius_km / 2, 8)
-    data = _get_json(ELEVATION_URL, {
+    data = get_json(ELEVATION_URL, {
         "latitude": ",".join(f"{p[0]:.5f}" for p in points),
         "longitude": ",".join(f"{p[1]:.5f}" for p in points),
     })
     heights = [h for h in data.get("elevation") or [] if h is not None]
     if len(heights) != len(points):
-        raise SourceError("elevation missing for some points")
+        raise ServiceError("elevation missing for some points")
     centre, low, high = heights[0], min(heights), max(heights)
     relief = high - low
     word = next((w for limit, w in RELIEF_WORDS if relief < limit), STEEP_WORD)
@@ -253,18 +251,10 @@ def _terrain(lat, lon, radius_km):
 
 
 def _region(lat, lon):
-    data = _get_json(ECOREGION_URL, {
-        "geometry": f"{lon},{lat}",
-        "geometryType": "esriGeometryPoint",
-        "inSR": 4326,
-        "spatialRel": "esriSpatialRelIntersects",
-        "outFields": "US_L3NAME,NA_L1NAME",
-        "returnGeometry": "false",
-        "f": "json",
-    })
+    data = get_json(ECOREGION_URL, _around(lat, lon, outFields="US_L3NAME,NA_L1NAME", returnGeometry="false"))
     features = data.get("features")
     if features is None:
-        raise SourceError("no features in ecoregion answer")
+        raise ServiceError("no features in ecoregion answer")
     if not features:
         return None  # outside the lower 48
     attrs = features[0].get("attributes") or {}
@@ -294,25 +284,18 @@ def _number(value):
 def _public_lands(lat, lon, radius_km):
     """The parks and refuges in the search, best first. Each keeps "_names", the
     PAD-US names of all its parcels, for _land_outlines to ask about."""
-    data = _get_json(PUBLIC_LANDS_URL, {
-        "geometry": f"{lon},{lat}",
-        "geometryType": "esriGeometryPoint",
-        "inSR": 4326,
-        "spatialRel": "esriSpatialRelIntersects",
-        "distance": radius_km,
-        "units": "esriSRUnit_Kilometer",
-        "outFields": "Unit_Nm,Des_Tp,GIS_Acres,Pub_Access,State_Nm",
-        "orderByFields": "GIS_Acres DESC",
-        "resultRecordCount": 100,
-        "returnGeometry": "false",
+    data = get_json(PUBLIC_LANDS_URL, _around(
+        lat, lon, radius_km,
+        outFields="Unit_Nm,Des_Tp,GIS_Acres,Pub_Access,State_Nm",
+        orderByFields="GIS_Acres DESC",
+        resultRecordCount=100,
+        returnGeometry="false",
         # Each parcel's centre, so a place can be searched from the list
-        "returnCentroid": "true",
-        "outSR": 4326,
-        "f": "json",
-    })
+        returnCentroid="true",
+    ))
     features = data.get("features")
     if features is None:
-        raise SourceError("no features in public lands answer")
+        raise ServiceError("no features in public lands answer")
 
     lands = {}  # by tidied name, in the order of each place's largest parcel
     for feature in features:  # largest first
@@ -365,21 +348,14 @@ def _land_outlines(lat, lon, radius_km, wanted, timeout):
     parcel a list of rings of [lon, lat] points. Raises if the service fails."""
     key_of = {original: key for key, names in wanted for original in names}
     quoted = ", ".join("'" + name.replace("'", "''") + "'" for name in sorted(key_of))
-    data = _get_json(PUBLIC_LANDS_URL, {
-        "where": f"Unit_Nm IN ({quoted})",
-        "geometry": f"{lon},{lat}",
-        "geometryType": "esriGeometryPoint",
-        "inSR": 4326,
-        "spatialRel": "esriSpatialRelIntersects",
-        "distance": radius_km,
-        "units": "esriSRUnit_Kilometer",
-        "outFields": "Unit_Nm",
-        "returnGeometry": "true",
-        "maxAllowableOffset": OUTLINE_DETAIL,
-        "geometryPrecision": 4,
-        "outSR": 4326,
-        "f": "json",
-    }, timeout=timeout)
+    data = get_json(PUBLIC_LANDS_URL, _around(
+        lat, lon, radius_km,
+        where=f"Unit_Nm IN ({quoted})",
+        outFields="Unit_Nm",
+        returnGeometry="true",
+        maxAllowableOffset=OUTLINE_DETAIL,
+        geometryPrecision=4,
+    ), timeout=timeout)
     outlines = {}
     for feature in data.get("features") or []:
         if not isinstance(feature, dict):
@@ -417,16 +393,24 @@ def _pieces_near(parcels, lat, lon, radius_km):
     return near
 
 
-def _ring_box(ring):
-    """A ring's ((west, south), (east, north)) and twice its signed area, or
-    (None, 0) if it isn't a usable ring."""
+def _ring_points(ring):
+    """A ring's corners as (lon, lat) pairs, or None if it isn't a usable ring."""
     if not isinstance(ring, list) or len(ring) < 4:
-        return None, 0
+        return None
     points = []
     for vertex in ring:
         if not isinstance(vertex, (list, tuple)) or len(vertex) < 2 or not (_number(vertex[0]) and _number(vertex[1])):
-            return None, 0
+            return None
         points.append((float(vertex[0]), float(vertex[1])))
+    return points
+
+
+def _ring_box(ring):
+    """A ring's ((west, south), (east, north)) and twice its signed area, or
+    (None, 0) if it isn't a usable ring."""
+    points = _ring_points(ring)
+    if points is None:
+        return None, 0
     twice_area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]))
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     return ((min(xs), min(ys)), (max(xs), max(ys))), twice_area
@@ -463,13 +447,9 @@ def _ring_middle(ring):
     square degrees, only for comparing rings). (None, 0) for a hole or anything
     unusable. A ring whose centre falls outside it (a crescent, say) gives its
     corner nearest that centre instead."""
-    if not isinstance(ring, list) or len(ring) < 4:
+    points = _ring_points(ring)
+    if points is None:
         return None, 0
-    points = []
-    for vertex in ring:
-        if not isinstance(vertex, (list, tuple)) or len(vertex) < 2 or not (_number(vertex[0]) and _number(vertex[1])):
-            return None, 0
-        points.append((float(vertex[0]), float(vertex[1])))
     twice_area = cx = cy = 0.0
     for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
         cross = x0 * y1 - x1 * y0
@@ -559,16 +539,16 @@ def _overview(lat, lon):
     for i, zoom in enumerate((10, 8)):
         if i:
             time.sleep(1)  # Nominatim allows one request a second
-        place = _get_json(NOMINATIM_REVERSE_URL, {
+        place = get_json(NOMINATIM_REVERSE_URL, {
             "lat": lat, "lon": lon, "zoom": zoom, "format": "jsonv2", "extratags": 1,
-        }, headers=NOMINATIM_HEADERS)
+        })
         tag = ((place or {}).get("extratags") or {}).get("wikipedia")
         if tag:
             break
     if not tag or not tag.startswith("en:"):
         return None
     title = tag[3:].strip()
-    page = _get_json(WIKIPEDIA_SUMMARY_URL + quote(title.replace(" ", "_"), safe=""))
+    page = get_json(WIKIPEDIA_SUMMARY_URL + quote(title.replace(" ", "_"), safe=""))
     if page.get("type") == "disambiguation" or not page.get("extract"):
         return None
     return {

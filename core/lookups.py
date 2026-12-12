@@ -8,9 +8,30 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
+import requests
+
 FAILURE_BACKOFF_SECONDS = 10 * 60
 
+# How LeBird names itself to the free services it asks: the project's page,
+# never a person's email
+HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
+
 logger = logging.getLogger(__name__)
+
+
+class ServiceError(Exception):
+    """A service answered with an error, or with something unusable."""
+
+
+def get_json(url: str, params: dict | None = None, timeout=(4, 10)):
+    """A service's JSON answer. Raises requests.RequestException when it can't
+    be reached, and ServiceError when its answer is an error."""
+    response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+    response.raise_for_status()
+    data = response.json()
+    if isinstance(data, dict) and data.get("error"):
+        raise ServiceError(str(data["error"])[:200])
+    return data
 
 
 class LookupCache:

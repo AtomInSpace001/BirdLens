@@ -1,11 +1,9 @@
 {% extends "base.html" %}
-{% load static %}
 {% block title %}{{ common_name|default:scientific_name }} — LeBird{% endblock %}
 
 {% block head %}
 {% if lat is not None and not sensitive %}
-<link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}" />
-<script src="{% static 'vendor/leaflet-1.9.4/leaflet.js' %}"></script>
+{% include "partials/map_head.html" %}
 {% endif %}
 {% endblock %}
 
@@ -423,21 +421,14 @@
 (function() {
     var commonName = "{{ common_name|escapejs }}";
     var hasPlace = {% if lat is not None %}true{% else %}false{% endif %};
-    var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
-                       "August", "September", "October", "November", "December"];
+    var MONTHS = LeBird.MONTHS, esc = LeBird.esc;
     function dayName(iso) {
         var p = String(iso || "").split("-");
-        return p.length === 3 ? MONTH_NAMES[parseInt(p[1], 10) - 1] + " " + parseInt(p[2], 10) : "";
+        return p.length === 3 ? MONTHS[parseInt(p[1], 10) - 1] + " " + parseInt(p[2], 10) : "";
     }
     function miles(km) {
         var mi = km / 1.609344;
         return mi < 1 ? "under a mile" : Math.round(mi) + (Math.round(mi) === 1 ? " mile" : " miles");
-    }
-
-    function esc(s) {
-        return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
-            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-        });
     }
     function show(id, on) { var el = document.getElementById(id); if (el) el.hidden = !on; return el; }
     function pct(rate) {
@@ -450,6 +441,51 @@
     function finePct(rate) {
         if (rate != null && rate > 0 && rate < 0.01) return rate < 0.001 ? "under 0.1%" : (rate * 100).toFixed(1) + "%";
         return pct(rate);
+    }
+
+    // A chart read one bar at a time, with the pointer or the arrow keys.
+    // o: bars (their selector), count, start (the bar the first key press reads),
+    // keys (which move back and forward), at(event) (the bar under the pointer, or -1),
+    // say(i) (shows a bar's words), hush() (clears them)
+    function readable(chart, o) {
+        var active = -1;
+        function light(on) {
+            if (active >= 0) chart.querySelectorAll(o.bars)[active].classList.toggle("is-active", on);
+        }
+        function read(i) {
+            if (i < 0 || i >= o.count) return;
+            light(false);
+            active = i;
+            light(true);
+            o.say(i);
+        }
+        function clear() {
+            light(false);
+            active = -1;
+            o.hush();
+        }
+        chart.addEventListener("mousemove", function(e) {
+            var i = o.at(e);
+            if (i !== active) read(i);
+        });
+        chart.addEventListener("mouseleave", clear);
+        chart.addEventListener("focus", function() { read(active >= 0 ? active : o.start); });
+        chart.addEventListener("blur", clear);
+        chart.addEventListener("keydown", function(e) {
+            var to = e.key === "Home" ? 0 : e.key === "End" ? o.count - 1
+                : o.keys.back.indexOf(e.key) >= 0 ? active - 1
+                : o.keys.on.indexOf(e.key) >= 0 ? active + 1 : null;
+            if (to === null) return;
+            e.preventDefault();
+            read(Math.max(0, Math.min(o.count - 1, to)));
+        });
+    }
+    // A hotspot's page on eBird, and its pin on Google Maps
+    function hotspotLinks(h) {
+        return '<a href="https://ebird.org/hotspot/' + encodeURIComponent(h.loc_id) +
+            '" target="_blank" rel="noopener">Open in eBird</a>' +
+            '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(h.lat + "," + h.lon) +
+            '" target="_blank" rel="noopener">Google Maps</a>';
     }
 
     // ── Your best chance: each answer in a few words ──
@@ -528,7 +564,6 @@
         var chart = document.getElementById("season-chart");
         var months = document.getElementById("season-months");
         var tip = document.getElementById("season-tip");
-        var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         var bars = "", labels = "", rows = "", lastMonth = null, peakShown = false;
         weeks.forEach(function(w, i) {
             var cls = "sbar", style = "", inner = "";
@@ -544,7 +579,7 @@
             var edge = i < 3 ? " lab-left" : (i > weeks.length - 4 ? " lab-right" : "");
             bars += '<div class="scol' + edge + '" data-i="' + i + '" style="--fx-i:' + i + '"><div class="' + cls + '"' + style + ">" + inner + "</div></div>";
             // Every other month's name hides on phones, where twelve won't fit
-            labels += "<span" + (w.month % 2 === 0 ? ' class="m-alt"' : "") + ">" + (w.month !== lastMonth ? MONTHS[w.month - 1] : "") + "</span>";
+            labels += "<span" + (w.month % 2 === 0 ? ' class="m-alt"' : "") + ">" + (w.month !== lastMonth ? MONTHS[w.month - 1].slice(0, 3) : "") + "</span>";
             lastMonth = w.month;
             rows += "<tr><td>" + esc(w.label) + "</td><td>" + (w.thin ? "too few checklists" : pct(w.rate)) +
                 "</td><td>" + Number(w.checklists).toLocaleString() + "</td></tr>";
@@ -567,43 +602,26 @@
         }
 
         // Hover or arrow keys read one week
-        var active = -1;
-        function describe(w) {
-            if (w.thin) return "Week of " + w.label + ": too few checklists to say (" + w.checklists + ")";
-            return "Week of " + w.label + ": reported on " + pct(w.rate) + " of " +
-                Number(w.checklists).toLocaleString() + " checklists";
-        }
-        function activate(i) {
-            if (i < 0 || i >= weeks.length) return;
-            var cols = chart.querySelectorAll(".scol");
-            if (active >= 0) cols[active].classList.remove("is-active");
-            active = i;
-            cols[i].classList.add("is-active");
-            tip.textContent = describe(weeks[i]);
-            tip.hidden = false;
-            // Centre the tip over the bar, but keep it inside the chart.
-            var width = tip.parentElement.clientWidth;
-            var half = tip.offsetWidth / 2;
-            var centre = (i + 0.5) / weeks.length * width;
-            tip.style.left = Math.min(Math.max(centre, half), width - half) + "px";
-        }
-        function clear() {
-            if (active >= 0) chart.querySelectorAll(".scol")[active].classList.remove("is-active");
-            active = -1;
-            tip.hidden = true;
-        }
-        chart.addEventListener("mousemove", function(e) {
-            var rect = chart.getBoundingClientRect();
-            activate(Math.floor((e.clientX - rect.left) / rect.width * weeks.length));
-        });
-        chart.addEventListener("mouseleave", clear);
-        chart.addEventListener("focus", function() { activate(active >= 0 ? active : season.trip_week - 1); });
-        chart.addEventListener("blur", clear);
-        chart.addEventListener("keydown", function(e) {
-            var next = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: weeks.length - 1 }[e.key];
-            if (next === undefined) return;
-            e.preventDefault();
-            activate(Math.max(0, Math.min(weeks.length - 1, next)));
+        readable(chart, {
+            bars: ".scol", count: weeks.length, start: season.trip_week - 1,
+            keys: { back: ["ArrowLeft"], on: ["ArrowRight"] },
+            at: function(e) {
+                var rect = chart.getBoundingClientRect();
+                return Math.floor((e.clientX - rect.left) / rect.width * weeks.length);
+            },
+            say: function(i) {
+                var w = weeks[i];
+                tip.textContent = "Week of " + w.label + (w.thin
+                    ? ": too few checklists to say (" + w.checklists + ")"
+                    : ": reported on " + pct(w.rate) + " of " + Number(w.checklists).toLocaleString() + " checklists");
+                tip.hidden = false;
+                // Centre the tip over the bar, but keep it inside the chart.
+                var width = tip.parentElement.clientWidth;
+                var half = tip.offsetWidth / 2;
+                var centre = (i + 0.5) / weeks.length * width;
+                tip.style.left = Math.min(Math.max(centre, half), width - half) + "px";
+            },
+            hush: function() { tip.hidden = true; }
         });
     }
 
@@ -663,59 +681,29 @@
             "to read a part of the day.";
         document.getElementById("time-body").hidden = false;
 
-        var tip = document.getElementById("tod-tip"), active = -1;
-        function describe(p) {
-            var span = p.label + " (" + SPANS[p.key] + ")";
-            if (p.thin || p.rate == null) return span + ": too few checklists to say (" + p.checklists + ").";
-            return span + ": reported on " + finePct(p.rate) + " of " + Number(p.checklists).toLocaleString() +
-                " checklists made then.";
-        }
-        function activate(i) {
-            if (i < 0 || i >= parts.length) return;
-            var rowEls = chart.querySelectorAll(".tod-row");
-            if (active >= 0) rowEls[active].classList.remove("is-active");
-            active = i;
-            rowEls[i].classList.add("is-active");
-            tip.textContent = describe(parts[i]);
-        }
-        function clear() {
-            if (active >= 0) chart.querySelectorAll(".tod-row")[active].classList.remove("is-active");
-            active = -1;
-            tip.textContent = "";
-        }
-        chart.addEventListener("mouseover", function(e) {
-            var row = e.target.closest(".tod-row");
-            if (row) activate(Number(row.dataset.i));
-        });
-        chart.addEventListener("mouseleave", clear);
-        chart.addEventListener("focus", function() { activate(active >= 0 ? active : parts.indexOf(best || parts[0])); });
-        chart.addEventListener("blur", clear);
-        chart.addEventListener("keydown", function(e) {
-            var next = { ArrowUp: active - 1, ArrowDown: active + 1, ArrowLeft: active - 1, ArrowRight: active + 1,
-                         Home: 0, End: parts.length - 1 }[e.key];
-            if (next === undefined) return;
-            e.preventDefault();
-            activate(Math.max(0, Math.min(parts.length - 1, next)));
+        var tip = document.getElementById("tod-tip");
+        readable(chart, {
+            bars: ".tod-row", count: parts.length, start: parts.indexOf(best || parts[0]),
+            keys: { back: ["ArrowUp", "ArrowLeft"], on: ["ArrowDown", "ArrowRight"] },
+            at: function(e) {
+                var row = e.target.closest(".tod-row");
+                return row ? Number(row.dataset.i) : -1;
+            },
+            say: function(i) {
+                var p = parts[i], span = p.label + " (" + SPANS[p.key] + ")";
+                tip.textContent = span + (p.thin || p.rate == null
+                    ? ": too few checklists to say (" + p.checklists + ")."
+                    : ": reported on " + finePct(p.rate) + " of " + Number(p.checklists).toLocaleString() + " checklists made then.");
+            },
+            hush: function() { tip.textContent = ""; }
         });
     }
 
     // ── Where nearby: past years' squares on a map, this month's hotspots ──
-    // The migration map's blues, checked against the light basemap
-    var BINS = [
-        { from: 0,  label: "under 2%", color: "#8fa8db" },
-        { from: 2,  label: "2–5%",     color: "#6c8acb" },
-        { from: 5,  label: "5–15%",    color: "#5072ba" },
-        { from: 15, label: "15–30%",   color: "#3d5a99" },
-        { from: 30, label: "30%+",     color: "#1f3166" }
-    ];
     var INK_ON_MAP = "#1c302d";
-    var STADIA_ATTRIBUTION =
-        '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
-        '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     var nearbyMap = null;
     function binColor(rate) {
-        var percent = rate * 100;
+        var percent = rate * 100, BINS = LeBirdMap.SHARES;
         for (var i = BINS.length - 1; i >= 0; i--) if (percent >= BINS[i].from) return BINS[i].color;
         return BINS[0].color;
     }
@@ -769,7 +757,7 @@
         });
         document.querySelector("#nearby-table tbody").innerHTML = rows;
         var key = "";
-        BINS.forEach(function(b) { key += '<li><i style="background:' + b.color + '"></i>' + b.label + "</li>"; });
+        LeBirdMap.SHARES.forEach(function(b) { key += '<li><i style="background:' + b.color + '"></i>' + b.label + "</li>"; });
         key += '<li><i class="key-none"></i>Not reported</li><li><i class="key-thin"></i>Too few checklists</li>' +
                '<li><i class="key-search"></i>Your search</li><li><i class="key-spot"></i>Hotspot, last 30 days</li>';
         document.getElementById("nearby-key").innerHTML = key;
@@ -780,7 +768,7 @@
         map.on("focus", function() { map.scrollWheelZoom.enable(); });
         map.on("blur", function() { map.scrollWheelZoom.disable(); });
         L.tileLayer("https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png", {
-            attribution: STADIA_ATTRIBUTION, maxZoom: 18, referrerPolicy: "strict-origin-when-cross-origin"
+            attribution: LeBirdMap.ATTRIBUTION, maxZoom: 18, referrerPolicy: "strict-origin-when-cross-origin"
         }).addTo(map);
         var bounds = L.latLngBounds([]);
         sq.squares.forEach(function(q) {
@@ -792,21 +780,18 @@
             bounds.extend(poly.getBounds());
         });
         L.circle([PLACE_LAT, PLACE_LON], {
-            radius: {{ wide_miles|default:radius }} * 1609.344, color: INK_ON_MAP, weight: 2, dashArray: "6 6", fill: false, interactive: false
+            radius: {{ wide_miles|default:radius }} * LeBirdMap.KM_PER_MILE * 1000, color: INK_ON_MAP, weight: 2, dashArray: "6 6", fill: false, interactive: false
         }).addTo(map);
         L.circleMarker([PLACE_LAT, PLACE_LON], {
             radius: 5, color: "#ffffff", weight: 2, fillColor: INK_ON_MAP, fillOpacity: 1
         }).bindTooltip("{{ display_name|escapejs }}").addTo(map);
         map.fitBounds(bounds, { padding: [8, 8] });
     }
-    function checklistWords(n) {
-        return n === 0 ? "No checklists" : n.toLocaleString("en-US") + (n === 1 ? " checklist" : " checklists");
-    }
     // How likely it is at a hotspot, or how busy the hotspot is, ahead of its other facts
     function hotspotShare(h, rated) {
-        if (h.rate != null) return "Reported on " + finePct(h.rate) + " of " + checklistWords(h.checklists).toLowerCase() + " · ";
+        if (h.rate != null) return "Reported on " + finePct(h.rate) + " of " + LeBird.checklists(h.checklists).toLowerCase() + " · ";
         if (h.checklists == null) return "";
-        return checklistWords(h.checklists) + (rated ? ", no rate" : "") + " · ";
+        return LeBird.checklists(h.checklists) + (rated ? ", no rate" : "") + " · ";
     }
     // A long list starts short; its button opens it and folds it again
     var HOTSPOTS_SHOWN = 5, PLACES_SHOWN = 3;
@@ -840,10 +825,7 @@
                 '<p class="hotspot-meta">' + esc(hotspotShare(h, rated)) +
                 miles(h.distance_km) + " away · last reported " + esc(dayName(h.last_seen)) +
                 (h.count ? " · " + esc(h.count) + " counted" : "") + "</p>" +
-                '<p class="hotspot-links"><a href="https://ebird.org/hotspot/' + encodeURIComponent(h.loc_id) +
-                '" target="_blank" rel="noopener">Open in eBird</a>' +
-                '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(h.lat + "," + h.lon) +
-                '" target="_blank" rel="noopener">Google Maps</a>' +
+                '<p class="hotspot-links">' + hotspotLinks(h) +
                 '<a href="' + esc(find) + '">Find birds here</a></p></li>';
             if (nearbyMap) {
                 L.circleMarker([h.lat, h.lon], { radius: 5, color: INK_ON_MAP, weight: 2, fillColor: "#f5cc72", fillOpacity: 1 })
@@ -883,10 +865,7 @@
                 '<p class="hotspot-meta">Best ' + esc(p.when) + " · on " + pct(p.rate) + " of its checklists around " +
                 esc(p.peak) + " (" + Number(p.checklists).toLocaleString("en-US") + " checklists)</p>" +
                 '<p class="hotspot-links"><a href="' + esc(plan) + '">Plan a shoot here</a>' +
-                '<a href="' + esc(bird) + '">This bird there</a>' +
-                '<a href="https://ebird.org/hotspot/' + encodeURIComponent(p.loc_id) + '" target="_blank" rel="noopener">Open in eBird</a>' +
-                '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + "," + p.lon) +
-                '" target="_blank" rel="noopener">Google Maps</a></p></li>';
+                '<a href="' + esc(bird) + '">This bird there</a>' + hotspotLinks(p) + "</p></li>";
         });
         var listEl = show("places", true);
         listEl.innerHTML = html;
@@ -902,14 +881,10 @@
         }
         var html = "";
         result.sounds.forEach(function(s) {
-            var credit = "Recorded by " + esc(s.recordist) + (s.place ? " in " + esc(s.place) : "") + ". " +
-                '<a href="' + esc(s.page) + '" target="_blank" rel="noopener">' + esc(s.catalogue) + "</a>, " +
-                (s.licence_url ? '<a href="' + esc(s.licence_url) + '" target="_blank" rel="noopener">' + esc(s.licence) + "</a>"
-                               : esc(s.licence)) + ".";
             html += '<li class="sound"><p class="sound-head"><span class="sound-label">' + esc(s.label) + "</span>" +
                 (s.length ? ' <span class="muted num">' + esc(s.length) + "</span>" : "") + "</p>" +
                 '<audio controls preload="none" src="' + esc(s.file) + '"></audio>' +
-                '<p class="sound-credit">' + credit + "</p></li>";
+                '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p></li>";
         });
         var list = show("sounds", true);
         list.innerHTML = html;
@@ -943,10 +918,7 @@
     {% if wide_miles %}params.set("area", "wide");{% endif %}
 
     fetch("{% url 'birds:species_guide' scientific_name %}?" + params.toString())
-        .then(function(r) {
-            if (!r.ok) throw new Error("HTTP " + r.status);
-            return r.json();
-        })
+        .then(LeBird.json)
         .then(function(guide) {
             var season = hasPlace ? guide.season : guide.national_season;
             renderBest(season, guide.time_of_day, guide.spots, guide.best_places);
@@ -1004,11 +976,7 @@
         r = String(r);
         if (!chips.some(function(b) { return b.dataset.radius === r; })) return;
         radius = r;
-        chips.forEach(function(b) {
-            var on = b.dataset.radius === r;
-            b.classList.toggle("is-selected", on);
-            b.setAttribute("aria-pressed", on ? "true" : "false");
-        });
+        chips.forEach(function(b) { LeBird.press(b, b.dataset.radius === r); });
         LeBirdFx.unfold(wideHelp, r === "wide");
     }
     chips.forEach(function(b) {
@@ -1050,17 +1018,12 @@
         if (known) { go(known.lat, known.lon, known.name, known.kind); return; }
         goBtn.disabled = true;
         goBtn.textContent = "Finding…";
-        fetch("{% url 'locations:geocode' %}?q=" + encodeURIComponent(q))
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                if (!data.results || !data.results.length) {
-                    goBtn.disabled = false;
-                    goBtn.textContent = "Show";
-                    status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
-                    return;
-                }
-                var r = data.results[0];
-                go(r.lat, r.lon, r.display_name, r.raw && r.raw.addresstype);
+        Places.lookUp(q)
+            .then(function(place) {
+                if (place) { go(place.lat, place.lon, place.name, place.kind); return; }
+                goBtn.disabled = false;
+                goBtn.textContent = "Show";
+                status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
             })
             .catch(function() {
                 goBtn.disabled = false;
@@ -1081,13 +1044,9 @@
         "save": "Added to the birds you want to see.",
         "unsave": "Taken off the birds you want to see."
     };
-    function today() {
-        var d = new Date();
-        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    }
     function wire(focusAfter) {
         var box = document.getElementById("bird-lists");
-        box.querySelectorAll("input[data-today]").forEach(function(input) { input.value = today(); });
+        box.querySelectorAll("input[data-today]").forEach(function(input) { input.value = LeBird.today(); });
         var form = box.querySelector("form");
         if (focusAfter) {
             var first = box.querySelector("button, a");
@@ -1104,7 +1063,7 @@
             buttons.forEach(function(b) { b.disabled = true; });
             fetch(form.getAttribute("action"), {method: "POST", body: data, credentials: "same-origin",
                                 headers: {"Accept": "application/json"}})
-                .then(function(r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+                .then(LeBird.json)
                 .then(function(answer) {
                     box.outerHTML = answer.html;
                     wire(true);

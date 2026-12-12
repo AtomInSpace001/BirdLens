@@ -18,6 +18,8 @@ import math
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from core.dates import clock
+
 try:
     from timezonefinder import TimezoneFinder
     _tf = TimezoneFinder()
@@ -53,17 +55,6 @@ def _ha_for_elevation(lat_r: float, decl: float, elev_deg: float) -> float | Non
     return math.degrees(math.acos(cos_ha))
 
 
-def _fmt(utc_mins: float | None, offset_h: int) -> str:
-    if utc_mins is None:
-        return "—"
-    local = (utc_mins + offset_h * 60) % 1440
-    # Round to the nearest minute, as the page's light ribbon does
-    h, m = divmod(math.floor(local + 0.5) % 1440, 60)
-    period = "AM" if h < 12 else "PM"
-    h12 = h % 12 or 12
-    return f"{h12}:{m:02d} {period}"
-
-
 def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
     """
     Returns photographer-oriented sun times for the given location and date,
@@ -91,38 +82,32 @@ def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
         ha_ghi  = _ha_for_elevation(lat_r, decl,  6.0)    # golden hour upper bound
         ha_blue = _ha_for_elevation(lat_r, decl, -6.0)    # civil twilight
 
-        def fmt(mins): return _fmt(mins, offset_h)
+        def around_noon(hour_angle):
+            """Local minutes past midnight when the sun is at this angle, morning and evening."""
+            if not hour_angle:
+                return None, None
+            return tuple((noon_utc + way * 4 * hour_angle + offset_h * 60) % 1440 for way in (-1, 1))
 
-        def local(utc_m): return (utc_m + offset_h * 60) % 1440 if utc_m is not None else None
-
-        sr_utc  = (noon_utc - 4 * ha_sr)  if ha_sr  else None
-        ss_utc  = (noon_utc + 4 * ha_sr)  if ha_sr  else None
-        gma_utc = (noon_utc - 4 * ha_ghi) if ha_ghi else None
-        gms_utc = (noon_utc + 4 * ha_ghi) if ha_ghi else None
-        ba_utc  = (noon_utc - 4 * ha_blue) if ha_blue else None
-        bp_utc  = (noon_utc + 4 * ha_blue) if ha_blue else None
-
+        dawn, dusk = around_noon(ha_blue)
+        sunrise, sunset = around_noon(ha_sr)
         # Golden hour: sunrise → sun at +6° (AM) and sun at +6° → sunset (PM).
+        golden_end, golden_start = around_noon(ha_ghi)
+
         return {
-            "arrive_am":      fmt(ba_utc),
-            "sunrise":        fmt(sr_utc),
-            "golden_morning": f"{fmt(sr_utc)} – {fmt(gma_utc)}",
-            "solar_noon":     fmt(noon_utc),
-            "golden_evening": f"{fmt(gms_utc)} – {fmt(ss_utc)}",
-            "sunset":         fmt(ss_utc),
-            "arrive_pm":      fmt(bp_utc),
+            "golden_morning": f"{clock(sunrise)} – {clock(golden_end)}",
+            "golden_evening": f"{clock(golden_start)} – {clock(sunset)}",
             "utc_offset":     f"UTC{offset_h:+.0f}",
             "_offset_h":      offset_h,
             "tz_known":       tz_known,
-            # Raw local minutes — used by weather.py to compute extended windows
+            # Local minutes past midnight, for the light ribbon and weather.py's windows
             "_mins": {
-                "civil_dawn":           local(ba_utc),
-                "sunrise":              local(sr_utc),
-                "golden_morning_end":   local(gma_utc),
-                "solar_noon":           local(noon_utc),
-                "golden_evening_start": local(gms_utc),
-                "sunset":               local(ss_utc),
-                "civil_dusk":           local(bp_utc),
+                "civil_dawn":           dawn,
+                "sunrise":              sunrise,
+                "golden_morning_end":   golden_end,
+                "solar_noon":           (noon_utc + offset_h * 60) % 1440,
+                "golden_evening_start": golden_start,
+                "sunset":               sunset,
+                "civil_dusk":           dusk,
             },
         }
     except Exception:

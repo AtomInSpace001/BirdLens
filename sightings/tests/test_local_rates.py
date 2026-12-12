@@ -1,16 +1,13 @@
 """Local encounter rates read from rates20.parquet and denom20.parquet (eBird Basic Dataset grid)."""
-import tempfile
 from datetime import date, timedelta
-from pathlib import Path
 from unittest import mock
 
-import duckdb
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
+from core.dates import iso_week
+from core.testing import DataFolderMixin, write_parquet
 from sightings.services import local_rates
 from sightings.services.local_rates import (
-    _date_to_week,
-    _latlon_to_cell,
     get_local_rates,
     get_local_squares,
     get_local_year,
@@ -25,14 +22,14 @@ DAY = date(2026, 5, 12)
 
 class GridTests(SimpleTestCase):
     def test_weeks_run_1_to_52(self):
-        self.assertEqual(_date_to_week(date(2026, 1, 5)), 2)
-        self.assertEqual(_date_to_week(date(2026, 12, 31)), 52)  # ISO week 53, folded in
+        self.assertEqual(iso_week(date(2026, 1, 5)), 2)
+        self.assertEqual(iso_week(date(2026, 12, 31)), 52)  # ISO week 53, folded in
 
     def test_cells_floor_toward_negative_infinity(self):
         # EPSG:5070's origin is 23°N 96°W. Points 5 km either side of it must
         # land in different 20 km cells, which plain integer division gets wrong.
-        self.assertEqual(_latlon_to_cell(23.05, -95.95), (0, 0))
-        self.assertEqual(_latlon_to_cell(22.95, -95.95), (0, -1))
+        self.assertEqual(searched_cells(23.05, -95.95, 0), [(0, 0)])
+        self.assertEqual(searched_cells(22.95, -95.95, 0), [(0, -1)])
 
 
 # Albers metres of a place in the middle of grid cell (5, 7)
@@ -56,39 +53,22 @@ class SearchedCellsTests(SimpleTestCase):
         self.assertEqual(set(self.cells(CENTRE, 12)), {(5, 7), (4, 7), (6, 7), (5, 6), (5, 8)})
         self.assertEqual(len(self.cells(CENTRE, 15)), 9)
 
-    def test_own_cell_matches_the_grid_formula(self):
-        self.assertEqual(searched_cells(*WEST_LAFAYETTE, 3)[0], _latlon_to_cell(*WEST_LAFAYETTE))
 
-
-class LocalDataTestCase(SimpleTestCase):
+class LocalDataTestCase(DataFolderMixin, SimpleTestCase):
     """Each test writes its own small parquet files to a temporary folder."""
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.data_dir = Path(tmp.name)
-        settings_patch = override_settings(BIRDLENS_DATA_DIR=str(self.data_dir))
-        settings_patch.enable()
-        self.addCleanup(settings_patch.disable)
-        # The module remembers the file path and past answers; start clean.
-        # Every search here is from the middle of cell (5, 7).
-        for name, value in (("_rates_path", None), ("_cache", {}), ("_year_cache", {}), ("_species", None),
-                            ("_national", None), ("_wide_cache", {})):
-            patcher = mock.patch.object(local_rates, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        super().setUp()
+        self.start_clean(local_rates, _cache={}, _year_cache={}, _species=None, _national=None, _wide_cache={})
+        # Every search here is from the middle of cell (5, 7)
         patcher = mock.patch.object(local_rates, "_to_albers", return_value=CENTRE)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.wk = _date_to_week(DAY)
+        self.wk = iso_week(DAY)
 
     def write_parquet(self, name, columns, rows):
         path = self.data_dir / name
-        con = duckdb.connect()
-        con.execute(f"CREATE TABLE t ({columns})")
-        con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
-        con.execute(f"COPY t TO '{path.as_posix()}' (FORMAT PARQUET)")
-        con.close()
+        write_parquet(path, columns, rows)
         return path
 
 

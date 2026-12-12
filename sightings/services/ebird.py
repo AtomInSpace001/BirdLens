@@ -1,11 +1,11 @@
 import math
 import re
-from collections import defaultdict
 from datetime import date
 
 import requests
 from django.conf import settings
 
+from core.geo import distance_km
 from core.lookups import LookupCache
 
 EBIRD_URL = "https://api.ebird.org/v2/data/obs/geo/recent"
@@ -62,40 +62,16 @@ def compute_recent_score(records: list[dict]) -> dict[str, float]:
     """
     TAU = 14.0
     today = date.today()
-
-    # Group records by species
-    species_records: dict[str, list[dict]] = defaultdict(list)
-    for r in records:
-        sci_name = _BRACKET_RE.sub("", r.get("sciName", "")).strip()
-        if sci_name:
-            species_records[sci_name].append(r)
-
-    scores: dict[str, float] = {}
-    for sci_name, recs in species_records.items():
-        # Most-recent sighting decay
-        min_days_ago = float("inf")
-        for r in recs:
-            obs_str = r.get("obsDt", "")[:10]
-            try:
-                obs_date = date.fromisoformat(obs_str)
-                days = (today - obs_date).days
-                if days < min_days_ago:
-                    min_days_ago = days
-            except ValueError:
-                pass
-
-        if min_days_ago == float("inf"):
-            continue
-
-        scores[sci_name] = math.exp(-min_days_ago / TAU)
-
-    return scores
+    return {
+        sci_name: math.exp(-(today - info["last_seen_date"]).days / TAU)
+        for sci_name, info in get_ebird_metadata(records).items()
+    }
 
 
 def get_ebird_metadata(records: list[dict]) -> dict[str, dict]:
     """
     Extract per-species metadata, keeping the most recent sighting date.
-    Returns {scientific_name: {"common_name": str, "last_seen_date": date, "ebird_species_code": str}}
+    Returns {scientific_name: {"common_name": str, "last_seen_date": date}}
     """
     metadata: dict[str, dict] = {}
 
@@ -115,7 +91,6 @@ def get_ebird_metadata(records: list[dict]) -> dict[str, dict]:
             metadata[sci_name] = {
                 "common_name": record.get("comName", ""),
                 "last_seen_date": obs_date,
-                "ebird_species_code": record.get("speciesCode", ""),
             }
 
     return metadata
@@ -151,7 +126,7 @@ def fetch_species_nearby(species_code: str, lat: float, lon: float,
             "loc_id": loc,
             "lat": r["lat"],
             "lon": r["lng"],
-            "distance_km": round(_distance_km(lat, lon, r["lat"], r["lng"]), 1),
+            "distance_km": round(distance_km(lat, lon, r["lat"], r["lng"]), 1),
             "last_seen": seen,
             "count": r.get("howMany"),
         }
@@ -163,10 +138,3 @@ def get_species_nearby(species_code: str, lat: float, lon: float) -> list[dict] 
     when eBird can't be reached."""
     key = (species_code, round(lat, 3), round(lon, 3))
     return _species_nearby.lookup(key, fetch_species_nearby, species_code, lat, lon)
-
-
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = p2 - p1, math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * 6371.0 * math.asin(math.sqrt(a))

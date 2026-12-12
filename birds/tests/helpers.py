@@ -45,13 +45,8 @@ def inat_result(sci, common, count, taxon_id=1):
 
 # Sun times as get_sun_times returns them (Cape May, early December).
 SUN_TIMES = {
-    "arrive_am": "6:35 AM",
-    "sunrise": "7:05 AM",
     "golden_morning": "7:05 AM – 7:47 AM",
-    "solar_noon": "11:51 AM",
     "golden_evening": "3:55 PM – 4:37 PM",
-    "sunset": "4:37 PM",
-    "arrive_pm": "5:07 PM",
     "utc_offset": "UTC-5",
     "_offset_h": -5,
     "_mins": {
@@ -68,7 +63,6 @@ SUN_TIMES = {
 # Weather as get_weather returns it.
 WEATHER = {
     "condition": "Partly cloudy",
-    "icon": "⛅",
     "cloud_cover": 50,
     "wind_mph": 6,
     "wind_direction": "NE",
@@ -79,10 +73,6 @@ WEATHER = {
     "visibility_mi": 9.9,
     "weather_code": 2,
     "photo_quality": "Excellent",
-    "quality_color": "#16a34a",
-    "quality_emoji": "🟢",
-    "photo_tip": "Excellent soft lighting for bird photography",
-    "shoot_window": "All day — soft light throughout",
     "is_live": True,
     "insights": ["Partly cloudy skies provide balanced, flattering light for bird portraits."],
 }

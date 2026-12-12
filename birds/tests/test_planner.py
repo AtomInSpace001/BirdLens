@@ -3,10 +3,10 @@ import re
 from datetime import date
 
 from django.contrib.staticfiles import finders
-from django.test import SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase
 from django.urls import reverse
 
-from birds.views import DEFAULT_RADIUS, RADIUS_OPTIONS, _parse_radius, _parse_target_date
+from birds.views import DEFAULT_RADIUS, RADIUS_OPTIONS, _place_from, _radius_from, _target_date_from
 
 from .helpers import assert_inline_scripts_parse
 
@@ -47,7 +47,8 @@ class PlannerPageTests(SimpleTestCase):
         self.assertIsNotNone(finders.find("css/birdlens.css"))
 
     def test_script_calls_the_place_search_endpoint(self):
-        self.assertIn(f'"{reverse("locations:geocode")}?q="', self.html)
+        self.assertIn(f'var GEOCODE_URL = "{reverse("locations:geocode")}"', self.html)
+        self.assertIn("Places.lookUp(q)", self.html)
 
     def test_script_sends_every_parameter_the_results_page_reads(self):
         self.assertIn(f'"{reverse("birds:results")}?lat="', self.html)
@@ -82,18 +83,30 @@ class PlannerPageTests(SimpleTestCase):
         self.assertEqual(self.html.count("goToResults("), 3)   # those two, and the function itself
 
 
+def asking(**params):
+    return RequestFactory().get("/results/", params)
+
+
 class PlannerInputParsingTests(SimpleTestCase):
     def test_known_radius_is_kept(self):
         for r in RADIUS_OPTIONS:
-            self.assertEqual(_parse_radius(str(r)), r)
+            self.assertEqual(_radius_from(asking(radius=r)), r)
 
     def test_unknown_or_bad_radius_falls_back_to_default(self):
-        for raw in ("7", "", "ten", None, "-5"):
-            self.assertEqual(_parse_radius(raw), DEFAULT_RADIUS)
+        for raw in ("7", "", "ten", "-5"):
+            self.assertEqual(_radius_from(asking(radius=raw)), DEFAULT_RADIUS)
+        self.assertEqual(_radius_from(asking()), DEFAULT_RADIUS)
+
+    def test_a_place_needs_real_coordinates(self):
+        self.assertEqual(_place_from(asking(lat="38.9", lon="-74.9")), (38.9, -74.9))
+        for lat, lon in (("", ""), ("38.9", ""), ("x", "y"), ("91", "0"), ("0", "-181"), ("nan", "0")):
+            self.assertIsNone(_place_from(asking(lat=lat, lon=lon)), (lat, lon))
+        self.assertIsNone(_place_from(asking(lat="38.9")))
 
     def test_iso_date_is_parsed(self):
-        self.assertEqual(_parse_target_date("2026-05-12"), date(2026, 5, 12))
+        self.assertEqual(_target_date_from(asking(target_date="2026-05-12")), date(2026, 5, 12))
 
     def test_bad_date_falls_back_to_today(self):
-        for raw in ("", "12/06/2026", "2026-13-01", None):
-            self.assertEqual(_parse_target_date(raw), date.today())
+        for raw in ("", "12/06/2026", "2026-13-01"):
+            self.assertEqual(_target_date_from(asking(target_date=raw)), date.today())
+        self.assertEqual(_target_date_from(asking()), date.today())

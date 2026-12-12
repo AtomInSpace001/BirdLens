@@ -1,9 +1,7 @@
 """A person's bird lists, as other pages need them."""
+from core.dates import long_date
+
 from .models import UserBird
-
-
-def long_date(d) -> str:
-    return f"{d.strftime('%B')} {d.day}, {d.year}"
 
 
 def bird_state(entry: UserBird | None) -> dict:

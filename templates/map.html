@@ -3,11 +3,7 @@
 {% block title %}Hotspot map — LeBird{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}" />
-<script src="{% static 'vendor/leaflet-1.9.4/leaflet.js' %}"></script>
-<link rel="stylesheet" href="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.css' %}" />
-<script src="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.js' %}"></script>
-<script src="{% static 'vendor/maplibre-gl-leaflet-0.1.4/leaflet-maplibre-gl.js' %}"></script>
+{% include "partials/map_head.html" with vector=True %}
 <link rel="stylesheet" href="{% static 'vendor/leaflet.markercluster-1.5.3/MarkerCluster.css' %}" />
 <script src="{% static 'vendor/leaflet.markercluster-1.5.3/leaflet.markercluster.js' %}"></script>
 
@@ -254,6 +250,7 @@
 <script>
 (function() {
 var Places = window.BirdLensPlaces;
+var esc = LeBird.esc;
 
 // Seasonal panel categories: the dataviz reference categorical slots in fixed order,
 // in their dark-surface steps (checked against the panel's card with the palette
@@ -272,7 +269,6 @@ var CAT_LABELS = {
     raptor: "Raptors", waterbird: "Waterbirds", warbler: "Warblers", songbird: "Songbirds",
     shorebird: "Shorebirds", hummingbird: "Hummingbirds", other: "Other",
 };
-var MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 var FAMOUS_SPOTS = [
     {n:"Bosque del Apache NWR",  lat:33.78,  lon:-106.90, note:"Sandhill Cranes &amp; Snow Geese (winter)"},
     {n:"Anhinga Trail, Everglades", lat:25.39, lon:-80.61, note:"Anhingas, herons, wading birds"},
@@ -295,10 +291,6 @@ var map = L.map("map", { minZoom: 2, maxZoom: 19 }).setView([39, -98], 4);
 // restyled below: quieter place/road labels, softer roads, stronger nature areas.
 // Works without a key on localhost; once deployed, register the site's domain in
 // a free Stadia account (no key needed in the URL).
-var STADIA_ATTRIBUTION =
-    '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
-    '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
-    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // Tune the look here.
 var MAP_TWEAKS = {
@@ -354,31 +346,20 @@ function applyStyleTweaks(gl) {
     });
 }
 
-function addRasterFallback() {
-    L.tileLayer("https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png", {
-        attribution: STADIA_ATTRIBUTION,
-        maxZoom: 20,
-        referrerPolicy: "strict-origin-when-cross-origin",
-    }).addTo(map);
-}
-
-function webglAvailable() {
-    try {
-        var c = document.createElement("canvas");
-        return !!(c.getContext("webgl2") || c.getContext("webgl"));
-    } catch (e) { return false; }
-}
-
-if (window.maplibregl && L.maplibreGL && webglAvailable()) {
+if (LeBirdMap.canDrawVector()) {
     var glLayer = L.maplibreGL({
         style: "https://tiles.stadiamaps.com/styles/outdoors.json",
-        attribution: STADIA_ATTRIBUTION,
+        attribution: LeBirdMap.ATTRIBUTION,
     }).addTo(map);
     var glMap = glLayer.getMaplibreMap();
     glMap.on("style.load", function() { applyStyleTweaks(glMap); });
 } else {
     // No WebGL (or the library failed to load): plain image tiles, default look.
-    addRasterFallback();
+    L.tileLayer("https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png", {
+        attribution: LeBirdMap.ATTRIBUTION,
+        maxZoom: 20,
+        referrerPolicy: "strict-origin-when-cross-origin",
+    }).addTo(map);
 }
 
 // ── Hotspot color scale ──────────────────────────────────────────────────────
@@ -471,23 +452,18 @@ function hsBadgeHtml(st, label) {
 function longDate(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
     if (!m) return String(s || "");
-    return MONTH_NAMES[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
+    return LeBird.MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
 }
 
-// Today in the user's own time zone, as the planner's date field gives it
-function todayIso() {
-    var d = new Date();
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-}
 // Plan a shoot at a hotspot: today, within 2 miles
 function planUrl(lat, lon, name) {
     return "{% url 'birds:results' %}?" + new URLSearchParams({
-        lat: lat, lon: lon, display_name: name, radius: 2, target_date: todayIso()
+        lat: lat, lon: lon, display_name: name, radius: 2, target_date: LeBird.today()
     }).toString();
 }
-// "Plan a shoot here": the planner with the hotspot filled in, to pick the day and radius there
 // A pin on the hotspot itself: eBird's coordinates are exact, and Google often doesn't know a hotspot's name
 function googleMapsUrl(lat, lon) { return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(lat + "," + lon); }
+// "Plan a shoot here": the planner with the hotspot filled in, to pick the day and radius there
 function plannerUrl(lat, lon, name) {
     return "{% url 'birds:home' %}?" + new URLSearchParams({
         place: name, lat: lat, lon: lon, radius: 2
@@ -496,12 +472,6 @@ function plannerUrl(lat, lon, name) {
 var SPECIES_URL = "{% url 'birds:species_detail' 'SCI' %}";
 function speciesUrl(sci) {
     return SPECIES_URL.replace("SCI", encodeURIComponent(sci));
-}
-
-function escapeHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
-        return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
-    });
 }
 
 var hsLegend = L.control({ position: "bottomleft" });
@@ -560,7 +530,7 @@ FAMOUS_SPOTS.forEach(function(s) {
                    { className: "hs-popup" });
 });
 
-var KM_PER_MILE = 1.60934;
+var KM_PER_MILE = LeBirdMap.KM_PER_MILE;
 
 // State — selectedRadius is always in miles; convert to km for API calls
 var searchedLat = null, searchedLon = null, selectedRadius = 25;
@@ -574,11 +544,7 @@ var loadingMonths = {};
 document.querySelectorAll(".rad-btn").forEach(function(btn) {
     btn.addEventListener("click", function() {
         selectedRadius = parseInt(btn.dataset.r);
-        document.querySelectorAll(".rad-btn").forEach(function(b) {
-            var on = b === btn;
-            b.classList.toggle("is-selected", on);
-            b.setAttribute("aria-pressed", on ? "true" : "false");
-        });
+        document.querySelectorAll(".rad-btn").forEach(function(b) { LeBird.press(b, b === btn); });
     });
 });
 
@@ -664,17 +630,15 @@ searchBtn.addEventListener("click", function() {
     if (known) { doSearch(known.lat, known.lon, known.name); return; }
     setStatus("");
     setBtnLoading(searchBtn, "Searching…");
-    fetch("/locations/geocode/?q=" + encodeURIComponent(q))
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (!data.results || !data.results.length) {
+    Places.lookUp(q)
+        .then(function(place) {
+            if (!place) {
                 resetBtn(searchBtn, "Search");
                 setStatus("No place matches “" + q + "”. Try a city, park or street address.");
                 return;
             }
-            var r = data.results[0];
-            addrInput.value = r.display_name;
-            doSearch(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
+            addrInput.value = place.name;
+            doSearch(parseFloat(place.lat), parseFloat(place.lon), place.name);
         })
         .catch(function() {
             resetBtn(searchBtn, "Search");
@@ -686,19 +650,10 @@ addrInput.addEventListener("keydown", function(e) {
 });
 
 locateBtn.addEventListener("click", function() {
-    if (!navigator.geolocation) { setStatus("This browser can't share your location. Type a place instead."); return; }
-    var typed = addrInput.value;
-    setStatus("");
-    setBtnLoading(locateBtn, "Locating…");
-    navigator.geolocation.getCurrentPosition(function(pos) {
-        resetBtn(locateBtn, "Use my location");
-        // Unless another place was entered while the browser was looking
-        if (addrInput.value !== typed) return;
-        placeSearch.fill({name: "My location", lat: pos.coords.latitude, lon: pos.coords.longitude});
-    }, function() {
-        resetBtn(locateBtn, "Use my location");
-        setStatus("Location access was blocked. Type a place instead.");
-    });
+    placeSearch.locate(function(looking) {
+        if (looking) setBtnLoading(locateBtn, "Locating…");
+        else resetBtn(locateBtn, "Use my location");
+    }, setStatus);
 });
 
 function doSearch(lat, lon, name) {
@@ -720,7 +675,7 @@ function doSearch(lat, lon, name) {
         }),
         zIndexOffset: 100000,
         title: name,
-    }).addTo(map).bindPopup("<strong>" + escapeHtml(name) + "</strong>").openPopup();
+    }).addTo(map).bindPopup("<strong>" + esc(name) + "</strong>").openPopup();
 
     // Radius ring
     if (radiusCircle) map.removeLayer(radiusCircle);
@@ -778,17 +733,17 @@ function loadHotspots() {
                     popupAnchor: [0, -st.size / 2],
                 });
                 var popup =
-                    '<a class="hs-pop-name" href="' + escapeHtml(planUrl(h.lat, h.lng, h.locName)) + '">' + escapeHtml(h.locName) + '</a>' +
+                    '<a class="hs-pop-name" href="' + esc(planUrl(h.lat, h.lng, h.locName)) + '">' + esc(h.locName) + '</a>' +
                     '<div class="hs-pop-stat">' +
                         '<span class="hs-pop-swatch" style="background:' + st.fill + '"></span>' +
                         '<span class="hs-pop-num">' + label + '</span>' +
                         '<span class="hs-pop-label">species seen all time</span>' +
                     '</div>' +
-                    (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + escapeHtml(longDate(h.latestObsDt)) + '</div>' : '') +
+                    (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + esc(longDate(h.latestObsDt)) + '</div>' : '') +
                     '<div class="hs-pop-links">' +
-                        '<a class="hs-pop-link" href="' + escapeHtml(plannerUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
+                        '<a class="hs-pop-link" href="' + esc(plannerUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
                         (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
-                        '<a class="hs-pop-link" href="' + escapeHtml(googleMapsUrl(h.lat, h.lng)) + '" target="_blank" rel="noopener">Google Maps</a>' +
+                        '<a class="hs-pop-link" href="' + esc(googleMapsUrl(h.lat, h.lng)) + '" target="_blank" rel="noopener">Google Maps</a>' +
                     '</div>';
                 var m = L.marker([h.lat, h.lng], {
                         icon: icon,
@@ -821,8 +776,8 @@ document.getElementById("month-slider").addEventListener("input", function() {
 });
 
 function updateMonthLabel(m) {
-    document.getElementById("month-label").textContent = MONTH_NAMES[m - 1];
-    document.getElementById("panel-month").textContent = MONTH_NAMES[m - 1];
+    document.getElementById("month-label").textContent = LeBird.MONTHS[m - 1];
+    document.getElementById("panel-month").textContent = LeBird.MONTHS[m - 1];
 }
 
 function setDot(month, state) {
@@ -870,7 +825,7 @@ function loadSeasonalData(month) {
 function renderSeasonalError(month) {
     document.getElementById("panel-count").textContent = "";
     document.getElementById("panel-body").innerHTML =
-        "<p class=\"muted\">Couldn't load the birds for " + MONTH_NAMES[month - 1] + " from iNaturalist. " +
+        "<p class=\"muted\">Couldn't load the birds for " + LeBird.MONTHS[month - 1] + " from iNaturalist. " +
         '<button type="button" class="link-btn" id="seasonal-retry" data-month="' + month + '">Try again</button></p>';
 }
 
@@ -910,10 +865,10 @@ function renderSeasonalPanel(data, month) {
         html += '<span class="cat-name"><i style="background:' + CAT_COLORS[cat] + '"></i>' + CAT_LABELS[cat] + '</span>';
         var shown = expandedCats[cat] ? birds : birds.slice(0, 6);
         html += '<span class="cat-birds">' + shown.map(function(b) {
-            var name = escapeHtml(b.name || b.scientific_name);
-            return b.scientific_name ? '<a href="' + escapeHtml(speciesUrl(b.scientific_name)) + '">' + name + "</a>" : name;
+            var name = esc(b.name || b.scientific_name);
+            return b.scientific_name ? '<a href="' + esc(speciesUrl(b.scientific_name)) + '">' + name + "</a>" : name;
         }).join(", ");
-        var group = escapeHtml(CAT_LABELS[cat].toLowerCase());
+        var group = esc(CAT_LABELS[cat].toLowerCase());
         if (birds.length > shown.length) {
             html += ' <button type="button" class="more" data-cat="' + cat + '" aria-expanded="false" aria-label="Show all ' +
                     birds.length + " " + group + '">and ' + (birds.length - shown.length) + " more</button>";

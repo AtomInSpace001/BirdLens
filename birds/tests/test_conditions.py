@@ -1,6 +1,6 @@
 """Sun and weather: light times, photo conditions and suggested shooting windows."""
+import math
 import os
-import re
 from datetime import date, timedelta
 from unittest import mock
 
@@ -16,11 +16,12 @@ from birds.services.weather import (
     get_shoot_suggestions,
     get_weather,
 )
+from core import dates, geo
+from core.testing import fake_response
 
 CAPE_MAY = (38.935, -74.906)
 SVALBARD = (78.22, 15.65)
 PHOENIX = (33.45, -112.07)
-TIME_RE = re.compile(r"^\d{1,2}:\d{2} (AM|PM)$")
 ORDER = ("civil_dawn", "sunrise", "golden_morning_end", "solar_noon",
          "golden_evening_start", "sunset", "civil_dusk")
 
@@ -46,9 +47,8 @@ class SunTimesTests(SimpleTestCase):
 
     def test_times_are_formatted_for_people(self):
         times = sun(CAPE_MAY, date(2026, 12, 6), offset=-5)
-        for key in ("arrive_am", "sunrise", "solar_noon", "sunset", "arrive_pm"):
-            self.assertRegex(times[key], TIME_RE)
         self.assertRegex(times["golden_morning"], r"^\d{1,2}:\d{2} AM – \d{1,2}:\d{2} AM$")
+        self.assertRegex(times["golden_evening"], r"^\d{1,2}:\d{2} PM – \d{1,2}:\d{2} PM$")
 
     def test_winter_days_are_shorter(self):
         winter = sun(CAPE_MAY, date(2026, 12, 21), offset=-5)["_mins"]
@@ -58,7 +58,7 @@ class SunTimesTests(SimpleTestCase):
     def test_polar_night_and_midnight_sun_have_no_sunrise(self):
         for day in (date(2026, 12, 21), date(2026, 6, 21)):
             times = sun(SVALBARD, day, offset=1)
-            self.assertEqual(times["sunrise"], "—")
+            self.assertEqual(times["golden_morning"], "— – —")
             self.assertIsNone(times["_mins"]["sunrise"])
 
     def test_offset_falls_back_to_longitude_without_timezonefinder(self):
@@ -97,7 +97,7 @@ class TimeZoneTests(SimpleTestCase):
 class PhotoQualityTests(SimpleTestCase):
     def label(self, **kw):
         args = {"cloud_cover": 50, "wind_mph": 5, "weather_code": 2, "rain_prob": 0, "visibility_m": 10000}
-        return _photo_quality(**{**args, **kw})[0]
+        return _photo_quality(**{**args, **kw})
 
     def test_soft_light_and_calm_air_is_excellent(self):
         self.assertEqual(self.label(), "Excellent")
@@ -183,17 +183,14 @@ class ShootSuggestionTests(SimpleTestCase):
 
 class GetWeatherTests(SimpleTestCase):
     def setUp(self):
-        weather._weather_cache.clear()
-        self.addCleanup(weather._weather_cache.clear)
+        weather._lookups.clear()
+        self.addCleanup(weather._lookups.clear)
         patcher = mock.patch("birds.services.weather.requests.get")
         self.get = patcher.start()
         self.addCleanup(patcher.stop)
 
     def respond(self, payload):
-        response = mock.Mock()
-        response.json.return_value = payload
-        response.raise_for_status.return_value = None
-        self.get.return_value = response
+        self.get.return_value = fake_response(payload)
 
     def test_dates_outside_the_forecast_window_have_no_weather(self):
         today = date.today()
@@ -251,3 +248,28 @@ class GetWeatherTests(SimpleTestCase):
     def test_api_failure_returns_nothing(self):
         self.get.side_effect = requests.ConnectionError("Open-Meteo unreachable")
         self.assertEqual(get_weather(*CAPE_MAY, date.today()), {})
+
+
+class WordingTests(SimpleTestCase):
+    """The dates and times every page words the same way (core.dates)."""
+
+    def test_dates(self):
+        day = date(2026, 12, 6)
+        self.assertEqual((dates.month_day(day), dates.long_date(day)), ("December 6", "December 6, 2026"))
+        self.assertEqual([dates.part_of_month(date(2026, 5, d)) for d in (10, 11, 20, 21)],
+                         ["early May", "mid-May", "mid-May", "late May"])
+
+    def test_clock_times(self):
+        self.assertEqual([dates.clock(m) for m in (0, 341.4, 341.5, 720, 1439.6, None)],
+                         ["12:00 AM", "5:41 AM", "5:42 AM", "12:00 PM", "12:00 AM", "—"])
+
+    def test_weeks_run_1_to_52_and_start_on_a_monday(self):
+        self.assertEqual((dates.iso_week(date(2026, 1, 5)), dates.iso_week(date(2026, 12, 31))), (2, 52))
+        self.assertEqual(dates.week_monday(2026, 1), date(2025, 12, 29))
+        self.assertEqual(dates.week_first_day(2026, 1), date(2026, 1, 1))
+
+    def test_coordinates(self):
+        self.assertTrue(geo.on_map(-90, 180))
+        for lat, lon in ((90.1, 0), (0, -180.1), (math.nan, 0)):
+            self.assertFalse(geo.on_map(lat, lon))
+        self.assertAlmostEqual(geo.distance_km(0, 0, 0, 1), 111.2, places=1)

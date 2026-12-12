@@ -19,9 +19,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from birds.directory import by_scientific_name
+from core.dates import long_date
+from core.geo import on_map
 
 from . import places
-from .lists import bird_state, long_date
+from .lists import bird_state
 from .models import Trip, UserBird, results_url
 
 # eBird's scientific names: a genus and species, sometimes a subspecies,
@@ -232,7 +234,7 @@ def trip_save_view(request):
     except (KeyError, ValueError):
         return HttpResponseBadRequest("A trip needs a place, a radius and a day")
     place_name = " ".join(request.POST.get("place_name", "").split())[:300]
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or radius not in RADIUS_MILES or not place_name:
+    if not on_map(lat, lon) or radius not in RADIUS_MILES or not place_name:
         return HttpResponseBadRequest("A trip needs a place, a radius and a day")
     back = _next_url(request, results_url(place_name, lat, lon, radius, day))
     if not request.user.is_authenticated:

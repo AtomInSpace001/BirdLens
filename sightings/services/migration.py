@@ -29,10 +29,11 @@ from pathlib import Path
 
 import duckdb
 
+from core.dates import month_day, part_of_month, week_first_day
+from core.geo import KM_PER_MILE
 from sightings.services import local_rates
-from sightings.services.local_rates import CELL_M, NOT_COVERED
+from sightings.services.local_rates import BLOCK_CELLS, CELL_M, NOT_COVERED, covered_names, keep, to_lonlat
 
-BLOCK_CELLS = 3                       # a block is 3 x 3 cells: 60 km across
 BLOCK_M = BLOCK_CELLS * CELL_M
 MIN_BLOCK_CHECKLISTS = 20             # fewer, and a block's share says little
 # One-off reports are mostly strays (a Broad-winged Hawk in Nevada): a block
@@ -70,7 +71,6 @@ MIN_MOVE_KM = 250                     # shorter shifts aren't drawn
 # A path keeps only the stretch where the bird moves: weeks within this of
 # where it starts, or of the farthest it gets, are trimmed off its ends
 TRIM_KM = 50
-KM_PER_MILE = 1.60934
 # Present this many weeks of the year, and no arrows: it stays put
 RESIDENT_WEEKS = 40
 # Birds on fewer checklists than this across the lower 48 (1 in 50,000) are
@@ -92,7 +92,6 @@ AGAINST_SEASON = {"spring": "south", "fall": "north"}
 # last character, which means 60% or more.
 CODES = string.digits + string.ascii_uppercase + string.ascii_lowercase
 
-_inverse = None
 _block_totals = None
 _cache: dict = {}
 _CACHE_SIZE = 32
@@ -103,47 +102,30 @@ _all_paths: dict = {}
 _all_lock = threading.Lock()
 
 
-def _to_lonlat(x: float, y: float) -> tuple[float, float]:
-    global _inverse
-    if _inverse is None:
-        from pyproj import Transformer
-        _inverse = Transformer.from_crs("EPSG:5070", "EPSG:4326", always_xy=True)
-    return _inverse.transform(x, y)
+def _sum_by_block(column: str, path: str, names=()) -> dict:
+    """{(wk, bx, by): the column's sum} over the file, or over the rows of these names."""
+    where = f"WHERE species IN ({', '.join('?' * len(names))})" if names else ""
+    with duckdb.connect() as con:
+        rows = con.execute(
+            f"""SELECT wk, floor(cx / {BLOCK_CELLS})::INT, floor(cy / {BLOCK_CELLS})::INT,
+                       SUM({column})::BIGINT
+                FROM read_parquet(?) {where} GROUP BY ALL""",
+            [path, *names],
+        ).fetchall()
+    return {(wk, bx, by): n for wk, bx, by, n in rows}
 
 
 def _checklists_by_block() -> dict:
     """{(wk, bx, by): checklists}, for the whole country (read once per process)."""
     global _block_totals
     if _block_totals is None:
-        con = duckdb.connect()
-        try:
-            rows = con.execute(
-                f"""SELECT wk, floor(cx / {BLOCK_CELLS})::INT, floor(cy / {BLOCK_CELLS})::INT,
-                           SUM(checklists)::BIGINT
-                    FROM read_parquet(?) GROUP BY ALL""",
-                [local_rates._denom_file()],
-            ).fetchall()
-        finally:
-            con.close()
-        _block_totals = {(wk, bx, by): n for wk, bx, by, n in rows}
+        _block_totals = _sum_by_block("checklists", local_rates._denom_file())
     return _block_totals
 
 
 def _reports_by_block(names: list[str]) -> dict:
     """{(wk, bx, by): checklists reporting the bird}."""
-    con = duckdb.connect()
-    try:
-        rows = con.execute(
-            f"""SELECT wk, floor(cx / {BLOCK_CELLS})::INT, floor(cy / {BLOCK_CELLS})::INT,
-                       SUM(detections)::BIGINT
-                FROM read_parquet(?)
-                WHERE species IN ({", ".join("?" * len(names))})
-                GROUP BY ALL""",
-            [local_rates._rates_file(), *names],
-        ).fetchall()
-    finally:
-        con.close()
-    return {(wk, bx, by): n for wk, bx, by, n in rows}
+    return _sum_by_block("detections", local_rates._rates_file(), names)
 
 
 def get_migration(names, year: int | None = None) -> dict | None:
@@ -165,7 +147,7 @@ def get_migration(names, year: int | None = None) -> dict | None:
     }
     Failures aren't cached.
     """
-    names = sorted({n for n in names if n and n not in NOT_COVERED})
+    names = covered_names(names)
     if not names:
         return None
     year = year or date.today().year
@@ -177,11 +159,7 @@ def get_migration(names, year: int | None = None) -> dict | None:
         reports = _reports_by_block(names)
     except Exception:
         return None
-    result = _build(reports, checklists, year) if reports else None
-    if len(_cache) >= _CACHE_SIZE:
-        _cache.pop(next(iter(_cache)))
-    _cache[key] = result
-    return result
+    return keep(_cache, key, _build(reports, checklists, year) if reports else None, _CACHE_SIZE)
 
 
 def _build(reports: dict, checklists: dict, year: int) -> dict:
@@ -211,7 +189,7 @@ def _build(reports: dict, checklists: dict, year: int) -> dict:
     return {
         "blocks": [_block_corners(*block) for block in blocks],
         "weeks": ["".join(row) for row in weeks],
-        "labels": [_week_label(year, wk) for wk in range(1, 53)],
+        "labels": [month_day(week_first_day(year, wk)) for wk in range(1, 53)],
         "paths": paths,
         "note": note,
     }
@@ -226,7 +204,7 @@ def _code(share: float) -> str:
 def _block_centre(bx: int, by: int) -> tuple[float, float, float, float]:
     """(x, y) in Albers metres and (lon, lat) of a block's middle."""
     x, y = (bx + 0.5) * BLOCK_M, (by + 0.5) * BLOCK_M
-    return (x, y, *_to_lonlat(x, y))
+    return (x, y, *to_lonlat(x, y))
 
 
 def _block_corners(bx: int, by: int) -> list[float]:
@@ -234,7 +212,7 @@ def _block_corners(bx: int, by: int) -> list[float]:
     neighbouring blocks round a shared corner the same way, so no gaps)."""
     corners = []
     for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1)):
-        lon, lat = _to_lonlat((bx + dx) * BLOCK_M, (by + dy) * BLOCK_M)
+        lon, lat = to_lonlat((bx + dx) * BLOCK_M, (by + dy) * BLOCK_M)
         corners += [round(lon, 2), round(lat, 2)]
     return corners
 
@@ -280,7 +258,7 @@ def _paths_from_sums(sums: dict, year: int) -> list[dict]:
             if km < MIN_MOVE_KM:
                 continue
             miles = round(km / KM_PER_MILE / 10) * 10
-            lonlats = [_to_lonlat(x, y) for _, x, y in points]
+            lonlats = [to_lonlat(x, y) for _, x, y in points]
             direction = _direction(lonlats[0], lonlats[-1])
             paths.append({
                 "flyway": name,
@@ -290,7 +268,8 @@ def _paths_from_sums(sums: dict, year: int) -> list[dict]:
                 "direction": direction,
                 "against_season": against_season(season, direction),
                 "summary": (f"{name} flyway: its reports shift about {miles:,} miles {direction} "
-                            f"from {_week_words(year, w0)} to {_week_words(year, w1)}."),
+                            f"from {part_of_month(week_first_day(year, w0))} "
+                            f"to {part_of_month(week_first_day(year, w1))}."),
             })
     return paths
 
@@ -334,24 +313,6 @@ def _direction(start, end) -> str:
     return COMPASS[round(bearing / 45) % 8]
 
 
-def _week_start(year: int, wk: int) -> date:
-    """The day a week is named by: its Monday, or January 1 when week 1
-    starts in late December (as on the species page's season chart)."""
-    return max(date.fromisocalendar(year, min(wk, 52), 1), date(year, 1, 1))
-
-
-def _week_label(year: int, wk: int) -> str:
-    d = _week_start(year, wk)
-    return f"{d.strftime('%B')} {d.day}"
-
-
-def _week_words(year: int, wk: int) -> str:
-    d = _week_start(year, wk)
-    part = "early" if d.day <= 10 else "mid-" if d.day <= 20 else "late"
-    month = d.strftime("%B")
-    return f"mid-{month}" if part == "mid-" else f"{part} {month}"
-
-
 def _sums_file() -> Path:
     """Where every bird's flyway sums are kept between runs: beside the data,
     named for the data files and the settings that shape the sums, so new
@@ -374,14 +335,11 @@ def _sums_for_every_bird() -> dict:
     afterwards; where the folder can't be written to, it's worked out again
     in each new process."""
     saved = _sums_file()
-    con = duckdb.connect()
-    try:
+    with duckdb.connect() as con:
         if saved.exists():
             found = con.execute("SELECT * FROM read_parquet(?)", [str(saved)]).fetchall()
         else:
             found = _work_out_sums(con, saved)
-    finally:
-        con.close()
     sums: dict = {}
     for species, flyway, wk, sx, sy, total, count in found:
         if species and species not in NOT_COVERED:
@@ -475,7 +433,7 @@ def get_national_season(names) -> list[dict] | None:
     blocks are birded in winter, and counting the empty ones would invent a
     winter dip for a bird that stays all year. None when the data files are
     missing or the bird isn't in them; failures aren't cached."""
-    names = sorted({n for n in names if n and n not in NOT_COVERED})
+    names = covered_names(names)
     if not names:
         return None
     key = tuple(names)
@@ -495,14 +453,11 @@ def get_national_season(names) -> list[dict] | None:
                 totals[wk][0] += n
                 totals[wk][1] += reports.get((wk, bx, by), 0)
         result = [{"wk": wk, "checklists": c, "detections": d} for wk, (c, d) in sorted(totals.items())]
-    if len(_season_cache) >= _CACHE_SIZE:
-        _season_cache.pop(next(iter(_season_cache)))
-    _season_cache[key] = result
-    return result
+    return keep(_season_cache, key, result, _CACHE_SIZE)
 
 
 def has_migration_data(names) -> bool:
     """Whether the local data has enough of the bird to map, so a map is
     worth linking: see MIN_MAP_SHARE."""
     shares = local_rates.get_national_shares()
-    return sum(shares.get(n, 0.0) for n in set(names) if n not in NOT_COVERED) >= MIN_MAP_SHARE
+    return sum(shares.get(n, 0.0) for n in covered_names(names)) >= MIN_MAP_SHARE

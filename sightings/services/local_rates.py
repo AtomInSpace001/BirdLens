@@ -18,10 +18,14 @@ Grid: 20 km cells; wk 1-52 with 4-week centered rolling window.
 """
 import math
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 import duckdb
 from django.conf import settings
+
+from core.dates import iso_week
+from core.geo import KM_PER_MILE
 
 # Dataset names eBird has changed since (the dataset predates a taxonomy
 # update), with the scientific name the old and new names share. The current
@@ -46,8 +50,9 @@ NOT_COVERED = frozenset({
     "Helmeted Guineafowl", "Red Junglefowl",
 })
 
-_transformer = None
-_rates_path: str | None = None
+CELL_M = 20_000  # grid cells are 20 km squares
+BLOCK_CELLS = 3  # the migration map and the times of day pool blocks of 3 x 3 cells: 60 km across
+
 # (cx, cy, cell radius, week) -> (total checklists, {species: detections})
 _cache: dict[tuple, tuple[int, dict[str, int]]] = {}
 # (cells, the bird's dataset names) -> its 52 weeks there (get_local_year)
@@ -56,31 +61,46 @@ _species: frozenset[str] | None = None  # every species rates20 tracks
 _national: dict[str, float] | None = None  # get_national_shares, read once
 
 
-def _get_transformer():
-    global _transformer
-    if _transformer is None:
-        from pyproj import Transformer
-        _transformer = Transformer.from_crs("EPSG:4326", "EPSG:5070", always_xy=True)
-    return _transformer
+def covered_names(names) -> list[str]:
+    """Of a bird's names in the dataset, those it can measure (not NOT_COVERED), sorted."""
+    return sorted({name for name in names if name and name not in NOT_COVERED})
+
+
+def keep(cache: dict, key, value, limit: int):
+    """Put an answer in a cache of at most limit answers, dropping the oldest; returns it."""
+    if len(cache) >= limit:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
+    return value
+
+
+def data_file(name: str) -> str:
+    """The path of one of the local eBird data files."""
+    return str(Path(settings.BIRDLENS_DATA_DIR) / name)
 
 
 def _rates_file() -> str:
-    global _rates_path
-    if _rates_path is None:
-        _rates_path = str(Path(settings.BIRDLENS_DATA_DIR) / "rates20.parquet")
-    return _rates_path
+    return data_file("rates20.parquet")
 
 
 def _denom_file() -> str:
-    return str(Path(_rates_file()).with_name("denom20.parquet"))
+    return data_file("denom20.parquet")
 
 
-CELL_M = 20_000  # grid cells are 20 km squares
+@lru_cache(maxsize=None)
+def _transformer(source: str, target: str):
+    from pyproj import Transformer
+    return Transformer.from_crs(source, target, always_xy=True)
 
 
 def _to_albers(lat: float, lon: float) -> tuple[float, float]:
     """WGS84 lat/lon to EPSG:5070 Albers Equal Area metres (x, y)."""
-    return _get_transformer().transform(lon, lat)
+    return _transformer("EPSG:4326", "EPSG:5070").transform(lon, lat)
+
+
+def to_lonlat(x: float, y: float) -> tuple[float, float]:
+    """EPSG:5070 Albers metres back to (lon, lat)."""
+    return _transformer("EPSG:5070", "EPSG:4326").transform(x, y)
 
 
 def _cells_within(lat: float, lon: float, radius_km: float) -> list[tuple[tuple[int, int], float]]:
@@ -128,26 +148,6 @@ def week_window(target_date: date) -> tuple[date, date]:
     return monday - timedelta(weeks=2), monday + timedelta(weeks=2, days=-1)
 
 
-def _date_to_week(d: date) -> int:
-    """ISO week 1-52; week 53 folded into 52 to match pipeline convention."""
-    return min(d.isocalendar()[1], 52)
-
-
-def _latlon_to_cell(lat: float, lon: float) -> tuple[int, int]:
-    """
-    Project WGS84 lat/lon to EPSG:5070 Albers Equal Area, then bin into
-    the 20 km grid used by rates20.parquet.
-
-    Cell formula (from README): FLOOR(coord / 10000) >> 1
-    The bitshift is necessary because Albers y goes negative south of origin;
-    integer division would misbin those cells (rounds toward zero, not -inf).
-    """
-    x, y = _to_albers(lat, lon)
-    cx = int(math.floor(x / 10000)) >> 1
-    cy = int(math.floor(y / 10000)) >> 1
-    return cx, cy
-
-
 def _local_survey(
     lat: float, lon: float, radius_km: float, target_date: date,
 ) -> tuple[int, dict[str, int]] | None:
@@ -157,7 +157,7 @@ def _local_survey(
     error (missing files, projection failure, query error); errors aren't
     cached.
     """
-    wk = _date_to_week(target_date)
+    wk = iso_week(target_date)
     try:
         cells = searched_cells(lat, lon, radius_km)
     except Exception:
@@ -167,13 +167,11 @@ def _local_survey(
     if cache_key in _cache:
         return _cache[cache_key]
 
-    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
     each_cell = " OR ".join(["(cx = ? AND cy = ?)"] * len(cells))
     where = f"wk = ? AND cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND ({each_cell})"
-    bounds = [wk, min(xs), max(xs), min(ys), max(ys), *(n for cell in cells for n in cell)]
+    bounds = [wk, *_bounds(cells), *(n for cell in cells for n in cell)]
     try:
-        con = duckdb.connect()
-        try:
+        with duckdb.connect() as con:
             total = con.execute(
                 f"SELECT COALESCE(SUM(checklists), 0)::BIGINT FROM read_parquet(?) WHERE {where}",
                 [_denom_file(), *bounds],
@@ -187,8 +185,6 @@ def _local_survey(
                 """,
                 [_rates_file(), *bounds],
             ).fetchall()
-        finally:
-            con.close()
     except Exception:
         return None
 
@@ -219,7 +215,7 @@ def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict
     (NOT_COVERED), or nobody birded the area in any week (outside the lower
     48, the data has no checklists at all). Failures aren't cached.
     """
-    names = sorted({name for name in names if name and name not in NOT_COVERED})
+    names = covered_names(names)
     if not names:
         return None
     try:
@@ -232,8 +228,7 @@ def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict
 
     where = "cx BETWEEN ? AND ? AND cy BETWEEN ? AND ?"
     try:
-        con = duckdb.connect()
-        try:
+        with duckdb.connect() as con:
             checklist_rows = con.execute(
                 f"SELECT cx, cy, wk, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE {where} GROUP BY cx, cy, wk",
                 [_denom_file(), *_bounds(cells)],
@@ -247,8 +242,6 @@ def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict
                 """,
                 [_rates_file(), *names, *_bounds(cells)],
             ).fetchall()
-        finally:
-            con.close()
     except Exception:
         return None
     totals, found = _by_week(checklist_rows, cells), _by_week(detection_rows, cells)
@@ -278,7 +271,6 @@ def _by_week(rows, cells) -> dict[int, int]:
 # from, so it stays small where people bird a lot and grows where they don't
 WIDE_MILES = (30, 50, 75, 100, 150)
 WIDE_MIN_CHECKLISTS = 1000
-KM_PER_MILE = 1.609344
 _wide_cache: dict[tuple[float, float], int] = {}
 
 
@@ -293,15 +285,12 @@ def wide_radius_miles(lat: float, lon: float) -> int | None:
         return _wide_cache[key]
     try:
         distance = dict(_cells_within(lat, lon, WIDE_MILES[-1] * KM_PER_MILE))
-        con = duckdb.connect()
-        try:
+        with duckdb.connect() as con:
             rows = con.execute(
                 """SELECT cx, cy, wk, SUM(checklists)::BIGINT FROM read_parquet(?)
                    WHERE cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? GROUP BY cx, cy, wk""",
                 [_denom_file(), *_bounds(distance)],
             ).fetchall()
-        finally:
-            con.close()
     except Exception:
         return None
     result = WIDE_MILES[-1]
@@ -311,10 +300,7 @@ def wide_radius_miles(lat: float, lon: float) -> int | None:
         if min(weeks.get(wk, 0) for wk in range(1, 53)) >= WIDE_MIN_CHECKLISTS:
             result = miles
             break
-    if len(_wide_cache) >= 1024:
-        _wide_cache.pop(next(iter(_wide_cache)))
-    _wide_cache[key] = result
-    return result
+    return keep(_wide_cache, key, result, 1024)
 
 
 # Where nearby: the squares around a place, wider than any search radius so
@@ -323,16 +309,6 @@ NEARBY_KM = 50
 # A square with fewer checklists in the weeks asked about is shown as thin, never as 0%
 MIN_SQUARE_CHECKLISTS = 20
 _squares_cache: dict[tuple, list[dict] | None] = {}
-_inverse = None
-
-
-def _to_latlon(x: float, y: float) -> tuple[float, float]:
-    global _inverse
-    if _inverse is None:
-        from pyproj import Transformer
-        _inverse = Transformer.from_crs("EPSG:5070", "EPSG:4326", always_xy=True)
-    lon, lat = _inverse.transform(x, y)
-    return lat, lon
 
 
 def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float = NEARBY_KM) -> list[dict] | None:
@@ -343,7 +319,7 @@ def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float =
     "rate", "thin", "here"}] for squares with any checklists, "here" marking
     the place's own square; None without the data files, for birds the data
     can't measure, or where nobody birded at all. Failures aren't cached."""
-    names = sorted({name for name in names if name and name not in NOT_COVERED})
+    names = covered_names(names)
     if not names:
         return None
     try:
@@ -353,12 +329,10 @@ def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float =
     key = (tuple(sorted(cells)), tuple(names), wk)
     if key in _squares_cache:
         return _squares_cache[key]
-    xs, ys = [c[0] for c in cells], [c[1] for c in cells]
-    box = [min(xs), max(xs), min(ys), max(ys), wk]
+    box = [*_bounds(cells), wk]
     where = "cx BETWEEN ? AND ? AND cy BETWEEN ? AND ? AND wk = ?"
     try:
-        con = duckdb.connect()
-        try:
+        with duckdb.connect() as con:
             totals = {(cx, cy): n for cx, cy, n in con.execute(
                 f"SELECT cx, cy, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE {where} GROUP BY cx, cy",
                 [_denom_file(), *box]).fetchall()}
@@ -366,8 +340,6 @@ def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float =
                 f"""SELECT cx, cy, SUM(detections)::BIGINT FROM read_parquet(?)
                     WHERE species IN ({", ".join("?" * len(names))}) AND {where} GROUP BY cx, cy""",
                 [_rates_file(), *names, *box]).fetchall()}
-        finally:
-            con.close()
     except Exception:
         return None
     squares = []
@@ -377,31 +349,24 @@ def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float =
             continue
         detections = int(found.get(cell) or 0)
         cx, cy = cell
-        corners = [_to_latlon(x * CELL_M, y * CELL_M) for x, y in ((cx, cy), (cx + 1, cy), (cx + 1, cy + 1), (cx, cy + 1))]
+        corners = [to_lonlat(x * CELL_M, y * CELL_M) for x, y in ((cx, cy), (cx + 1, cy), (cx + 1, cy + 1), (cx, cy + 1))]
         squares.append({
-            "corners": [[round(a, 5), round(b, 5)] for a, b in corners],
+            "corners": [[round(lat, 5), round(lon, 5)] for lon, lat in corners],
             "checklists": checklists,
             "detections": detections,
             "rate": round(detections / checklists, 4),
             "thin": checklists < MIN_SQUARE_CHECKLISTS,
             "here": cell == cells[0],
         })
-    result = squares or None
-    if len(_squares_cache) >= 256:
-        _squares_cache.pop(next(iter(_squares_cache)))
-    _squares_cache[key] = result
-    return result
+    return keep(_squares_cache, key, squares or None, 256)
 
 
 def _tracked_species() -> frozenset[str]:
     """Every species in rates20, anywhere and any week (read once per process)."""
     global _species
     if _species is None:
-        con = duckdb.connect()
-        try:
+        with duckdb.connect() as con:
             rows = con.execute("SELECT DISTINCT species FROM read_parquet(?)", [_rates_file()]).fetchall()
-        finally:
-            con.close()
         _species = frozenset(species for (species,) in rows if species)
     return _species
 
@@ -417,8 +382,7 @@ def get_national_shares() -> dict[str, float]:
     global _national
     if _national is None:
         try:
-            con = duckdb.connect()
-            try:
+            with duckdb.connect() as con:
                 total = con.execute(
                     "SELECT COALESCE(SUM(checklists), 0)::BIGINT FROM read_parquet(?)", [_denom_file()],
                 ).fetchone()[0]
@@ -426,8 +390,6 @@ def get_national_shares() -> dict[str, float]:
                     "SELECT species, SUM(detections)::BIGINT FROM read_parquet(?) GROUP BY species",
                     [_rates_file()],
                 ).fetchall()
-            finally:
-                con.close()
         except Exception:
             return {}
         if not total:

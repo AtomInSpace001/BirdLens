@@ -7,13 +7,12 @@ and how commonly birders report it across the lower 48: the share of all
 checklists in the local eBird data that report it.
 """
 import difflib
-import json
 import re
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 
-from birds.utils import US_BIRDS_PATH, get_species_category
+from birds.utils import get_species_category, us_families
 from sightings.services.local_rates import NOT_COVERED, RENAMED
 from sightings.services.migration import MIN_MAP_SHARE
 
@@ -66,10 +65,6 @@ class Bird:
         """The names the bird goes by in the local eBird data."""
         return (self.common_name, *self.old_names)
 
-    @property
-    def group_name(self) -> str:
-        return GROUP_NAMES[self.group]
-
 
 @dataclass(frozen=True)
 class _Keys:
@@ -94,13 +89,12 @@ def normalise(text: str) -> str:
 @lru_cache(maxsize=1)
 def _directory() -> tuple[tuple[Bird, ...], tuple[_Keys, ...], tuple[str, ...]]:
     """(birds, their match keys, every word in their names) for the US list."""
-    families = json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
     old_by_scientific: dict[str, list[str]] = {}
     for old, scientific in RENAMED.items():
         old_by_scientific.setdefault(scientific, []).append(old)
 
     birds, keys, vocabulary = [], [], set()
-    for info in families.values():
+    for info in us_families().values():
         family_words = tuple(w for w in normalise(info["name"]).split() if w not in FAMILY_FILLER)
         for common, scientific in info["species"]:
             old = tuple(sorted(n for n in old_by_scientific.get(scientific, []) if n != common))
@@ -273,12 +267,7 @@ def search(text: str, shares: dict[str, float] | None = None, keep=None) -> Sear
     return SearchResult([], text)
 
 
-def most_reported(shares: dict[str, float], group: str = "", keep=None) -> list[Bird]:
-    """Birds in a group (or all), most commonly reported first; birds the
-    data doesn't have come last, alphabetically."""
-    chosen = [
-        bird for bird in all_birds()
-        if (not group or bird.group == group) and (keep is None or keep(bird))
-    ]
-    chosen.sort(key=lambda bird: (-(national_share(bird, shares) or -1), bird.common_name))
-    return chosen
+def most_reported(shares: dict[str, float]) -> list[Bird]:
+    """Every bird, most commonly reported first; birds the data doesn't
+    have come last, alphabetically."""
+    return sorted(all_birds(), key=lambda bird: (-(national_share(bird, shares) or -1), bird.common_name))

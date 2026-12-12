@@ -17,13 +17,11 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
-from django.conf import settings
 
-from sightings.services.local_rates import CELL_M, NOT_COVERED, _to_albers
+from sightings.services.local_rates import BLOCK_CELLS, covered_names, data_file, searched_cells
 
 HOURS_FILE = "hours60.parquet"
 DENOM_FILE = "hours60_denom.parquet"
-BLOCK_CELLS = 3
 PARTS = (
     ("before_sunrise", "Before sunrise"),
     ("early", "First 2 hours after sunrise"),
@@ -44,13 +42,8 @@ RINGS = (0, 1, 2)
 _national_cache: dict[tuple, dict | None] = {}
 
 
-def _files() -> tuple[Path, Path]:
-    folder = Path(settings.BIRDLENS_DATA_DIR)
-    return folder / HOURS_FILE, folder / DENOM_FILE
-
-
 def available() -> bool:
-    return all(path.exists() for path in _files())
+    return all(Path(data_file(name)).exists() for name in (HOURS_FILE, DENOM_FILE))
 
 
 def season_of(day: date) -> int:
@@ -58,8 +51,8 @@ def season_of(day: date) -> int:
 
 
 def block_of(lat: float, lon: float) -> tuple[int, int]:
-    x, y = _to_albers(lat, lon)
-    return (int(x // CELL_M) // BLOCK_CELLS, int(y // CELL_M) // BLOCK_CELLS)
+    cx, cy = searched_cells(lat, lon, 0)[0]
+    return cx // BLOCK_CELLS, cy // BLOCK_CELLS
 
 
 def get_time_of_day(lat: float | None, lon: float | None, names, day: date) -> dict | None:
@@ -70,7 +63,7 @@ def get_time_of_day(lat: float | None, lon: float | None, names, day: date) -> d
 
     Returns {"season", "area": "here" | "nearby" | "range", "parts": [...]},
     each part {"key", "label", "checklists", "detections", "rate", "thin"}."""
-    names = sorted({n for n in names if n and n not in NOT_COVERED})
+    names = covered_names(names)
     if not names or not available():
         return None
     season = season_of(day)
@@ -88,22 +81,18 @@ def get_time_of_day(lat: float | None, lon: float | None, names, day: date) -> d
 
 
 def _parts(names, season, blocks) -> list[dict]:
-    hours, denom = _files()
-    con = duckdb.connect()
-    try:
+    with duckdb.connect() as con:
         con.execute("CREATE TEMP TABLE wanted (bx INTEGER, by_ INTEGER)")
         con.executemany("INSERT INTO wanted VALUES (?, ?)", blocks)
         checklists = dict(con.execute("""
             SELECT part, sum(checklists)::BIGINT FROM read_parquet(?) d
             JOIN wanted USING (bx, by_) WHERE season = ? GROUP BY part
-        """, [str(denom), season]).fetchall())
+        """, [data_file(DENOM_FILE), season]).fetchall())
         detections = dict(con.execute(f"""
             SELECT part, sum(detections)::BIGINT FROM read_parquet(?) h
             JOIN wanted USING (bx, by_)
             WHERE season = ? AND species IN ({", ".join("?" * len(names))}) GROUP BY part
-        """, [str(hours), season, *names]).fetchall())
-    finally:
-        con.close()
+        """, [data_file(HOURS_FILE), season, *names]).fetchall())
     return _as_parts(checklists, detections)
 
 
@@ -113,9 +102,7 @@ def _range(names: tuple, season: int) -> dict | None:
     key = (names, season)
     if key in _national_cache:
         return _national_cache[key]
-    hours, denom = _files()
-    con = duckdb.connect()
-    try:
+    with duckdb.connect() as con:
         rows = con.execute(f"""
             WITH seen AS (
                 SELECT bx, by_, part, sum(detections) AS detections FROM read_parquet(?)
@@ -126,9 +113,7 @@ def _range(names: tuple, season: int) -> dict | None:
                    (SELECT sum(detections)::BIGINT FROM seen s WHERE s.part = d.part)
             FROM read_parquet(?) d JOIN blocks USING (bx, by_)
             WHERE d.season = ? GROUP BY d.part
-        """, [str(hours), season, *names, str(denom), season]).fetchall()
-    finally:
-        con.close()
+        """, [data_file(HOURS_FILE), season, *names, data_file(DENOM_FILE), season]).fetchall()
     if not rows:
         result = None
     else:

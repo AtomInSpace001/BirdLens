@@ -11,16 +11,10 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
 from birds.views import EBIRD_HOTSPOT_URL
+from core.testing import fake_response
 from sightings.services.inaturalist import INAT_SPECIES_COUNTS_URL
 
 from .helpers import assert_inline_scripts_parse
-
-
-def fake_response(payload=None, error=None):
-    response = mock.Mock()
-    response.json.return_value = payload
-    response.raise_for_status.side_effect = error
-    return response
 
 
 class MapPageTests(SimpleTestCase):
@@ -62,20 +56,20 @@ class MapPageTests(SimpleTestCase):
         plan = re.search(r"function planUrl\(lat, lon, name\) \{(.*?)\n\}", self.html, re.S).group(1)
         self.assertIn(f'"{reverse("birds:results")}?"', plan)
         self.assertIn("radius: 2", plan)
-        self.assertIn("target_date: todayIso()", plan)
-        self.assertIn('<a class="hs-pop-name" href="\' + escapeHtml(planUrl(h.lat, h.lng, h.locName))', self.html)
+        self.assertIn("target_date: LeBird.today()", plan)
+        self.assertIn('<a class="hs-pop-name" href="\' + esc(planUrl(h.lat, h.lng, h.locName))', self.html)
 
     def test_popups_link_to_the_hotspot_on_google_maps(self):
         html = self.client.get(reverse("birds:map")).content.decode()
         self.assertIn('"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(lat + "," + lon)', html)
-        self.assertIn("escapeHtml(googleMapsUrl(h.lat, h.lng))", html)
+        self.assertIn("esc(googleMapsUrl(h.lat, h.lng))", html)
 
     def test_plan_a_shoot_here_fills_in_the_planner(self):
         # So the day and radius can be picked there before searching
         planner = re.search(r"function plannerUrl\(lat, lon, name\) \{(.*?)\n\}", self.html, re.S).group(1)
         self.assertIn(f'"{reverse("birds:home")}?"', planner)
         self.assertIn("place: name, lat: lat, lon: lon, radius: 2", planner)
-        self.assertIn('<a class="hs-pop-link" href="\' + escapeHtml(plannerUrl(h.lat, h.lng, h.locName)) + \'">'
+        self.assertIn('<a class="hs-pop-link" href="\' + esc(plannerUrl(h.lat, h.lng, h.locName)) + \'">'
                       "Plan a shoot here</a>", self.html)
 
     def test_place_search_is_shared_with_the_planner(self):

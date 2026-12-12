@@ -171,20 +171,25 @@ DRY_LAND_SPECIES = frozenset({
 
 
 @lru_cache(maxsize=1)
-def _us_birds() -> tuple[dict, dict, dict]:
-    """({scientific name: family}, {lowercase common name: family}, {family: order})."""
-    data = json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
-    by_sci, by_common, orders = {}, {}, {}
-    for family, info in data.items():
-        orders[family] = info["order"]
+def us_families() -> dict[str, dict]:
+    """Every US bird by family: {"Accipitridae": {"name": "Hawks, Eagles, and
+    Kites", "order", "species": [[common name, scientific name], ...]}}."""
+    return json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
+
+
+@lru_cache(maxsize=1)
+def _families_by_name() -> tuple[dict, dict]:
+    """({scientific name: family}, {lowercase common name: family})."""
+    by_sci, by_common = {}, {}
+    for family, info in us_families().items():
         for common, sci in info["species"]:
             by_sci[sci] = family
             by_common[common.lower()] = family
-    return by_sci, by_common, orders
+    return by_sci, by_common
 
 
 def _family(common_name: str, scientific_name: str = "") -> str | None:
-    by_sci, by_common, _ = _us_birds()
+    by_sci, by_common = _families_by_name()
     return by_sci.get(scientific_name) or by_common.get(common_name.lower())
 
 
@@ -211,7 +216,7 @@ def get_species_category(common_name: str, scientific_name: str = "") -> str:
     if family is not None:
         if family in FAMILY_GROUPS:
             return FAMILY_GROUPS[family]
-        return "songbird" if _us_birds()[2][family] == SONGBIRD_ORDER else "other"
+        return "songbird" if us_families()[family]["order"] == SONGBIRD_ORDER else "other"
     for category, keywords in (
         ("raptor", RAPTOR_KEYWORDS), ("hummingbird", HUMMINGBIRD_KEYWORDS),
         ("shorebird", SHOREBIRD_KEYWORDS), ("warbler", WARBLER_KEYWORDS),

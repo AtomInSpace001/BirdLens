@@ -149,10 +149,24 @@ window.BirdLensPlaces = (function () {
         'stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
         '<circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>';
 
+    // An answer from the place search, as a place. kind is its type there (state,
+    // county, city...), which a past search doesn't have.
+    function asPlace(r) {
+        return {name: r.display_name, lat: r.lat, lon: r.lon, kind: r.raw && r.raw.addresstype};
+    }
+    function ask(q) {
+        return fetch(GEOCODE_URL + "?q=" + encodeURIComponent(q))
+            .then(function (r) { return r.json(); })
+            .then(function (data) { return (data.results || []).map(asPlace); });
+    }
+    // A promise of the best match for what someone typed, or null if nothing matches
+    function lookUp(q) {
+        return ask(q).then(function (places) { return places[0] || null; });
+    }
+
     // Fill a suggestion list under a place box. Picking a place only puts it in
     // the box: the page's own button searches, so the other settings can be changed
-    // first. onPick (optional) gets {name, lat, lon, kind}: kind is the place
-    // search's type for it (state, county, city...), and missing for a past search.
+    // first. onPick (optional) gets {name, lat, lon, kind}.
     function attach(opts) {
         var input = opts.input, list = opts.list, onPick = opts.onPick;
         var box = input.closest(".combo") || input.parentNode;
@@ -188,6 +202,25 @@ window.BirdLensPlaces = (function () {
             (input.form || box).scrollIntoView({block: "nearest", behavior: calm ? "auto" : "smooth"});
             if (onPick) onPick(picked);
         }
+        // "Use my location": fills the box too. looking(true or false) hears when the
+        // browser starts and stops looking, and say(words) what to tell the person.
+        function locate(looking, say) {
+            if (!navigator.geolocation) {
+                say("This browser can't share your location. Type a place instead.");
+                return;
+            }
+            var typed = input.value;
+            say("");
+            looking(true);
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                looking(false);
+                // Unless another place was entered while the browser was looking
+                if (input.value === typed) fill({name: HERE, lat: pos.coords.latitude, lon: pos.coords.longitude});
+            }, function () {
+                looking(false);
+                say("Location access was blocked. Type a place instead.");
+            });
+        }
         // The place in the box, if it's one that was picked or searched before:
         // anything else typed there needs looking up
         function chosen() {
@@ -217,16 +250,13 @@ window.BirdLensPlaces = (function () {
         }
         // Then places from the place search, below the past ones
         function addPlaces(q, mine) {
-            fetch(GEOCODE_URL + "?q=" + encodeURIComponent(q))
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
+            ask(q)
+                .then(function (places) {
                     if (mine !== seq) return;
                     var shown = {};
                     list.querySelectorAll(".suggestion").forEach(function (el) { shown[fold(el.getAttribute("data-name"))] = true; });
-                    (data.results || []).forEach(function (r) {
-                        if (list.children.length < 8 && !shown[fold(r.display_name)]) {
-                            add({name: r.display_name, lat: r.lat, lon: r.lon, kind: r.raw && r.raw.addresstype}, false);
-                        }
+                    places.forEach(function (p) {
+                        if (list.children.length < 8 && !shown[fold(p.name)]) add(p, false);
                     });
                     show();
                 })
@@ -272,10 +302,10 @@ window.BirdLensPlaces = (function () {
         document.addEventListener("click", function (e) {
             if (!box.contains(e.target)) close();
         });
-        return {close: close, fill: fill, choose: choose, chosen: chosen};
+        return {close: close, fill: fill, choose: choose, chosen: chosen, locate: locate};
     }
 
     return {record: record, recent: recent, mostSearched: mostSearched, matching: matching,
-            find: find, attach: attach, onChange: onChange};
+            find: find, lookUp: lookUp, attach: attach, onChange: onChange};
 }());
 </script>

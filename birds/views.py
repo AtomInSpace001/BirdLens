@@ -36,6 +36,7 @@ from birds.directory import (
 from birds.field_guide import (
     best_weeks_words,
     get_field_notes,
+    percent,
     season_chart,
     time_of_day_headline,
     time_of_day_reported,
@@ -67,7 +68,6 @@ from sightings.services.ebird import (
     get_species_nearby,
 )
 from sightings.services.inaturalist import (
-    INAT_SPECIES_COUNTS_URL,
     add_usable_photos,
     fetch_species_counts,
     compute_baseline_score,
@@ -76,8 +76,11 @@ from sightings.services.inaturalist import (
     photo_page,
     photo_size,
     season_for_date,
+    species_counts,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
+from core.dates import iso_week, long_date, month_day
+from core.geo import KM_PER_MILE, on_map
 from core.lookups import run_all
 from users.lists import found_and_saved, state_for
 from sightings.services.local_rates import (
@@ -108,7 +111,6 @@ logger = logging.getLogger(__name__)
 
 RADIUS_OPTIONS = [2, 5, 10, 20]   # miles
 DEFAULT_RADIUS = 5                 # miles
-KM_PER_MILE = 1.60934
 
 EBIRD_HOTSPOT_URL = "https://api.ebird.org/v2/ref/hotspot/geo"
 
@@ -124,10 +126,19 @@ SCORES_CACHE_SECONDS = 15 * 60
 NO_PHOTOS_CACHE_SECONDS = 2 * 60   # while some birds' photos couldn't be looked up
 
 
-def _parse_radius(raw: str) -> int:
+def _place_from(request) -> tuple[float, float] | None:
+    """The lat and lon in the query string; None when they're missing or not real coordinates."""
     try:
-        r = int(raw)
-    except (ValueError, TypeError):
+        lat, lon = float(request.GET.get("lat", "")), float(request.GET.get("lon", ""))
+    except ValueError:
+        return None
+    return (lat, lon) if on_map(lat, lon) else None
+
+
+def _radius_from(request) -> int:
+    try:
+        r = int(request.GET.get("radius", ""))
+    except ValueError:
         return DEFAULT_RADIUS
     return r if r in RADIUS_OPTIONS else DEFAULT_RADIUS
 
@@ -142,11 +153,30 @@ def _wide_miles(request, lat, lon) -> int | None:
     return wide_radius_miles(lat, lon)
 
 
-def _parse_target_date(raw: str) -> date:
+def _target_date_from(request) -> date:
     try:
-        return date.fromisoformat(raw)
-    except (ValueError, TypeError):
+        return date.fromisoformat(request.GET.get("target_date", ""))
+    except ValueError:
         return date.today()
+
+
+def _search_from(request) -> dict | None:
+    """The place, radius and date of a search in the query string, or None
+    when there's no usable place."""
+    place = _place_from(request)
+    if place is None:
+        return None
+    return {
+        "lat": place[0],
+        "lon": place[1],
+        "display_name": request.GET.get("display_name", "")[:200] or "this place",
+        "radius": _radius_from(request),
+        "target_date": _target_date_from(request),
+    }
+
+
+def _search_query(search: dict) -> str:
+    return urlencode({**search, "target_date": search["target_date"].isoformat()})
 
 
 def _recency_weight(target_date: date) -> float:
@@ -159,17 +189,11 @@ def _recency_weight(target_date: date) -> float:
     return (RECENT_NO_WEIGHT_DAYS - days_away) / (RECENT_NO_WEIGHT_DAYS - RECENT_FULL_WEIGHT_DAYS)
 
 
-def _percent(rate: float) -> str:
-    if 0 < rate < 0.01:
-        return "under 1%"
-    return f"{rate * 100:.0f}%"
-
-
 def _local_share(rate: float, checklists: int) -> str:
     """How many local checklists reported a bird, e.g. "12% of 340 reported it"."""
     if not checklists:
         return ""
-    share = _percent(rate) if rate > 0 else "None"
+    share = percent(rate) if rate > 0 else "None"
     return f"{share} of {checklists:,} reported it"
 
 
@@ -189,10 +213,6 @@ def _parts_adding_up_to(values: list[float], total: Decimal) -> list[Decimal]:
     for i in by_remainder[:max(spare, 0)]:
         cents[i] += CENT
     return cents
-
-
-def _month_day(d: date) -> str:
-    return f"{d.strftime('%B')} {d.day}"
 
 
 # Shorter names for the score's parts, for the summary beside the score
@@ -249,7 +269,7 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
     if weights["recent"] > 0:
         if scores["recent"] > 0:
             seen = card.get("last_seen_date")
-            detail = f"Last seen {_long_date(seen)}" if seen else "Seen recently"
+            detail = f"Last seen {long_date(seen)}" if seen else "Seen recently"
             if scores["recent_signal"] < scores["recent"]:
                 detail += f", lowered from {scores['recent']:.2f} because it's unusual here"
         else:
@@ -276,7 +296,7 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
                  else f"the {n} grid squares your search touches (each 12 miles across)")
         local_note = (
             f"eBird checklists come from {where}, "
-            f"{_month_day(start)} to {_month_day(end)} in each year from 2010 to 2025."
+            f"{month_day(start)} to {month_day(end)} in each year from 2010 to 2025."
         )
 
     return {
@@ -287,10 +307,6 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
     }
 
 
-def _long_date(d: date) -> str:
-    return f"{d.strftime('%B')} {d.day}, {d.year}"
-
-
 def _weather_note(target_date: date) -> str:
     """Explains why a day has no weather, when get_weather returned nothing."""
     days_out = (target_date - date.today()).days
@@ -299,7 +315,7 @@ def _weather_note(target_date: date) -> str:
     if days_out >= FORECAST_DAYS:
         opens = target_date - timedelta(days=FORECAST_DAYS - 1)
         return (f"The forecast for this day isn't out yet. Forecasts reach {FORECAST_DAYS - 1} days ahead, "
-                f"so check back from {_long_date(opens)}.")
+                f"so check back from {long_date(opens)}.")
     return "Couldn't load the forecast right now. Reload the page to try again."
 
 
@@ -463,6 +479,12 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
     return apply_habitat_filter([card], data.has_water)[0]
 
 
+def _ranked_cards(data: _ScoredSpecies) -> list[dict]:
+    """Every species near the place, the likeliest first."""
+    return sorted((_species_card(sci_name, data) for sci_name in data.expected),
+                  key=lambda c: c["expected_score"], reverse=True)
+
+
 def home(request):
     return render(request, "home.html", learn.facts_context(shown=3))
 
@@ -470,19 +492,13 @@ def home(request):
 def results_view(request):
     """Fast view: renders the page shell with weather/sun data only.
     Bird data is fetched separately by the browser via birds_data_view."""
-    lat_str = request.GET.get("lat", "")
-    lon_str = request.GET.get("lon", "")
+    place = _place_from(request)
+    if place is None:
+        return render(request, "results.html", {"error": "Missing or invalid lat/lon"})
+    lat, lon = place
     display_name = request.GET.get("display_name", "")
-    radius = _parse_radius(request.GET.get("radius", ""))
-    target_date = _parse_target_date(request.GET.get("target_date", ""))
-
-    if not lat_str or not lon_str:
-        return render(request, "results.html", {"error": "Missing lat/lon parameters"})
-    try:
-        lat = float(lat_str)
-        lon = float(lon_str)
-    except ValueError:
-        return render(request, "results.html", {"error": "Invalid lat/lon"})
+    radius = _radius_from(request)
+    target_date = _target_date_from(request)
 
     sun_times = get_sun_times(lat, lon, target_date)
     weather = get_weather(lat, lon, target_date)
@@ -498,12 +514,6 @@ def results_view(request):
         # No forecast for this day: fall back to what the sun alone tells us
         shoot_suggestions = get_light_suggestions(sun_times)
 
-    filter_categories = [
-        ("all", "All"), ("raptor", "Raptors"), ("waterbird", "Waterbirds"),
-        ("warbler", "Warblers"), ("songbird", "Songbirds"),
-        ("shorebird", "Shorebirds"), ("hummingbird", "Hummingbirds"), ("other", "Other"),
-    ]
-
     _mins = sun_times.get("_mins", {})
     context = {
         "lat": lat,
@@ -515,16 +525,15 @@ def results_view(request):
         "radius": radius,
         "radius_options": RADIUS_OPTIONS,
         "target_date": target_date.isoformat(),
-        "target_date_display": _long_date(target_date),
+        "target_date_display": long_date(target_date),
         "season": season_for_date(target_date),
         "sun_times": sun_times,
         "weather": weather,
         "weather_note": "" if weather.get("photo_quality") else _weather_note(target_date),
         "shoot_suggestions": shoot_suggestions,
-        "filter_categories": filter_categories,
-        "ear_training_url": reverse("birds:ear_training") + "?" + urlencode({
-            "lat": lat, "lon": lon, "display_name": display_name,
-            "radius": radius, "target_date": target_date.isoformat(),
+        "filter_categories": [("all", "All"), *GROUPS],
+        "ear_training_url": reverse("birds:ear_training") + "?" + _search_query({
+            "lat": lat, "lon": lon, "display_name": display_name, "radius": radius, "target_date": target_date,
         }),
         # Safe JSON blob for the light ribbon JS (local minutes past midnight) —
         # avoids Django vars in <script>
@@ -546,75 +555,33 @@ def results_view(request):
 def birds_data_view(request):
     """JSON endpoint: does the expensive eBird + iNat computation.
     Called by the results page JS after the shell has rendered."""
-    lat_str = request.GET.get("lat", "")
-    lon_str = request.GET.get("lon", "")
-    display_name = request.GET.get("display_name", "")
-    radius = _parse_radius(request.GET.get("radius", ""))
-    target_date = _parse_target_date(request.GET.get("target_date", ""))
+    place = _place_from(request)
+    if place is None:
+        return JsonResponse({"error": "Missing or invalid lat/lon"}, status=400)
+    lat, lon = place
+    radius = _radius_from(request)
+    target_date = _target_date_from(request)
 
-    if not lat_str or not lon_str:
-        return JsonResponse({"error": "Missing lat/lon"}, status=400)
-    try:
-        lat = float(lat_str)
-        lon = float(lon_str)
-    except ValueError:
-        return JsonResponse({"error": "Invalid lat/lon"}, status=400)
-
-    radius_km = round(radius * KM_PER_MILE)
-    data = _score_species(lat, lon, radius_km, target_date)
-    species_cards = sorted(
-        (_species_card(sci_name, data) for sci_name in data.expected),
-        key=lambda c: c["expected_score"],
-        reverse=True,
-    )
-
-    rare_visitors = [c for c in species_cards if c["rarity_event"] and c["has_recent"]]
-    base_qs = "?" + urlencode({
-        "lat": lat, "lon": lon, "display_name": display_name,
-        "radius": radius, "target_date": target_date.isoformat(),
+    data = _score_species(lat, lon, round(radius * KM_PER_MILE), target_date)
+    query = _search_query({
+        "lat": lat, "lon": lon, "display_name": request.GET.get("display_name", ""),
+        "radius": radius, "target_date": target_date,
     })
-
-    def _fmt_date(d):
-        if not d:
-            return ""
-        if isinstance(d, str):
-            try:
-                d = date.fromisoformat(d[:10])
-            except ValueError:
-                return d
-        return f"{d.strftime('%B')} {d.day}, {d.year}"
-
-    def _card(c):
-        return {
-            "common_name":      c["common_name"],
-            "scientific_name":  c["scientific_name"],
-            "photo_url":        c.get("photo_url") or "",
-            "photo_credit":     c["photo_credit"],
-            "expected_score":   c["expected_score"],
-            "last_seen_date":   _fmt_date(c["last_seen_date"]),
-            "confidence":       c["confidence"],
-            "has_historical":   c["has_historical"],
-            "has_recent":       c["has_recent"],
-            "rarity_event":     c.get("rarity_event", False),
-            "habitat_filtered": c.get("habitat_filtered", False),
-            "category":         c["category"],
-            "photo_appeal":     c["photo_appeal"],
-            "detail_url":       reverse("birds:species_detail", args=[c["scientific_name"]]) + base_qs,
-        }
-
-    def _rare(c):
-        return {
-            "common_name":    c["common_name"],
-            "scientific_name": c["scientific_name"],
-            "photo_url":      c.get("photo_url") or "",
-            "last_seen_date": _fmt_date(c["last_seen_date"]),
-            "detail_url":     reverse("birds:species_detail", args=[c["scientific_name"]]) + base_qs,
-        }
+    cards = [{
+        **card,
+        "photo_url": card["photo_url"] or "",
+        "last_seen_date": long_date(card["last_seen_date"]) if card["last_seen_date"] else "",
+        "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
+    } for card in _ranked_cards(data)]
+    rare_visitors = [
+        {key: card[key] for key in ("common_name", "scientific_name", "photo_url", "last_seen_date", "detail_url")}
+        for card in cards if card["rarity_event"] and card["has_recent"]
+    ]
 
     return JsonResponse({
-        "cards":         [_card(c) for c in species_cards],
-        "total_species": len(species_cards),
-        "rare_visitors": [_rare(c) for c in rare_visitors[:5]],
+        "cards":         cards,
+        "total_species": len(cards),
+        "rare_visitors": rare_visitors[:5],
         "has_water":     data.has_water,
         # False for trips far from today: ranks then come from past years only
         "uses_recent_sightings": data.uses_recent,
@@ -627,40 +594,27 @@ def place_profile_view(request):
     """JSON endpoint for the results page's "About this place" section:
     land cover, terrain, region, parks and a short overview. Loaded on its
     own so the bird list never waits for it."""
-    try:
-        lat = float(request.GET.get("lat", ""))
-        lon = float(request.GET.get("lon", ""))
-    except ValueError:
+    place = _place_from(request)
+    if place is None:
         return JsonResponse({"error": "Missing or invalid lat/lon"}, status=400)
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return JsonResponse({"error": "Invalid lat/lon"}, status=400)
-    radius = _parse_radius(request.GET.get("radius", ""))
-    target_date = _parse_target_date(request.GET.get("target_date", ""))
-    profile = get_place_profile(lat, lon, round(radius * KM_PER_MILE), target_date)
+    radius = _radius_from(request)
+    profile = get_place_profile(*place, round(radius * KM_PER_MILE), _target_date_from(request))
     return JsonResponse({"radius_miles": radius, **profile})
 
 
 def species_detail_view(request, scientific_name):
-    lat_str = request.GET.get("lat", "")
-    lon_str = request.GET.get("lon", "")
-    display_name = request.GET.get("display_name", "")
-    radius = _parse_radius(request.GET.get("radius", ""))
-    target_date = _parse_target_date(request.GET.get("target_date", ""))
-
-    try:
-        lat = float(lat_str)
-        lon = float(lon_str)
-    except (ValueError, TypeError):
-        lat = lon = None
+    lat, lon = _place_from(request) or (None, None)
+    radius = _radius_from(request)
+    target_date = _target_date_from(request)
 
     context = {
         "scientific_name": scientific_name,
         "lat": lat,
         "lon": lon,
-        "display_name": display_name,
+        "display_name": request.GET.get("display_name", ""),
         "radius": radius,
         "target_date": target_date.isoformat(),
-        "target_date_display": _long_date(target_date),
+        "target_date_display": long_date(target_date),
         "season": season_for_date(target_date),
     }
 
@@ -714,13 +668,17 @@ def species_detail_view(request, scientific_name):
     return render(request, "species_detail.html", context)
 
 
+def _ebird_name(scientific_name: str) -> str:
+    """The bird's eBird common name (the shortest, if it has several), or ""."""
+    return min((common for common, sci in get_taxonomy().items() if sci == scientific_name), key=len, default="")
+
+
 def _general_profile(scientific_name: str) -> dict:
     """The bird's eBird name (as BirdLens uses everywhere) and iNaturalist's
     photo and links, for a page that doesn't come from a place's list."""
     profile = get_taxon_profile(scientific_name) or {}
-    ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
     return {
-        "common_name": min(ebird_names, key=len, default="") or profile.get("common_name", ""),
+        "common_name": _ebird_name(scientific_name) or profile.get("common_name", ""),
         "photo_url": profile.get("photo_url") or "",
         "photo_credit": profile.get("photo_credit", ""),
         "taxon_id": profile.get("taxon_id"),
@@ -831,15 +789,14 @@ def _squares(lat, lon, names, local_year, target_date, extent_km):
     weeks = local_year()
     chart = season_chart(weeks, target_date) if weeks else None
     best = bool(chart and chart["peak_week"])
-    wk = chart["peak_week"] if best else min(target_date.isocalendar()[1], 52)
+    wk = chart["peak_week"] if best else iso_week(target_date)
     squares = get_local_squares(lat, lon, names, wk, extent_km=extent_km)
     if not squares:
         return None
     # The weeks pool every year from 2010 to 2025, so they're named without one
-    start = date.fromisocalendar(target_date.year, wk, 1)
-    first, last = start - timedelta(weeks=2), start + timedelta(weeks=2, days=-1)
-    return {"week": wk, "best_weeks": best, "from": f"{first.strftime('%B')} {first.day}",
-            "to": f"{last.strftime('%B')} {last.day}", "km": extent_km, "squares": squares}
+    first, last = week_window(date.fromisocalendar(target_date.year, wk, 1))
+    return {"week": wk, "best_weeks": best, "from": month_day(first), "to": month_day(last),
+            "km": extent_km, "squares": squares}
 
 
 def _hotspots(lat, lon, scientific_name, names, target_date):
@@ -853,7 +810,7 @@ def _hotspots(lat, lon, scientific_name, names, target_date):
     if not spots:
         return spots
     try:
-        rates = get_hotspot_rates(names, min(target_date.isocalendar()[1], 52)) or {}
+        rates = get_hotspot_rates(names, iso_week(target_date)) or {}
     except Exception:
         rates = {}
     rated = {loc: r for loc, r in rates.items() if r["checklists"] >= MIN_HOTSPOT_CHECKLISTS}
@@ -899,22 +856,15 @@ def species_guide_view(request, scientific_name):
     Wikipedia passages. Each part is null when it can't be had, without
     holding up the others."""
     common_name = request.GET.get("common_name", "")[:100]
-    radius = _parse_radius(request.GET.get("radius", ""))
-    target_date = _parse_target_date(request.GET.get("target_date", ""))
-    try:
-        lat = float(request.GET.get("lat", ""))
-        lon = float(request.GET.get("lon", ""))
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            lat = lon = None
-    except ValueError:
-        lat = lon = None
+    lat, lon = _place_from(request) or (None, None)
+    target_date = _target_date_from(request)
 
     jobs = {
         "sounds": lambda: get_sounds(scientific_name),
         "wiki": lambda: get_wiki_sections(common_name, scientific_name),
     }
     wide_miles = _wide_miles(request, lat, lon)
-    radius_km = round((wide_miles or radius) * KM_PER_MILE)
+    radius_km = round((wide_miles or _radius_from(request)) * KM_PER_MILE)
     names = _dataset_names(scientific_name, common_name)
     local_year = _Shared(lambda: get_local_year(lat, lon, radius_km, names))
     national_year = _Shared(lambda: get_national_season(names))
@@ -991,10 +941,6 @@ def _parse_week(raw) -> int | None:
     return week if 1 <= week <= 52 else None
 
 
-def _this_week() -> int:
-    return min(date.today().isocalendar().week, 52)
-
-
 def species_migration_view(request, scientific_name):
     """A bird's year across the lower 48: where it's reported week by week,
     and which way those reports move in spring and fall. The data loads from
@@ -1003,17 +949,16 @@ def species_migration_view(request, scientific_name):
     Migration page) starts it there instead, with the way back to that week."""
     search = _search_from(request)
     week = _parse_week(request.GET.get("week"))
-    ebird_names = [common for common, sci in get_taxonomy().items() if sci == scientific_name]
-    common_name = min(ebird_names, key=len, default="")
+    common_name = _ebird_name(scientific_name)
     species_url = reverse("birds:species_detail", args=[scientific_name])
     if search:
-        start, start_from = min(search["target_date"].isocalendar().week, 52), "trip"
+        start, start_from = iso_week(search["target_date"]), "trip"
         back_url, back_text = f"{species_url}?{_search_query(search)}", f"Back to {common_name or scientific_name}"
     elif week:
         start, start_from = week, "picked"
         back_url, back_text = f"{reverse('birds:migration')}?week={week}", "Back to Migration"
     else:
-        start, start_from = _this_week(), "today"
+        start, start_from = iso_week(date.today()), "today"
         back_url, back_text = species_url, f"Back to {common_name or scientific_name}"
     return render(request, "species_migration.html", {
         "scientific_name": scientific_name,
@@ -1183,13 +1128,15 @@ def migration_view(request):
     }
     if request.GET.get("partial") == "1":
         return render(request, "partials/migration_search.html", search_context)
+    today = date.today()
+    this_week = iso_week(today)
     return render(request, "migration.html", {
         **search_context,
         "page_data": {
             "dataUrl": reverse("birds:migration_moving"),
-            "thisWeek": _this_week(),
-            "week": week or _this_week(),
-            "year": date.today().year,
+            "thisWeek": this_week,
+            "week": week or this_week,
+            "year": today.year,
             "group": group if group in GROUP_NAMES else "",
             "groups": GROUPS,
             "nouns": GROUP_NOUNS,
@@ -1257,29 +1204,6 @@ def learn_article_view(request, slug):
     })
 
 
-def _search_from(request) -> dict | None:
-    """The place, radius and date of a search in the query string, or None
-    when there's no usable place."""
-    try:
-        lat = float(request.GET.get("lat", ""))
-        lon = float(request.GET.get("lon", ""))
-    except ValueError:
-        return None
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return None
-    return {
-        "lat": lat,
-        "lon": lon,
-        "display_name": request.GET.get("display_name", "")[:200] or "this place",
-        "radius": _parse_radius(request.GET.get("radius", "")),
-        "target_date": _parse_target_date(request.GET.get("target_date", "")),
-    }
-
-
-def _search_query(search: dict) -> str:
-    return urlencode({**search, "target_date": search["target_date"].isoformat()})
-
-
 def ear_training_view(request):
     """Ear-training quiz page; its birds load from ear_training_data_view."""
     search = _search_from(request)
@@ -1289,7 +1213,7 @@ def ear_training_view(request):
         context.update({
             "query": query,
             "results_url": f"{reverse('birds:results')}?{query}",
-            "target_date_display": _long_date(search["target_date"]),
+            "target_date_display": long_date(search["target_date"]),
         })
     return render(request, "learn/sounds.html", context)
 
@@ -1307,12 +1231,7 @@ def ear_training_data_view(request):
         return JsonResponse({"error": "A place (lat, lon) is required"}, status=400)
     radius_km = round(search["radius"] * KM_PER_MILE)
     data = _score_species(search["lat"], search["lon"], radius_km, search["target_date"])
-    cards = sorted(
-        (_species_card(sci_name, data) for sci_name in data.expected),
-        key=lambda c: c["expected_score"],
-        reverse=True,
-    )
-    candidates = learn.quiz_candidates(cards)
+    candidates = learn.quiz_candidates(_ranked_cards(data))
     found = run_all(
         {c["scientific_name"]: (lambda sci=c["scientific_name"]: get_sounds(sci)) for c in candidates},
         timeout=QUIZ_TIMEOUT,
@@ -1390,30 +1309,15 @@ def seasonal_obs_view(request):
     except (TypeError, ValueError):
         return JsonResponse({"error": "invalid params"}, status=400)
 
-    today = date.today()
-    key = f"seasonal:{lat:.4f}:{lon:.4f}:{dist}:{month}:{today.isoformat()}"
+    key = f"seasonal:{lat:.4f}:{lon:.4f}:{dist}:{month}:{date.today().isoformat()}"
     cached = cache.get(key)
     if cached is not None:
         return JsonResponse(cached)
 
-    params = {
-        "lat": lat,
-        "lng": lon,
-        "radius": dist,
-        "d1": today.replace(year=today.year - 5).isoformat(),
-        "d2": today.isoformat(),
-        "quality_grade": "research",
-        "per_page": 150,
-        "iconic_taxa": "Aves",
-        "month": str(month),
-    }
-
     results = None
     for attempt in (1, 2):
         try:
-            resp = requests.get(INAT_SPECIES_COUNTS_URL, params=params, timeout=20)
-            resp.raise_for_status()
-            results = resp.json().get("results", [])
+            results = species_counts(lat, lon, dist, per_page=150, month=str(month))
             break
         except Exception as e:
             logger.warning("iNaturalist month %s lookup failed (attempt %s): %s", month, attempt, e)

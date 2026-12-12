@@ -69,25 +69,15 @@
     var dateInput = document.getElementById("target-date");
     var findBtn = document.getElementById("find-btn");
     var selectedRadius = 5;
-    var MONTHS = ["January","February","March","April","May","June","July",
-                  "August","September","October","November","December"];
 
-    // Default the date picker to today
-    var today = new Date();
-    dateInput.value = today.getFullYear() + "-" +
-        String(today.getMonth() + 1).padStart(2, "0") + "-" +
-        String(today.getDate()).padStart(2, "0");
+    dateInput.value = LeBird.today();
 
     // Radius chips
     var radiusChips = Array.prototype.slice.call(document.querySelectorAll(".radius-btn"));
     function selectRadius(r) {
         if (!radiusChips.some(function (b) { return parseInt(b.dataset.radius, 10) === r; })) return;
         selectedRadius = r;
-        radiusChips.forEach(function (b) {
-            var on = parseInt(b.dataset.radius, 10) === r;
-            b.classList.toggle("is-selected", on);
-            b.setAttribute("aria-pressed", on ? "true" : "false");
-        });
+        radiusChips.forEach(function (b) { LeBird.press(b, parseInt(b.dataset.radius, 10) === r); });
     }
     radiusChips.forEach(function (btn) {
         btn.addEventListener("click", function () { selectRadius(parseInt(btn.dataset.radius, 10)); });
@@ -115,7 +105,7 @@
         if (h.radius) parts.push(h.radius + " miles");
         if (h.date) {
             var p = h.date.split("-");
-            if (p.length === 3) parts.push(MONTHS[parseInt(p[1], 10) - 1] + " " + parseInt(p[2], 10));
+            if (p.length === 3) parts.push(LeBird.MONTHS[parseInt(p[1], 10) - 1] + " " + parseInt(p[2], 10));
         }
         // Only the planner keeps a radius and a day
         return parts.join(", ") || "From the hotspot map";
@@ -179,17 +169,12 @@
         if (known) { goToResults(known.lat, known.lon, known.name); return; }
         findBtn.disabled = true;
         findBtn.innerHTML = '<span class="bl-spinner-sm"></span>Finding…';
-        fetch("/locations/geocode/?q=" + encodeURIComponent(q))
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (!data.results || !data.results.length) {
-                    findBtn.disabled = false;
-                    findBtn.textContent = "Find birds";
-                    status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
-                    return;
-                }
-                var r = data.results[0];
-                goToResults(r.lat, r.lon, r.display_name);
+        Places.lookUp(q)
+            .then(function (place) {
+                if (place) { goToResults(place.lat, place.lon, place.name); return; }
+                findBtn.disabled = false;
+                findBtn.textContent = "Find birds";
+                status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
             })
             .catch(function () {
                 findBtn.disabled = false;
@@ -200,29 +185,11 @@
 
     // Use my location: fills the box too
     document.getElementById("use-location").addEventListener("click", function () {
-        if (!navigator.geolocation) {
-            status.textContent = "This browser can't share your location. Type a place instead.";
-            return;
-        }
         var btn = this;
-        var typed = input.value;
-        btn.disabled = true;
-        btn.textContent = "Locating…";
-        status.textContent = "";
-        navigator.geolocation.getCurrentPosition(
-            function (pos) {
-                btn.disabled = false;
-                btn.textContent = "Use my location";
-                // Unless another place was entered while the browser was looking
-                if (input.value !== typed) return;
-                placeSearch.fill({name: "My location", lat: pos.coords.latitude, lon: pos.coords.longitude});
-            },
-            function () {
-                btn.disabled = false;
-                btn.textContent = "Use my location";
-                status.textContent = "Location access was blocked. Type a place instead.";
-            }
-        );
+        placeSearch.locate(function (looking) {
+            btn.disabled = looking;
+            btn.textContent = looking ? "Locating…" : "Use my location";
+        }, function (words) { status.textContent = words; });
     });
 }());
 </script>

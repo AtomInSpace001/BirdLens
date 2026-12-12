@@ -688,7 +688,7 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.mocks["fetch_species_counts"].assert_not_called()
         self.mocks["fetch_recent_sightings"].assert_not_called()
         self.assertIn('params.set("area", "wide")', html)
-        self.assertIn("radius: 75 * 1609.344", html)
+        self.assertIn("radius: 75 * LeBirdMap.KM_PER_MILE * 1000", html)
         assert_inline_scripts_parse(self, html)
 
     def test_a_wide_area_stays_off_the_links_that_carry_the_radius(self):

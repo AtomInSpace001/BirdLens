@@ -5,6 +5,7 @@ import requests
 from django.core.cache import cache
 from django.test import SimpleTestCase
 
+from core.testing import fake_response
 from sightings.services import inaturalist
 from sightings.services.inaturalist import (
     add_usable_photos,
@@ -13,17 +14,6 @@ from sightings.services.inaturalist import (
     get_usable_photos,
     photo_credit,
 )
-
-
-class FakeResponse:
-    def __init__(self, data):
-        self.data = data
-
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return self.data
 
 
 def taxon(name, iconic="Aves", **extra):
@@ -41,7 +31,7 @@ def photo(number, licence, name="Ann Lee"):
 
 def photos_answer(**by_id):
     """iNaturalist's answer about birds' photos: t5212=[photo(...), ...]."""
-    return FakeResponse({"results": [{"id": int(key[1:]), "taxon_photos": [{"photo": p} for p in photos]}
+    return fake_response({"results": [{"id": int(key[1:]), "taxon_photos": [{"photo": p} for p in photos]}
                                      for key, photos in by_id.items()]})
 
 
@@ -111,7 +101,7 @@ class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
 class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
 
     def lookup(self, *results, sci="Buteo jamaicensis"):
-        with mock.patch.object(inaturalist.requests, "get", return_value=FakeResponse({"results": list(results)})) as get:
+        with mock.patch.object(inaturalist.requests, "get", return_value=fake_response({"results": list(results)})) as get:
             answer = get_taxon_profile(sci)
         self.params = get.call_args.kwargs["params"]
         return answer
@@ -131,7 +121,7 @@ class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
         self.assertIsNone(self.lookup(taxon("Buteo lineatus")))
 
     def test_a_photo_without_a_licence_is_swapped_for_one_with(self):
-        reserved = FakeResponse({"results": [taxon("Buteo jamaicensis", default_photo=photo(20, None))]})
+        reserved = fake_response({"results": [taxon("Buteo jamaicensis", default_photo=photo(20, None))]})
         with mock.patch.object(inaturalist.requests, "get",
                                side_effect=[reserved, photos_answer(t5212=[photo(20, None), photo(21, "cc-by")])]):
             answer = get_taxon_profile("Buteo jamaicensis")
@@ -141,7 +131,7 @@ class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
 
     def test_a_bird_without_a_photo_still_has_a_name(self):
         with mock.patch.object(inaturalist.requests, "get", side_effect=[
-                FakeResponse({"results": [taxon("Buteo jamaicensis", default_photo=None)]}), photos_answer()]):
+                fake_response({"results": [taxon("Buteo jamaicensis", default_photo=None)]}), photos_answer()]):
             answer = get_taxon_profile("Buteo jamaicensis")
         self.assertEqual((answer["photo_url"], answer["photo_credit"]), ("", ""))
         self.assertEqual(answer["common_name"], "Red-tailed Hawk")

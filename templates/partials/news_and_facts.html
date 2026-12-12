@@ -114,7 +114,7 @@ Headlines load after the page, from birds:news_headlines.
     }
 
     fetch("{% url 'birds:news_headlines' %}")
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(LeBird.json)
         .then(function (data) {
             all = (data.headlines || []).filter(function (h) { return /^https?:\/\//.test(h.link); });
             if (!all.length) {

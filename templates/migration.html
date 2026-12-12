@@ -73,16 +73,10 @@
 <script>
 (function() {
     var PAGE = JSON.parse(document.getElementById("migration-data").textContent);
-    var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
-                  "September", "October", "November", "December"];
+    var MONTHS = LeBird.MONTHS, esc = LeBird.esc;
     var DAY = 86400000;
     var birds = [], week = PAGE.week, group = PAGE.group, where = PAGE.where, expanded = false, counts = [];
 
-    function esc(s) {
-        return String(s).replace(/[&<>"']/g, function(c) {
-            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-        });
-    }
     function el(id) { return document.getElementById(id); }
 
     // ── Weeks: each is named by its Monday, or January 1 (as on each bird's map) ──

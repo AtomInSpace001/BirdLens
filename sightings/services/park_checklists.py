@@ -19,7 +19,10 @@ from pathlib import Path
 
 import duckdb
 import numpy as np
-from django.conf import settings
+
+from core.dates import iso_week
+
+from .local_rates import data_file
 
 POINTS_FILE = "checklist_points.parquet"
 SCALE = 1000                # places are stored as whole thousandths of a degree
@@ -28,18 +31,14 @@ WEEKS = 52
 CHUNK = 1_000_000           # points x edges compared at once, to bound memory
 
 
-def points_file() -> Path:
-    return Path(settings.BIRDLENS_DATA_DIR) / POINTS_FILE
-
-
 def available() -> bool:
-    return points_file().exists()
+    return Path(data_file(POINTS_FILE)).exists()
 
 
 def window_weeks(day: date) -> list[int]:
     """The four ISO weeks counted for a day (53 folds into 52, wrapping at the
     year's ends): week n-2 to n+1, as rates20's rolling windows."""
-    week = min(day.isocalendar().week, WEEKS)
+    week = iso_week(day)
     return sorted((week - 1 + offset) % WEEKS + 1 for offset in WINDOW)
 
 
@@ -48,30 +47,30 @@ def _thousandths(degrees: float) -> int:
     return int(math.copysign(math.floor(abs(degrees) * SCALE + 0.5), degrees))
 
 
+def _checklists_in(day: date, west: int, east: int, south: int, north: int) -> list[tuple]:
+    """(lon_e3, lat_e3, checklists) for each place in the box, in the four weeks around a day."""
+    weeks = ", ".join(str(w) for w in window_weeks(day))
+    with duckdb.connect() as con:
+        return con.execute(f"""
+            SELECT lon_e3, lat_e3, sum(checklists)::BIGINT
+            FROM read_parquet(?)
+            WHERE wk IN ({weeks})
+              AND lon_e3 BETWEEN ? AND ? AND lat_e3 BETWEEN ? AND ?
+            GROUP BY lon_e3, lat_e3
+        """, [data_file(POINTS_FILE), west, east, south, north]).fetchall()
+
+
 def count_at_places(places: list[tuple[float, float]], day: date) -> list[int] | None:
     """Checklists at each (lat, lon), to the thousandth of a degree, in the four
     weeks around a day. An eBird hotspot's checklists all carry its own point,
     so this is how much it's birded. None when the data file is missing."""
-    path = points_file()
-    if not path.exists():
+    if not available():
         return None
     if not places:
         return []
-    keys = [(_thousandths(lat), _thousandths(lon)) for lat, lon in places]
-    weeks = ", ".join(str(w) for w in window_weeks(day))
-    con = duckdb.connect()
-    try:
-        rows = con.execute(f"""
-            SELECT lat_e3, lon_e3, sum(checklists)::BIGINT
-            FROM read_parquet(?)
-            WHERE wk IN ({weeks})
-              AND lat_e3 BETWEEN ? AND ? AND lon_e3 BETWEEN ? AND ?
-            GROUP BY lat_e3, lon_e3
-        """, [str(path), min(k[0] for k in keys), max(k[0] for k in keys),
-              min(k[1] for k in keys), max(k[1] for k in keys)]).fetchall()
-    finally:
-        con.close()
-    counts = {(la, lo): n for la, lo, n in rows}
+    keys = [(_thousandths(lon), _thousandths(lat)) for lat, lon in places]
+    lons, lats = [k[0] for k in keys], [k[1] for k in keys]
+    counts = {(lo, la): n for lo, la, n in _checklists_in(day, min(lons), max(lons), min(lats), max(lats))}
     return [int(counts.get(key, 0)) for key in keys]
 
 
@@ -79,8 +78,7 @@ def count_checklists(parks: dict, day: date) -> dict[str, int] | None:
     """{park: checklists} for each park with a usable outline. `parks` maps a
     name to its parcels, each a list of rings of [lon, lat] points. None when
     the data file is missing."""
-    path = points_file()
-    if not path.exists():
+    if not available():
         return None
     parcels_of = {}
     for name, parcels in parks.items():
@@ -93,19 +91,7 @@ def count_checklists(parks: dict, day: date) -> dict[str, int] | None:
     rings = [ring for parcels in parcels_of.values() for parcel in parcels for ring in parcel]
     low = np.floor(np.min([ring.min(axis=0) for ring in rings], axis=0)).astype(int)
     high = np.ceil(np.max([ring.max(axis=0) for ring in rings], axis=0)).astype(int)
-
-    weeks = ", ".join(str(w) for w in window_weeks(day))
-    con = duckdb.connect()
-    try:
-        rows = con.execute(f"""
-            SELECT lon_e3, lat_e3, sum(checklists)::BIGINT
-            FROM read_parquet(?)
-            WHERE wk IN ({weeks})
-              AND lat_e3 BETWEEN ? AND ? AND lon_e3 BETWEEN ? AND ?
-            GROUP BY lon_e3, lat_e3
-        """, [str(path), int(low[1]), int(high[1]), int(low[0]), int(high[0])]).fetchall()
-    finally:
-        con.close()
+    rows = _checklists_in(day, int(low[0]), int(high[0]), int(low[1]), int(high[1]))
     if rows:
         table = np.array(rows, dtype=np.float64)
         px, py, counts = table[:, 0], table[:, 1], table[:, 2]

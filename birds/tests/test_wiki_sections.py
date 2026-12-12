@@ -6,6 +6,7 @@ from django.test import SimpleTestCase
 
 from birds.services import wiki_sections
 from birds.services.wiki_sections import MAX_CHARS, get_wiki_sections, split_sections
+from core.testing import fake_response
 
 LONG = "It is found in open woodland and along brushy edges across much of the continent."
 
@@ -31,19 +32,8 @@ The song is a dry, even trill, often given from the top of a small tree in sprin
 """
 
 
-class FakeResponse:
-    def __init__(self, data):
-        self.data = data
-
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return self.data
-
-
 def page(extract=ARTICLE, title="Test bird", **extra):
-    return FakeResponse({"query": {"pages": [{
+    return fake_response({"query": {"pages": [{
         "title": title, "fullurl": f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}",
         "extract": extract, **extra,
     }]}})
@@ -88,7 +78,7 @@ class WikiSectionsTests(SimpleTestCase):
         self.assertEqual(self.sections(page(f"== Behavior ==\n{sentence}\n"))["behavior"], sentence)
 
     def test_falls_back_to_the_scientific_name(self):
-        missing = FakeResponse({"query": {"pages": [{"title": "Test bird", "missing": True}]}})
+        missing = fake_response({"query": {"pages": [{"title": "Test bird", "missing": True}]}})
         result = self.sections(missing, page(title="Testus birdus"))
         self.assertEqual(result["title"], "Testus birdus")
         self.assertEqual(self.titles, ["Test bird", "Testus birdus"])
@@ -101,7 +91,7 @@ class WikiSectionsTests(SimpleTestCase):
         self.assertIsNone(self.sections(page("== Taxonomy ==\n" + LONG), page("")))
 
     def test_no_article_gives_nothing(self):
-        empty = FakeResponse({"query": {"pages": []}})
+        empty = fake_response({"query": {"pages": []}})
         self.assertIsNone(self.sections(empty, empty))
 
     def test_failures_give_nothing(self):

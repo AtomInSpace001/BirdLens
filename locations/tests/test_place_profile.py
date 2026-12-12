@@ -8,6 +8,7 @@ import requests
 from django.test import SimpleTestCase, override_settings
 
 from core import lookups
+from core.testing import fake_response
 from locations.services import place_profile as pp
 from sightings.tests.test_park_checklists import HOLE, OUTER, WEEK_20, write_points
 
@@ -84,10 +85,7 @@ class FakeServices:
             answer = answer(params or {})
         if isinstance(answer, Exception):
             raise answer
-        response = mock.Mock()
-        response.json.return_value = answer
-        response.raise_for_status.return_value = None
-        return response
+        return fake_response(answer)
 
     def called(self, base):
         return [c for c in self.calls if c[0] == base]
@@ -103,7 +101,7 @@ class ProfileTestCase(SimpleTestCase):
 
     def profile(self, radius_km=8, day=None, **overrides):
         self.services = FakeServices(**overrides)
-        with mock.patch.object(pp.requests, "get", self.services):
+        with mock.patch.object(lookups.requests, "get", self.services):
             return pp.get_place_profile(*CAPE_MAY, radius_km, day)
 
 
@@ -293,7 +291,7 @@ class PublicLandsTests(ProfileTestCase):
 
     def test_no_time_left_skips_the_outlines_but_keeps_the_list(self):
         answer = {"features": [land("Tiger Mountain", "SCA", 3000)]}
-        with mock.patch.object(pp.requests, "get", FakeServices(lands=answer)) as services:
+        with mock.patch.object(lookups.requests, "get", FakeServices(lands=answer)) as services:
             lands = pp._public_lands_with_details(*CAPE_MAY, 16, CAPE_MAY + (16,), deadline=pp.time.monotonic())
         self.assertEqual([x["name"] for x in lands], ["Tiger Mountain"])
         self.assertEqual(len(services.called(pp.PUBLIC_LANDS_URL)), 1)
@@ -448,7 +446,7 @@ class OverviewTests(ProfileTestCase):
         self.profile()
         (_, url, _, headers), = self.services.called(pp.WIKIPEDIA_SUMMARY_URL)
         self.assertEqual(url, pp.WIKIPEDIA_SUMMARY_URL + "Cape_May%2C_New_Jersey")
-        self.assertEqual(headers, pp.HEADERS)
+        self.assertEqual(headers, lookups.HEADERS)
 
     def test_tries_the_county_when_the_town_has_no_article(self):
         answers = iter([{"name": "Nowhere", "extratags": {}}, NOMINATIM])
@@ -471,13 +469,12 @@ class OverviewTests(ProfileTestCase):
 
 
 class PrivacyTests(ProfileTestCase):
-    def test_only_nominatim_gets_the_geocoders_user_agent(self):
+    def test_every_service_is_told_who_asks_without_an_email(self):
         self.profile()
         for base, _, _, headers in self.services.calls:
             with self.subTest(url=base):
-                expected = pp.NOMINATIM_HEADERS if base == pp.NOMINATIM_REVERSE_URL else pp.HEADERS
-                self.assertEqual(headers, expected)
-        self.assertNotIn("@", pp.HEADERS["User-Agent"])
+                self.assertEqual(headers, lookups.HEADERS)
+        self.assertNotIn("@", lookups.HEADERS["User-Agent"])
 
 
 class FailureTests(ProfileTestCase):

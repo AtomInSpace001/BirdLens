@@ -1,13 +1,8 @@
 {% extends "base.html" %}
-{% load static %}
 {% block title %}{{ common_name|default:scientific_name }} across the US — LeBird{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}" />
-<script src="{% static 'vendor/leaflet-1.9.4/leaflet.js' %}"></script>
-<link rel="stylesheet" href="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.css' %}" />
-<script src="{% static 'vendor/maplibre-gl-5.24.1/maplibre-gl.js' %}"></script>
-<script src="{% static 'vendor/maplibre-gl-leaflet-0.1.4/leaflet-maplibre-gl.js' %}"></script>
+{% include "partials/map_head.html" with vector=True %}
 <style>
   .mig-head { margin-top: 24px; max-width: 980px; }
   .mig-head .lede { margin-top: 18px; }
@@ -143,19 +138,8 @@
 (function() {
     var PAGE = JSON.parse(document.getElementById("mig-data").textContent);
     var CODES = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    // Single-hue sequential scale (light to dark dusk), checked with the dataviz palette validator
-    var BINS = [
-        { from: 0,  label: "under 2%", color: "#8fa8db" },
-        { from: 2,  label: "2–5%",     color: "#6c8acb" },
-        { from: 5,  label: "5–15%",    color: "#5072ba" },
-        { from: 15, label: "15–30%",   color: "#3d5a99" },
-        { from: 30, label: "30%+",     color: "#1f3166" },
-    ];
+    var BINS = LeBirdMap.SHARES;
     var ARROW = "#b85a17";
-    var STADIA_ATTRIBUTION =
-        '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> ' +
-        '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> ' +
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     var STYLE_URL = "https://tiles.stadiamaps.com/styles/alidade_smooth.json";
 
     var statusEl = document.getElementById("mig-status");
@@ -176,15 +160,9 @@
     map.on("focus", function() { map.scrollWheelZoom.enable(); });
     map.on("blur", function() { map.scrollWheelZoom.disable(); });
 
-    function webglAvailable() {
-        try {
-            var c = document.createElement("canvas");
-            return !!(c.getContext("webgl2") || c.getContext("webgl"));
-        } catch (e) { return false; }
-    }
     function addRaster() {
         L.tileLayer("https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png", {
-            attribution: STADIA_ATTRIBUTION, maxZoom: 20, referrerPolicy: "strict-origin-when-cross-origin",
+            attribution: LeBirdMap.ATTRIBUTION, maxZoom: 20, referrerPolicy: "strict-origin-when-cross-origin",
         }).addTo(map);
     }
     function onTop(layer) {
@@ -195,16 +173,13 @@
         copy.layers = copy.layers.filter(keep);
         return copy;
     }
-    if (window.maplibregl && L.maplibreGL && webglAvailable()) {
-        fetch(STYLE_URL).then(function(r) {
-            if (!r.ok) throw new Error("style " + r.status);
-            return r.json();
-        }).then(function(style) {
+    if (LeBirdMap.canDrawVector()) {
+        fetch(STYLE_URL).then(LeBird.json).then(function(style) {
             // Land, water and roads below; state lines and place names above.
             // Road names and points of interest are left out at this scale.
             L.maplibreGL({
                 style: styleWith(style, function(l) { return l.type !== "symbol" && !onTop(l); }),
-                attribution: STADIA_ATTRIBUTION,
+                attribution: LeBirdMap.ATTRIBUTION,
             }).addTo(map);
             L.maplibreGL({ style: styleWith(style, onTop), pane: "labels", interactive: false }).addTo(map);
         }).catch(addRaster);
@@ -237,10 +212,7 @@
     var pathLayers = { spring: L.layerGroup(), fall: L.layerGroup() };
     var nowDots = [];
 
-    fetch(PAGE.dataUrl).then(function(r) {
-        if (!r.ok) throw new Error("data " + r.status);
-        return r.json();
-    }).then(function(body) {
+    fetch(PAGE.dataUrl).then(LeBird.json).then(function(body) {
         if (!body.migration) {
             statusEl.textContent = "There's no local eBird data for this bird, so there's no map to draw.";
             return;
@@ -391,9 +363,7 @@
             if (k === s) pathLayers[k].addTo(map); else map.removeLayer(pathLayers[k]);
         });
         document.querySelectorAll("#mig-season button").forEach(function(b) {
-            var on = b.getAttribute("data-season") === s;
-            b.classList.toggle("is-selected", on);
-            b.setAttribute("aria-pressed", on ? "true" : "false");
+            LeBird.press(b, b.getAttribute("data-season") === s);
         });
         moveNowDots();
     }

@@ -5,14 +5,13 @@ from datetime import date
 import requests
 from django.core.cache import cache
 
-from core.lookups import LookupCache, run_all
+from core.lookups import HEADERS, LookupCache, run_all
 
 INAT_SPECIES_COUNTS_URL = "https://api.inaturalist.org/v1/observations/species_counts"
 INAT_TAXA_URL = "https://api.inaturalist.org/v1/taxa"
 # The newer API sends only the fields asked for: 70 KB for 30 birds' photos, not 2 MB
 INAT_TAXON_PHOTOS_URL = "https://api.inaturalist.org/v2/taxa/"
 INAT_TAXON_PHOTOS_FIELDS = "(id:!t,taxon_photos:(photo:(url:!t,license_code:!t,attribution:!t)))"
-HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 
 # A bird's name, photo and links change rarely; keep them a week
 _taxa = LookupCache(ttl=7 * 24 * 3600)
@@ -35,7 +34,6 @@ SEASONS = {
 }
 
 
-
 # iNaturalist serves each photo at fixed sizes, named in its URL: square (75 px),
 # small (240), medium (500), large (1024) and original (up to 2048)
 _PHOTO_SIZE = re.compile(r"/(square|small|medium|large|original)\.(jpe?g|png|gif)(\?|$)", re.I)
@@ -56,15 +54,32 @@ def photo_page(url: str) -> str:
     return f"https://www.inaturalist.org/photos/{found.group(1)}" if found else ""
 
 
-def _season_for_month(month: int) -> str:
-    for season, months in SEASONS.items():
-        if month in months:
-            return season
-    return "Spring"
-
-
 def season_for_date(target: date) -> str:
-    return _season_for_month(target.month)
+    return next(season for season, months in SEASONS.items() if target.month in months)
+
+
+def species_counts(lat: float, lon: float, radius_km: int, per_page: int = 500, **more) -> list[dict]:
+    """Each bird's research-grade observations near a place in the last five
+    years: [{"count": int, "taxon": {...}}], the most observed first. more:
+    other conditions, such as month. Raises requests.RequestException on failure."""
+    today = date.today()
+    try:
+        since = today.replace(year=today.year - 5)
+    except ValueError:                              # February 29
+        since = date(today.year - 5, 2, 28)
+    response = requests.get(INAT_SPECIES_COUNTS_URL, params={
+        "lat": lat,
+        "lng": lon,
+        "radius": radius_km,
+        "d1": since.isoformat(),
+        "d2": today.isoformat(),
+        "quality_grade": "research",
+        "per_page": per_page,
+        "iconic_taxa": "Aves",
+        **more,
+    }, timeout=20)
+    response.raise_for_status()
+    return response.json().get("results", [])
 
 
 def fetch_species_counts(
@@ -84,31 +99,9 @@ def fetch_species_counts(
     if target_date is None:
         target_date = date.today()
 
-    today = date.today()
-    five_years_ago = today.replace(year=today.year - 5)
-
-    base_params = {
-        "lat": lat,
-        "lng": lon,
-        "radius": radius_km,
-        "d1": five_years_ago.isoformat(),
-        "d2": today.isoformat(),
-        "quality_grade": "research",
-        "per_page": 500,
-        "iconic_taxa": "Aves",
-    }
-
-    resp_all = requests.get(INAT_SPECIES_COUNTS_URL, params=base_params, timeout=20)
-    resp_all.raise_for_status()
-    all_results = resp_all.json().get("results", [])
-
-    season_months = sorted(SEASONS[season_for_date(target_date)])
-    season_params = {**base_params, "month": ",".join(str(m) for m in season_months)}
-    resp_season = requests.get(INAT_SPECIES_COUNTS_URL, params=season_params, timeout=20)
-    resp_season.raise_for_status()
-    season_results = resp_season.json().get("results", [])
-
-    return all_results, season_results
+    months = sorted(SEASONS[season_for_date(target_date)])
+    return (species_counts(lat, lon, radius_km),
+            species_counts(lat, lon, radius_km, month=",".join(str(m) for m in months)))
 
 
 def compute_baseline_score(
@@ -120,23 +113,14 @@ def compute_baseline_score(
     Formula: 0.6 * log(1 + count_all) + 0.4 * log(1 + count_season)
     Returns {scientific_name: score}.
     """
-    count_all = {
-        r["taxon"]["name"]: r["count"]
-        for r in all_results
-        if r.get("taxon") and r["taxon"].get("name")
+    count_all, count_season = (
+        {r["taxon"]["name"]: r["count"] for r in results if r.get("taxon") and r["taxon"].get("name")}
+        for results in (all_results, season_results)
+    )
+    return {
+        sci_name: 0.6 * math.log(1 + count) + 0.4 * math.log(1 + count_season.get(sci_name, 0))
+        for sci_name, count in count_all.items()
     }
-    count_season = {
-        r["taxon"]["name"]: r["count"]
-        for r in season_results
-        if r.get("taxon") and r["taxon"].get("name")
-    }
-
-    scores: dict[str, float] = {}
-    for sci_name, ca in count_all.items():
-        cs = count_season.get(sci_name, 0)
-        scores[sci_name] = 0.6 * math.log(1 + ca) + 0.4 * math.log(1 + cs)
-
-    return scores
 
 
 def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:

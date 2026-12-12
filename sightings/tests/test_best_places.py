@@ -2,23 +2,13 @@
 hotspot_names.parquet files written for each test: ranked by a share that
 counts for less on few checklists, each in its own best weeks, spread out,
 and never a hotspot the public can't visit."""
-import tempfile
-from pathlib import Path
 from unittest import mock
 
-import duckdb
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
 from core.lookups import LookupCache
+from core.testing import DataFolderMixin, write_parquet
 from sightings.services import best_places as bp
-
-
-def write(folder, name, columns, rows):
-    con = duckdb.connect()
-    con.execute(f"CREATE TABLE t ({columns})")
-    con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
-    con.execute(f"COPY t TO '{(Path(folder) / name).as_posix()}' (FORMAT parquet)")
-    con.close()
 
 
 def year(peak_weeks, share, checklists=200, off_share=0.02):
@@ -62,26 +52,19 @@ class BestWeeksTests(SimpleTestCase):
         self.assertEqual(bp.best_weeks(weeks, 22), (20, 23))
 
 
-class FilesMixin:
+class FilesMixin(DataFolderMixin):
     def setUp(self):
         super().setUp()
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.folder = folder.name
-        patch = override_settings(BIRDLENS_DATA_DIR=self.folder)
-        patch.enable()
-        self.addCleanup(patch.disable)
-        for name, value in (("_best", LookupCache()), ("_names", None), ("_names_key", None)):
-            patcher = mock.patch.object(bp, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        self.start_clean(bp, _best=LookupCache(), _names=None, _names_key=None)
 
     def write_rates(self, rows):
-        write(self.folder, bp.RATES_FILE,
-              'species VARCHAR, "LOCALITY ID" VARCHAR, wk INTEGER, detections BIGINT, checklists BIGINT', rows)
+        write_parquet(
+            self.data_dir / bp.RATES_FILE,
+            'species VARCHAR, "LOCALITY ID" VARCHAR, wk INTEGER, detections BIGINT, checklists BIGINT', rows)
 
     def write_names(self, rows):
-        write(self.folder, bp.NAMES_FILE, "loc_id VARCHAR, name VARCHAR, state_code VARCHAR, lat DOUBLE, lon DOUBLE", rows)
+        write_parquet(
+            self.data_dir / bp.NAMES_FILE, "loc_id VARCHAR, name VARCHAR, state_code VARCHAR, lat DOUBLE, lon DOUBLE", rows)
 
 
 class RankHotspotsTests(FilesMixin, SimpleTestCase):
@@ -157,11 +140,11 @@ class GetBestPlacesTests(FilesMixin, SimpleTestCase):
             self.assertFalse(bp.CLOSED.search(name), name)
 
     def test_without_the_names_file_there_are_no_places(self):
-        (Path(self.folder) / bp.NAMES_FILE).unlink()
+        (self.data_dir / bp.NAMES_FILE).unlink()
         self.assertIsNone(bp.get_best_places(["Bald Eagle"]))
 
     def test_without_the_rates_file_there_are_no_places(self):
-        (Path(self.folder) / bp.RATES_FILE).unlink()
+        (self.data_dir / bp.RATES_FILE).unlink()
         with self.assertLogs("core.lookups", "WARNING"):
             self.assertIsNone(bp.get_best_places(["Bald Eagle"]))
 
@@ -176,11 +159,11 @@ class GetBestPlacesTests(FilesMixin, SimpleTestCase):
         self.assertTrue(bp.places_available({"Rock Pigeon", "Bald Eagle"}))
         self.assertFalse(bp.places_available({"Rock Pigeon"}))
         self.assertFalse(bp.places_available({""}))
-        (Path(self.folder) / bp.NAMES_FILE).unlink()
+        (self.data_dir / bp.NAMES_FILE).unlink()
         self.assertFalse(bp.places_available({"Bald Eagle"}))
 
     def test_without_the_rates_file_no_places_are_available(self):
-        (Path(self.folder) / bp.RATES_FILE).unlink()
+        (self.data_dir / bp.RATES_FILE).unlink()
         self.assertFalse(bp.places_available({"Bald Eagle"}))
 
     def test_each_birds_answer_is_kept_not_its_whole_ranking(self):
@@ -193,7 +176,7 @@ class GetBestPlacesTests(FilesMixin, SimpleTestCase):
 
     def test_new_names_are_read_when_the_file_changes(self):
         self.assertEqual(bp.get_best_places(["Bald Eagle"])["places"][0]["name"], "Dafter Dump")
-        names = Path(self.folder) / bp.NAMES_FILE
+        names = self.data_dir / bp.NAMES_FILE
         names.unlink()
         self.write_names([("DAFTER", "Dafter Landfill", "US-MI", 46.37, -84.43)])
         self.assertEqual(bp.get_best_places(["Bald Eagle"])["places"][0]["name"], "Dafter Landfill")

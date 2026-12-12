@@ -9,10 +9,9 @@ import re
 
 import requests
 
-from core.lookups import LookupCache
+from core.lookups import HEADERS, LookupCache
 
 WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php"
-HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 TIMEOUT = (4, 10)
 MAX_CHARS = 600
 
