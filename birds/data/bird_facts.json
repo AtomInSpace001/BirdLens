@@ -1,0 +1,215 @@
+{
+  "about": "Did you know? facts for the Learn page and home. Each is written in LeBird's own words and was checked against its source on 2026-12-12; wording follows what the source states (numbers, hedges, 'known' and 'considered by some'). Add a fact only with a source that says it.",
+  "facts": [
+    {
+      "topic": "birds",
+      "text": "Arctic Terns from Iceland and Greenland fly about 70,900 km (44,000 miles) a year on average, to Antarctic waters and back: the longest migrations known in the animal kingdom.",
+      "source_title": "Arctic tern, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Arctic_tern"
+    },
+    {
+      "topic": "birds",
+      "text": "In 2022 a young Bar-tailed Godwit flew at least 13,560 km (8,430 miles) from Alaska to Tasmania without stopping: 11 days and 1 hour, a record for a nonstop flight.",
+      "source_title": "Bar-tailed godwit, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Bar-tailed_godwit"
+    },
+    {
+      "topic": "birds",
+      "text": "A diving Peregrine Falcon was filmed at 389 km/h (242 mph) in 2005, though the fastest dive confirmed by radar is 184 km/h (114 mph).",
+      "source_title": "Peregrine falcon, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Peregrine_falcon"
+    },
+    {
+      "topic": "birds",
+      "text": "Some Common Swifts go 10 months without landing.",
+      "source_title": "Common swift, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Common_swift"
+    },
+    {
+      "topic": "birds",
+      "text": "The Bee Hummingbird is the smallest living bird: males average 5.5 cm long and weigh 1.95 grams.",
+      "source_title": "Bee hummingbird, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Bee_hummingbird"
+    },
+    {
+      "topic": "birds",
+      "text": "The Wandering (or Snowy) Albatross has the greatest known wingspan of any living bird: about 3.1 m (10 feet) on average, and up to 3.7 m (12 feet).",
+      "source_title": "Snowy albatross, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Snowy_albatross"
+    },
+    {
+      "topic": "birds",
+      "text": "A Clark's Nutcracker can hide as many as 98,000 seeds in a season, and dig them up again as much as nine months later.",
+      "source_title": "Clark's nutcracker, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Clark%27s_nutcracker"
+    },
+    {
+      "topic": "birds",
+      "text": "The largest bird nest on record was a Bald Eagle's in Florida: 2.9 m (9.5 feet) wide and 6.1 m (20 feet) deep.",
+      "source_title": "Bald eagle, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Bald_eagle"
+    },
+    {
+      "topic": "birds",
+      "text": "Owls can't move their eyes in their sockets, so they turn their heads instead: as far as 270 degrees.",
+      "source_title": "Owl, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Owl"
+    },
+    {
+      "topic": "birds",
+      "text": "A Northern Mockingbird knows anywhere from 43 to 203 song types, depending on where it lives.",
+      "source_title": "Northern mockingbird, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Northern_mockingbird"
+    },
+    {
+      "topic": "birds",
+      "text": "Birds are the only known living dinosaurs: they evolved from feathered theropods, the group that includes Tyrannosaurus rex.",
+      "source_title": "Bird, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Bird"
+    },
+    {
+      "topic": "birds",
+      "text": "Many Ruby-throated Hummingbirds cross the Gulf of Mexico in one nonstop flight of about 800 km (500 miles), which takes around 20 hours.",
+      "source_title": "Ruby-throated hummingbird, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Ruby-throated_hummingbird"
+    },
+    {
+      "topic": "birds",
+      "text": "A woodpecker's tongue is anchored by a very long hyoid bone that winds around the outside of its skull.",
+      "source_title": "Woodpecker, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Woodpecker"
+    },
+    {
+      "topic": "birds",
+      "text": "A Blue Jay's blue isn't a pigment: it comes from light interference in the structure of its feathers. The pigment in them is melanin.",
+      "source_title": "Blue jay, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Blue_jay"
+    },
+    {
+      "topic": "birds",
+      "text": "In many birds, males and females that look alike to us look different to each other: birds see colors in plumage that people can't.",
+      "source_title": "Bird vision, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Bird_vision"
+    },
+    {
+      "topic": "birding",
+      "text": "The Christmas Bird Count began on Christmas Day 1900, when ornithologist Frank Chapman proposed counting birds instead of hunting them. 27 observers counted in 25 places.",
+      "source_title": "Christmas Bird Count, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Christmas_Bird_Count"
+    },
+    {
+      "topic": "birding",
+      "text": "eBird was launched in 2002 by the Cornell Lab of Ornithology and the National Audubon Society. LeBird's best weeks, times of day and hotspots all come from eBird checklists.",
+      "source_title": "eBird, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/EBird"
+    },
+    {
+      "topic": "birding",
+      "text": "Roger Tory Peterson's A Field Guide to the Birds, first published in 1934, is considered by some the first modern field guide. He was known for how clearly he showed each bird's field marks.",
+      "source_title": "Roger Tory Peterson, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Roger_Tory_Peterson"
+    },
+    {
+      "topic": "birding",
+      "text": "Money from Federal Duck Stamp sales goes to the Migratory Bird Conservation Fund, which by 2024 had bought or leased more than 2.6 million acres at 264 national wildlife refuges.",
+      "source_title": "Federal Duck Stamp, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Federal_Duck_Stamp"
+    },
+    {
+      "topic": "birding",
+      "text": "The Migratory Bird Treaty Act of 1918 makes it unlawful, without a waiver, to hunt, take, kill or sell the 1,093 species it lists, and it protects their feathers, eggs and nests too.",
+      "source_title": "Migratory Bird Treaty Act of 1918, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Migratory_Bird_Treaty_Act_of_1918"
+    },
+    {
+      "topic": "birding",
+      "text": "Martha, the last known Passenger Pigeon, died at the Cincinnati Zoo on September 1, 1914.",
+      "source_title": "Martha (passenger pigeon), Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Martha_(passenger_pigeon)"
+    },
+    {
+      "topic": "birding",
+      "text": "Since 1970, North America has lost 2.9 billion breeding adult birds, more than one in four, according to a study published in Science.",
+      "source_title": "3 Billion Birds",
+      "source_url": "https://www.3billionbirds.org/"
+    },
+    {
+      "topic": "birding",
+      "text": "“Twitching” is a British term for chasing a rare bird someone else has already found. A twitcher will travel long distances to see one.",
+      "source_title": "Birdwatching, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Birdwatching"
+    },
+    {
+      "topic": "birding",
+      "text": "Many songbirds migrate at night. They land in the morning and may feed for a few days before flying on.",
+      "source_title": "Bird migration, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Bird_migration"
+    },
+    {
+      "topic": "birding",
+      "text": "The Great Backyard Bird Count began in the US in 1998. It runs for four days around the second week of February, and everyone's sightings go to eBird.",
+      "source_title": "Great Backyard Bird Count, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Great_Backyard_Bird_Count"
+    },
+    {
+      "topic": "photography",
+      "text": "Richard and Cherry Kearton's British Birds' Nests (1895) was the first natural-history book illustrated entirely with photographs taken in the wild.",
+      "source_title": "Richard and Cherry Kearton, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Richard_and_Cherry_Kearton"
+    },
+    {
+      "topic": "photography",
+      "text": "In 1882 Étienne-Jules Marey built a chronophotographic gun that shot 12 frames a second, and used its pictures to study animals in motion, birds among them.",
+      "source_title": "Étienne-Jules Marey, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/%C3%89tienne-Jules_Marey"
+    },
+    {
+      "topic": "photography",
+      "text": "The sunny 16 rule: in bright sun, f/16 at a shutter speed of 1 over the ISO (1/100 s at ISO 100, or the nearest setting, 1/125 s) gives a correct exposure.",
+      "source_title": "Sunny 16 rule, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Sunny_16_rule"
+    },
+    {
+      "topic": "photography",
+      "text": "Golden-hour light is redder and softer because, with the sun low, its light has to pass through much more of the atmosphere.",
+      "source_title": "Golden hour (photography), Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Golden_hour_(photography)"
+    },
+    {
+      "topic": "photography",
+      "text": "Multiply a lens's focal length by the camera's crop factor for its full-frame equivalent: on a 1.5x body, a 400 mm lens frames a bird like a 600 mm lens.",
+      "source_title": "Crop factor, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Crop_factor"
+    },
+    {
+      "topic": "photography",
+      "text": "A 1.4x teleconverter costs one stop of light and a 2x costs two: a 70–200 mm f/2.8 zoom becomes a 98–280 mm f/4, or a 140–400 mm f/5.6.",
+      "source_title": "Teleconverter, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Teleconverter"
+    },
+    {
+      "topic": "photography",
+      "text": "The handheld rule of thumb: a shutter speed no slower than 1 over the lens's 35 mm-equivalent focal length, so 1/600 s at 600 mm. Image stabilization lets you go 2 to 5.5 stops slower.",
+      "source_title": "Image stabilization, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Image_stabilization"
+    },
+    {
+      "topic": "photography",
+      "text": "Each full stop (f/4 to f/5.6 to f/8) halves the light reaching the sensor, and doubling the ISO makes up one stop.",
+      "source_title": "F-number, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/F-number"
+    },
+    {
+      "topic": "photography",
+      "text": "A catch light is the light source that makes a bright highlight in a subject's eye, and the name is used for the highlight too.",
+      "source_title": "Catch light, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Catch_light"
+    },
+    {
+      "topic": "photography",
+      "text": "A hummingbird's gorget, its iridescent bib of throat feathers, changes brilliance with the angle you see it from.",
+      "source_title": "Hummingbird, Wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Hummingbird"
+    }
+  ]
+}

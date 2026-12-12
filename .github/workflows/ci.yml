@@ -45,7 +45,7 @@ jobs:
           - feature: Hotspot map
             tests: birds.tests.test_map
           - feature: Learn
-            tests: birds.tests.test_learn
+            tests: birds.tests.test_learn birds.tests.test_news
           - feature: Migration map
             tests: birds.tests.test_migration_page sightings.tests.test_migration
           - feature: Birds page

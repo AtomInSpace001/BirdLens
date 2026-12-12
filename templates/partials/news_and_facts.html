@@ -1,0 +1,129 @@
+{% comment %}
+"Did you know?" and "In the news", on the Learn page and home.
+Include with: fact (the one shown first), facts (all, for "Another fact"),
+shown (how many headlines at a time) and heading_class.
+Headlines load after the page, from birds:news_headlines.
+{% endcomment %}
+<section class="news-facts" id="news" aria-labelledby="news-h">
+    <h2 class="{{ heading_class|default:'heading' }}" id="news-h">News and facts</h2>
+    <div class="news-grid">
+        <div class="news-panel fact-panel">
+            <h3 class="news-panel-title">Did you know?</h3>
+            <p class="fact-text" id="fact-text" aria-live="polite">{{ fact.text }}</p>
+            <p class="fact-meta muted small">
+                <span class="fact-topic" id="fact-topic">{{ fact.topic_label }}</span> ·
+                Source: <a id="fact-source" href="{{ fact.source_url }}" target="_blank" rel="noopener">{{ fact.source_title }}</a>
+            </p>
+            <button type="button" class="btn btn-quiet fact-next" id="fact-next">Another fact</button>
+        </div>
+        <div class="news-panel headline-panel">
+            <h3 class="news-panel-title">In the news</h3>
+            <p class="guide-status" id="news-status" role="status">Gathering bird news…</p>
+            <ul class="headline-list" id="headline-list" hidden></ul>
+            <button type="button" class="btn btn-quiet headline-next" id="headline-next" hidden>More headlines</button>
+            <p class="headline-credit muted small">Recent headlines from Audubon, BirdLife International, BirdWatching, and Birds &amp; Blooms. Each opens on its own site.</p>
+        </div>
+    </div>
+</section>
+{{ facts|json_script:"facts-data" }}
+<script>
+(function () {
+    // ── Did you know? Every fact once, in a random order, before any repeats ──
+    var facts = JSON.parse(document.getElementById("facts-data").textContent);
+    var factText = document.getElementById("fact-text");
+    var topics = { birds: "Birds", birding: "Birding", photography: "Photography" };
+
+    function shuffled(list) {
+        var copy = list.slice();
+        for (var i = copy.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var t = copy[i]; copy[i] = copy[j]; copy[j] = t;
+        }
+        return copy;
+    }
+
+    var shownText = factText.textContent;
+    var order = [];
+    document.getElementById("fact-next").addEventListener("click", function () {
+        if (!order.length) {
+            order = shuffled(facts).filter(function (f) { return f.text !== shownText; });
+        }
+        var fact = order.shift();
+        if (!fact) return;
+        shownText = fact.text;
+        factText.textContent = fact.text;
+        document.getElementById("fact-topic").textContent = topics[fact.topic] || "";
+        var source = document.getElementById("fact-source");
+        source.textContent = fact.source_title;
+        source.href = fact.source_url;
+    });
+
+    // ── In the news: a few at a time, sites taking turns, in a random order ──
+    var shown = {{ shown|default:4 }};
+    var status = document.getElementById("news-status");
+    var list = document.getElementById("headline-list");
+    var more = document.getElementById("headline-next");
+    var queue = [], all = [];
+
+    function mixed(headlines) {
+        // Shuffle each site's stories, then deal them out a site at a time
+        var bySite = {};
+        headlines.forEach(function (h) { (bySite[h.source] = bySite[h.source] || []).push(h); });
+        var piles = shuffled(Object.keys(bySite)).map(function (site) { return shuffled(bySite[site]); });
+        var out = [];
+        while (piles.some(function (p) { return p.length; })) {
+            piles.forEach(function (p) { if (p.length) out.push(p.shift()); });
+        }
+        return out;
+    }
+
+    function when(iso) {
+        var d = new Date(iso);
+        if (isNaN(d)) return "";
+        var opts = { month: "short", day: "numeric" };
+        if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+        return d.toLocaleDateString("en-US", opts);
+    }
+
+    function showNext() {
+        if (queue.length < shown) {
+            // Start a new round, without repeating what's left of this one
+            var left = queue;
+            queue = left.concat(mixed(all).filter(function (h) { return left.indexOf(h) < 0; }));
+        }
+        list.textContent = "";
+        queue.splice(0, shown).forEach(function (h) {
+            var li = document.createElement("li");
+            var a = document.createElement("a");
+            a.href = h.link;
+            a.target = "_blank";
+            a.rel = "noopener";
+            a.textContent = h.title;
+            var meta = document.createElement("span");
+            meta.className = "headline-meta";
+            meta.textContent = h.source + " · " + when(h.date) + (h.topic === "photography" ? " · Photography" : "");
+            li.appendChild(a);
+            li.appendChild(meta);
+            list.appendChild(li);
+        });
+    }
+
+    fetch("{% url 'birds:news_headlines' %}")
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (data) {
+            all = (data.headlines || []).filter(function (h) { return /^https?:\/\//.test(h.link); });
+            if (!all.length) {
+                status.textContent = "No recent bird news right now. Try again later.";
+                return;
+            }
+            status.hidden = true;
+            list.hidden = false;
+            more.hidden = all.length <= shown;
+            showNext();
+        })
+        .catch(function () {
+            status.textContent = "Couldn't load the bird news. Reload the page to try again.";
+        });
+    more.addEventListener("click", showNext);
+}());
+</script>

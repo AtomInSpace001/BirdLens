@@ -843,6 +843,38 @@ input[type=range] { accent-color: var(--accent); }
 .guide-summary { display: block; margin-top: 8px; font-size: 15px; line-height: 1.55; color: var(--ink-2); }
 .guide-item:hover .guide-title { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
 
+/* News and facts: "Did you know?" and recent headlines (Learn and home) */
+.news-facts { margin-top: 48px; }
+.news-grid {
+    display: grid; gap: 16px; margin-top: 18px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.news-panel {
+    display: flex; flex-direction: column;
+    background: var(--surface); border-radius: var(--r-card); padding: var(--card-pad);
+}
+.news-panel-title {
+    font-family: var(--mono); font-size: 13px; font-weight: 400; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--accent);
+}
+.news-panel > .btn { align-self: flex-start; }
+.headline-panel > .btn { margin-top: auto; }
+/* A fact is short: its card is only as tall as it, beside the taller headlines */
+.fact-panel { align-self: start; }
+.fact-text { margin-top: 14px; font-family: var(--serif); font-size: 25px; line-height: 1.3; text-wrap: pretty; }
+.fact-meta { margin: 14px 0 20px; }
+.headline-list { list-style: none; margin: 14px 0 20px; }
+.headline-list li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
+.headline-list li:first-child { border-top: none; padding-top: 0; }
+.headline-list a { color: var(--ink); font-weight: 600; line-height: 1.4; text-decoration: none; }
+.headline-list a:hover { color: var(--ink); text-decoration: underline; }
+.headline-meta { font-size: 13px; color: var(--ink-2); }
+.headline-credit { margin-top: 16px; }
+.home-news { margin: 56px auto 0; max-width: 980px; }
+.home-news .news-facts { margin-top: 0; }
+.home-news .news-facts > .subheading { text-align: center; }
+.home-news-more { margin-top: 14px; text-align: center; }
+
 .article { margin-top: 24px; }
 .article-head { max-width: 1000px; }
 .article-head .lede { margin-top: 16px; }

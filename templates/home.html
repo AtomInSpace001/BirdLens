@@ -54,6 +54,11 @@
     <ul class="recent-list" id="search-chips"></ul>
 </section>
 
+<div class="home-news">
+    {% include "partials/news_and_facts.html" with heading_class="subheading" %}
+    <p class="home-news-more"><a href="{% url 'birds:learn' %}#news">More news and facts in Learn</a></p>
+</div>
+
 {% include "partials/place_search.html" %}
 <script>
 (function () {

@@ -4,7 +4,7 @@
 
 A bird photography app that lets you plan your next birding trip with bird, weather, and other information.
 
-Pick a place and a day, and LeBird ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it: its best weeks, its best time of day and where nearby it turns up, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, and lessons on bird photography and bird sounds.
+Pick a place and a day, and LeBird ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it: its best weeks, its best time of day and where nearby it turns up, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, lessons on bird photography and bird sounds, and bird news and facts.
 
 Photo ID names the bird in a photo, and can sort a whole folder of photos into a folder for each bird.
 
@@ -47,6 +47,11 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
 - **Google:** in the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type "Web application". Add the authorised redirect URI `https://<your domain>/accounts/google/login/callback/` (for local testing, `http://127.0.0.1:8000/accounts/google/login/callback/`). Then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The "Continue with Google" button appears only when both are set.
 - Someone with a password account who later uses Google signs in with their password first, then connects Google from the account page. A Google login never takes over an existing account on its own.
 - Deleting an account asks for the password (or Google) again, then removes everything it kept.
+
+## News and facts
+The Learn page, and home below the planner, show a "Did you know?" fact and a few recent bird headlines, in a random order.
+- **Facts** are in [birds/data/bird_facts.json](birds/data/bird_facts.json), each with the page it was checked against. Add one only with a source that says it.
+- **Headlines** come from the RSS feeds listed in [birds/services/news.py](birds/services/news.py): Audubon, BirdLife International, BirdWatching, and Birds & Blooms (its birding and bird photography feeds). The server asks each feed at most every 3 hours, one worker at a time, and keeps its last good headlines through failures. Only a story's headline, link, date and site are kept; it opens on its own site. No key is needed. A feed that changes address or stops answering just drops out, with a warning in the log.
 
 ## Photo ID
 `/photo-id/` names the bird in a photo, on any phone or computer. `/photo-id/sort/` sorts a folder of photos into a folder for each bird, in Chrome or Edge on a computer.

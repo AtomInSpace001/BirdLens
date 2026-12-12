@@ -40,6 +40,7 @@ from birds.field_guide import (
     time_of_day_summary,
     time_of_day_where,
 )
+from birds.services.news import get_headlines
 from birds.services.solar import get_sun_times
 from birds.services.sounds import get_sounds
 from birds.services.weather import (
@@ -455,7 +456,7 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
 
 
 def home(request):
-    return render(request, "home.html")
+    return render(request, "home.html", learn.facts_context(shown=3))
 
 
 def results_view(request):
@@ -1199,7 +1200,17 @@ def migration_moving_view(request):
 # ── Learn ────────────────────────────────────────────────────────────────────
 
 def learn_index_view(request):
-    return render(request, "learn/index.html", {"articles": learn.ARTICLES})
+    return render(request, "learn/index.html", {"articles": learn.ARTICLES, **learn.facts_context(shown=5)})
+
+
+# Recent stories from bird and birding sites (birds.services.news); the page
+# shows a few at a time, in a random order. Browsers may keep them a while.
+NEWS_SHOWN_MAX = 60
+
+
+@cache_control(public=True, max_age=15 * 60)
+def news_headlines_view(request):
+    return JsonResponse({"headlines": get_headlines()[:NEWS_SHOWN_MAX]})
 
 
 def learn_article_view(request, slug):

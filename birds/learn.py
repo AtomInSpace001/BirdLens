@@ -2,9 +2,17 @@
 birding, and an ear-training quiz built from the birds likely at a search.
 
 Each article's text is a template in templates/learn/<slug>.html; this
-module only lists them, in reading order.
+module only lists them, in reading order. It also gives the "Did you know?"
+facts, from birds/data/bird_facts.json.
 """
+import json
+import random
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+FACTS_PATH = Path(__file__).resolve().parent / "data" / "bird_facts.json"
+FACT_TOPICS = {"birds": "Birds", "birding": "Birding", "photography": "Photography"}
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,22 @@ ARTICLES = (
 )
 
 BY_SLUG = {article.slug: article for article in ARTICLES}
+
+
+@lru_cache(maxsize=1)
+def facts() -> tuple[dict, ...]:
+    """Every fact: {"topic", "text", "source_title", "source_url"}."""
+    with open(FACTS_PATH, encoding="utf-8") as f:
+        return tuple(json.load(f)["facts"])
+
+
+def facts_context(shown: int) -> dict:
+    """What templates/partials/news_and_facts.html needs: one fact at random
+    to start with, every fact for "Another fact", and how many headlines to
+    show at a time."""
+    every = facts()
+    first = random.choice(every)
+    return {"fact": {**first, "topic_label": FACT_TOPICS[first["topic"]]}, "facts": every, "shown": shown}
 
 
 def neighbours(slug: str) -> tuple[Article | None, Article | None]:

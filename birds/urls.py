@@ -20,6 +20,7 @@ urlpatterns = [
     path("learn/", views.learn_index_view, name="learn"),
     path("learn/sounds/", views.ear_training_view, name="ear_training"),
     path("learn/sounds/birds/", views.ear_training_data_view, name="ear_training_data"),
+    path("learn/news/headlines/", views.news_headlines_view, name="news_headlines"),
     path("learn/<slug:slug>/", views.learn_article_view, name="learn_article"),
     path("map/", views.map_view, name="map"),
     path("map/hotspots/", views.hotspots_api_view, name="hotspots_api"),
