@@ -7,9 +7,9 @@ import duckdb
 from django.test import override_settings
 
 
-def fake_response(payload=None, error=None):
+def fake_response(payload=None, error=None, status=200, headers=None):
     """Stands in for a requests response: its JSON, or the error its status raises."""
-    response = mock.Mock()
+    response = mock.Mock(status_code=status, headers=headers or {}, text="")
     response.json.return_value = payload
     response.raise_for_status.side_effect = error
     return response

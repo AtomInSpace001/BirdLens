@@ -65,6 +65,11 @@ class BirdsPageTests(StubbedSourcesMixin, TestCase):
         page = reverse("birds:species_detail", args=["Buteo jamaicensis"])
         self.assertContains(self.client.get(URL), f'<a href="{page}#best">When to see it</a>')
 
+    def test_every_row_links_to_ebird(self):
+        html = self.client.get(URL, {"q": "crane hawk"}).content.decode()
+        link = reverse("birds:species_ebird", args=["Geranospiza caerulescens"])
+        self.assertIn(f'<a href="{link}" target="_blank" rel="noopener">eBird', html)
+
     def test_a_stray_has_no_migration_map(self):
         response = self.client.get(URL, {"q": "crane hawk"})
         found = {name: bird_map for name, _, bird_map in rows(response)}

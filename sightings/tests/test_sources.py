@@ -6,7 +6,7 @@ from unittest import mock
 import requests
 from django.test import SimpleTestCase, override_settings
 
-from core.lookups import LookupCache
+from core.lookups import FAILURE_BACKOFF_SECONDS, HEADERS, LookupCache
 from core.testing import fake_response
 from sightings.services import ebird, taxonomy
 from sightings.services.ebird import (
@@ -62,16 +62,16 @@ class EbirdTests(SimpleTestCase):
         })
 
     @override_settings(EBIRD_API_KEY="test-key")
-    @mock.patch("sightings.services.ebird.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_fetch_sends_the_key_and_search_area(self, get):
         get.return_value = fake_response([record("A a", 0)])
         self.assertEqual(len(fetch_recent_sightings(38.9, -74.9, 16)), 1)
         args, kwargs = get.call_args
         self.assertEqual(args, (EBIRD_URL,))
-        self.assertEqual(kwargs["headers"], {"X-eBirdApiToken": "test-key"})
+        self.assertEqual(kwargs["headers"], {**HEADERS, "X-eBirdApiToken": "test-key"})
         self.assertEqual((kwargs["params"]["dist"], kwargs["params"]["back"]), (16, 14))
 
-    @mock.patch("sightings.services.ebird.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_fetch_raises_on_http_errors(self, get):
         get.return_value = fake_response(error=requests.HTTPError("401 Unauthorized"))
         with self.assertRaises(requests.HTTPError):
@@ -93,7 +93,7 @@ class SpeciesNearbyTests(SimpleTestCase):
         self.addCleanup(patcher.stop)
 
     @override_settings(EBIRD_API_KEY="test-key")
-    @mock.patch("sightings.services.ebird.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_public_hotspots_nearest_first_with_their_latest_report(self, get):
         get.return_value = fake_response([
             sighting("L2", "Higbee Beach", 38.96, -74.96, "2026-12-01", count=2),
@@ -108,17 +108,17 @@ class SpeciesNearbyTests(SimpleTestCase):
         self.assertAlmostEqual(spots[0]["distance_km"], 4.5, delta=0.2)
         args, kwargs = get.call_args
         self.assertEqual(args, (f"{EBIRD_URL}/coohaw",))
-        self.assertEqual(kwargs["headers"], {"X-eBirdApiToken": "test-key"})
+        self.assertEqual(kwargs["headers"], {**HEADERS, "X-eBirdApiToken": "test-key"})
         params = kwargs["params"]
         self.assertEqual((params["dist"], params["back"], params["hotspot"]), (50, 30, "true"))
         self.assertEqual(params["maxResults"], 1000)
 
-    @mock.patch("sightings.services.ebird.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_nothing_reported_is_an_empty_list(self, get):
         get.return_value = fake_response([])
         self.assertEqual(fetch_species_nearby("coohaw", *CAPE_MAY), [])
 
-    @mock.patch("sightings.services.ebird.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_answers_are_kept_and_failures_are_none(self, get):
         get.return_value = fake_response([sighting("L1", "Cape May Point State Park", 38.932, -74.958, "2026-12-03")])
         first = get_species_nearby("coohaw", *CAPE_MAY)
@@ -163,7 +163,7 @@ class InaturalistTests(SimpleTestCase):
         self.assertEqual(meta["B b"]["photo_url"], "s.jpg")
         self.assertEqual(meta["C c"]["photo_url"], "")
 
-    @mock.patch("sightings.services.inaturalist.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_fetch_asks_for_all_years_then_the_season(self, get):
         get.side_effect = [
             fake_response({"results": [taxon_result("A a", 10)]}),
@@ -177,7 +177,7 @@ class InaturalistTests(SimpleTestCase):
         self.assertEqual(second["month"], "1,2,12")
         self.assertEqual((first["radius"], first["iconic_taxa"]), (16, "Aves"))
 
-    @mock.patch("sightings.services.inaturalist.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_the_last_five_years_on_a_leap_day(self, get):
         get.return_value = fake_response({"results": []})
         for today, since in ((date(2028, 2, 29), "2023-02-28"), (date(2026, 12, 6), "2021-12-06")):
@@ -194,8 +194,11 @@ class TaxonomyTests(SimpleTestCase):
             patcher = mock.patch.object(taxonomy, name, {})
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(taxonomy, "_failed_at", None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    @mock.patch("sightings.services.taxonomy.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_species_codes_come_with_the_taxonomy(self, get):
         get.return_value = fake_response([
             {"comName": "Cooper's Hawk", "sciName": "Accipiter cooperii", "speciesCode": "coohaw", "category": "species"},
@@ -207,7 +210,7 @@ class TaxonomyTests(SimpleTestCase):
         self.assertIsNone(taxonomy.get_species_code("Nowhere bird"))
         self.assertEqual(get.call_count, 1)
 
-    @mock.patch("sightings.services.taxonomy.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_fetched_once_and_cached(self, get):
         get.return_value = fake_response([
             {"comName": "American Robin", "sciName": "Turdus migratorius"},
@@ -217,9 +220,14 @@ class TaxonomyTests(SimpleTestCase):
         taxonomy.get_taxonomy()
         self.assertEqual(get.call_count, 1)
 
-    @mock.patch("sightings.services.taxonomy.requests.get")
+    @mock.patch("core.lookups.requests.get")
     def test_failure_returns_empty_and_retries_later(self, get):
         get.side_effect = requests.ConnectionError("eBird unreachable")
-        self.assertEqual(taxonomy.get_taxonomy(), {})
+        with self.assertLogs("sightings.services.taxonomy", "WARNING"):
+            self.assertEqual(taxonomy.get_taxonomy(), {})
         taxonomy.get_taxonomy()
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, 1)   # not again straight away
+        taxonomy._failed_at -= FAILURE_BACKOFF_SECONDS + 1
+        get.side_effect = None
+        get.return_value = fake_response([{"comName": "American Robin", "sciName": "Turdus migratorius"}])
+        self.assertEqual(taxonomy.get_taxonomy(), {"American Robin": "Turdus migratorius"})

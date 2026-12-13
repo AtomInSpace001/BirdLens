@@ -1,7 +1,8 @@
-"""Place search: turn typed text into US coordinates, with a database cache."""
+"""Place search: turn what someone searched for into US coordinates, with a database cache."""
 from unittest import mock
 
 import requests
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
@@ -10,7 +11,7 @@ from locations.models import GeocodeCache
 from locations.services.geocoder import NOMINATIM_URL
 
 NOMINATIM_MATCHES = [
-    {"lat": "38.9351", "lon": "-74.9060", "display_name": "Cape May, Cape May County, New Jersey, United States"},
+    {"lat": "38.9351", "lon": "-74.9060", "addresstype": "city", "display_name": "Cape May, Cape May County, New Jersey, United States"},
     {"lat": "39.0826", "lon": "-74.8238", "display_name": "Cape May Court House, New Jersey, United States"},
 ]
 
@@ -19,7 +20,9 @@ class PlaceSearchTests(TestCase):
     url = reverse("locations:geocode")
 
     def setUp(self):
-        patcher = mock.patch("locations.services.geocoder.requests.get")
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = mock.patch("core.lookups.requests.get")
         self.get = patcher.start()
         self.addCleanup(patcher.stop)
         self.respond(NOMINATIM_MATCHES)
@@ -48,6 +51,12 @@ class PlaceSearchTests(TestCase):
         self.assertEqual(results[0]["lat"], 38.9351)
         self.assertEqual(results[0]["lon"], -74.906)
         self.assertEqual(results[0]["display_name"], NOMINATIM_MATCHES[0]["display_name"])
+        self.assertEqual([r["kind"] for r in results], ["city", ""])
+
+    def test_a_town_and_its_state_need_no_outside_look_up(self):
+        place, = self.search("Duvall, WA").json()["results"]
+        self.assertEqual((place["display_name"], place["kind"]), ("Duvall, Washington", "city"))
+        self.get.assert_not_called()
 
     def test_asks_nominatim_for_us_places_and_identifies_itself(self):
         self.search("Cape May")
@@ -72,6 +81,7 @@ class PlaceSearchTests(TestCase):
         self.assertEqual(self.get.call_count, 1)
         results = response.json()["results"]
         self.assertEqual([r["display_name"] for r in results], [NOMINATIM_MATCHES[0]["display_name"]])
+        self.assertEqual(results[0]["kind"], "city")
 
     def test_no_match_is_not_found(self):
         self.respond([])
@@ -79,8 +89,12 @@ class PlaceSearchTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.json(), {"error": "No location found"})
         self.assertFalse(GeocodeCache.objects.exists())
+        self.search("atlantis ")
+        self.assertEqual(self.get.call_count, 1)   # remembered for a day
 
-    def test_network_error_is_not_found_and_not_cached(self):
+    def test_an_unreachable_search_says_so_and_is_not_remembered(self):
         self.get.side_effect = requests.ConnectionError("Nominatim unreachable")
-        self.assertEqual(self.search("Cape May").status_code, 404)
+        self.assertEqual(self.search("Cape May").status_code, 503)
         self.assertFalse(GeocodeCache.objects.exists())
+        self.get.side_effect = None
+        self.assertEqual(self.search("Cape May").status_code, 200)

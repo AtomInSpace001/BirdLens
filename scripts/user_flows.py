@@ -122,7 +122,7 @@ def run_search(place, radius, day, label):
     secs = time.perf_counter() - t
     data = r.json()
     cards = data.get("cards", [])
-    log("INFO", f"{tag} {data.get('total_species')} species in {secs:.1f}s, water nearby: {data.get('has_water')}")
+    log("INFO", f"{tag} {data.get('total_species')} species in {secs:.1f}s")
     if place != "Rural NV":
         check(f"{tag} finds birds", len(cards) > 20, f"only {len(cards)}")
     note = data.get("data_note", "")
@@ -150,8 +150,6 @@ def run_search(place, radius, day, label):
           f"uses_recent={data.get('uses_recent_sightings')} days_out={days_out}")
     if not expect_recent:
         check(f"{tag} far dates show no 'recent' tags", not any(c["has_recent"] for c in cards))
-    if data.get("has_water"):
-        check(f"{tag} no water penalty when water is near", not any(c["habitat_filtered"] for c in cards))
     rare = data.get("rare_visitors", [])
     rare_ok = {c["scientific_name"] for c in cards if c["rarity_event"] and c["has_recent"]}
     check(f"{tag} unusual visitors come from the list", len(rare) <= 5 and all(v["scientific_name"] in rare_ok for v in rare))
@@ -175,18 +173,15 @@ def run_search(place, radius, day, label):
         table = re.search(r'<table class="data-table score-parts">(.*?)</table>', h, re.S)
         if check(f"{name} has the score breakdown", table is not None):
             rows = re.findall(r"<tr[^>]*>(.*?)</tr>", table.group(1), re.S)[1:]
-            adds, total, penalty = [], None, False
+            adds, total = [], None
             for row in rows:
                 cells = [text_of(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
                 if cells and cells[0] == "Score":
                     total = Decimal(cells[-1])
-                elif cells and cells[0].startswith("No water within"):
-                    penalty = True
                 elif len(cells) == 4 and cells[3]:
                     adds.append(Decimal(cells[3]))
-            if not penalty:
-                check(f"{name} parts add up to the score", total is not None and sum(adds) == total,
-                      f"{adds} vs {total}")
+            check(f"{name} parts add up to the score", total is not None and sum(adds) == total,
+                  f"{adds} vs {total}")
         back = re.search(r'<a class="back-link"\s+href="([^"]+)"', h)
         if back:
             q = parse_qs(urlsplit(unescape(back.group(1))).query)

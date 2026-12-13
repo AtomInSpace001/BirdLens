@@ -6,12 +6,14 @@ from datetime import UTC, datetime, timedelta
 from unittest import mock
 from urllib.parse import urlsplit
 
+import requests
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from birds import learn
 from birds.services import news
+from core import lookups
 
 from .helpers import assert_inline_scripts_parse
 
@@ -130,7 +132,7 @@ class ParseTests(SimpleTestCase):
 
 class FakeResponse:
     def __init__(self, chunks, status=200):
-        self.chunks, self.status = chunks, status
+        self.chunks, self.status_code, self.headers, self.text = chunks, status, {}, ""
 
     def __enter__(self):
         return self
@@ -139,8 +141,8 @@ class FakeResponse:
         return False
 
     def raise_for_status(self):
-        if self.status >= 400:
-            raise news.requests.HTTPError(str(self.status))
+        if self.status_code >= 400:
+            raise requests.HTTPError(str(self.status_code))
 
     def iter_content(self, size):
         yield from self.chunks
@@ -149,7 +151,7 @@ class FakeResponse:
 class FetchTests(SimpleTestCase):
     def test_asks_as_lebird_and_reads_the_feed(self):
         body = rss(("Owls", "https://example.org/owls", "Thu, 10 Dec 2026 10:00:00 +0000"))
-        with mock.patch.object(news.requests, "get", return_value=FakeResponse([body[:50], body[50:]])) as get:
+        with mock.patch.object(lookups.requests, "get", return_value=FakeResponse([body[:50], body[50:]])) as get:
             self.assertEqual([s["title"] for s in news.fetch(FEED)], ["Owls"])
         self.assertEqual(get.call_args.args, (FEED.url,))
         self.assertEqual(get.call_args.kwargs["headers"]["User-Agent"],
@@ -159,13 +161,13 @@ class FetchTests(SimpleTestCase):
 
     def test_stops_reading_a_feed_thats_too_big(self):
         chunks = (b"x" * (1024 * 1024) for _ in range(10))
-        with mock.patch.object(news.requests, "get", return_value=FakeResponse(chunks)):
+        with mock.patch.object(lookups.requests, "get", return_value=FakeResponse(chunks)):
             with self.assertRaises(news.FeedError):
                 news.fetch(FEED)
 
     def test_an_error_page_raises(self):
-        with mock.patch.object(news.requests, "get", return_value=FakeResponse([b"gone"], status=404)):
-            with self.assertRaises(news.requests.HTTPError):
+        with mock.patch.object(lookups.requests, "get", return_value=FakeResponse([b"gone"], status=404)):
+            with self.assertRaises(requests.HTTPError):
                 news.fetch(FEED)
 
 

@@ -1,9 +1,10 @@
 """Test runner that keeps the suite off the network.
 
-Every external service BirdLens uses (eBird, iNaturalist, Open-Meteo,
-Nominatim, Overpass, ArcGIS, Wikipedia) must be mocked in tests. If a test forgets, the request
+Every external service LeBird uses (eBird, iNaturalist, Open-Meteo,
+Nominatim, ArcGIS, Wikipedia) must be mocked in tests. If a test forgets, the request
 is blocked instead of reaching a real server, and the run fails with the URL
-that slipped through. CI therefore never needs API keys and never depends on
+that slipped through. Mocked services aren't paced: core/tests/test_lookups.py
+checks the pacing with its own limits. CI therefore never needs API keys and never depends on
 a third party being up.
 
 Tests also never read the developer's local eBird data files or Photo ID
@@ -15,8 +16,11 @@ import tempfile
 from unittest import mock
 
 import requests
+from django.core.cache import cache
 from django.test.runner import DiscoverRunner
 from django.test.utils import override_settings
+
+from core import lookups
 
 _blocked_calls: list[str] = []
 
@@ -36,6 +40,9 @@ class HermeticTestRunner(DiscoverRunner):
         _blocked_calls.clear()
         self._network_patch = mock.patch.object(requests.Session, "send", _block_send)
         self._network_patch.start()
+        self._pacing_patch = mock.patch.multiple(lookups, PER_MINUTE={}, SECONDS_APART={})
+        self._pacing_patch.start()
+        cache.clear()
         self._empty_data_dir = tempfile.TemporaryDirectory()
         self._data_patch = override_settings(
             BIRDLENS_DATA_DIR=self._empty_data_dir.name,
@@ -46,6 +53,7 @@ class HermeticTestRunner(DiscoverRunner):
     def teardown_test_environment(self, **kwargs):
         self._data_patch.disable()
         self._empty_data_dir.cleanup()
+        self._pacing_patch.stop()
         self._network_patch.stop()
         super().teardown_test_environment(**kwargs)
 

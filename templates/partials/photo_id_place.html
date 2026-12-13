@@ -15,7 +15,9 @@ for none), and words(place) says it. It returns show(place), for a place set oth
                    aria-autocomplete="list" aria-controls="{{ id }}-place-suggestions">
             <div id="{{ id }}-place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
         </div>
+        <button type="submit" class="btn btn-primary" id="{{ id }}-place-use">Use</button>
     </div>
+    <p class="small" id="{{ id }}-place-status" role="status"></p>
     <p class="muted small">{{ note }}</p>
     <button type="button" class="link-btn" id="{{ id }}-place-none" hidden>Don't use a place</button>
 </form>
@@ -45,16 +47,34 @@ window.BirdLensPhotoPlace = function (id, onChange, words) {
         open(on);
         if (on) part("input").focus();
     });
-    Places.attach({
-        input: part("input"),
-        list: part("suggestions"),
-        onPick: function (p) {
-            var place = {name: p.name, lat: p.lat, lon: p.lon};
-            Places.record(place);
-            set(place);
-        },
+    function use(p) {
+        var place = {name: p.name, lat: p.lat, lon: p.lon};
+        Places.record(place);
+        set(place);
+    }
+    var box = part("input"), button = part("use"), status = part("status");
+    var search = Places.attach({input: box, list: part("suggestions"), onPick: use});
+    box.addEventListener("input", function () { status.textContent = ""; });
+    // An address, or anything else that wasn't suggested, is looked up
+    form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var q = box.value.trim();
+        if (!q) { status.textContent = "Type a place first."; box.focus(); return; }
+        search.close();
+        var known = search.chosen();
+        if (known) { use(known); return; }
+        button.disabled = true;
+        button.textContent = "Finding…";
+        Places.lookUp(q).then(function (place) {
+            status.textContent = place ? "" : "No US place matches “" + q + "”. Try a city, park or street address.";
+            if (place) { search.fill(place); use(place); }
+        }, function () {
+            status.textContent = "Couldn't reach the place search. Check your connection and try again.";
+        }).then(function () {
+            button.disabled = false;
+            button.textContent = "Use";
+        });
     });
-    form.addEventListener("submit", function (e) { e.preventDefault(); });
     none.addEventListener("click", function () { set(null); });
     return show;
 };

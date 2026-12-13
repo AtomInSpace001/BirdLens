@@ -1,6 +1,6 @@
 {% comment %}
 What the maps load in their page's head: Leaflet, and window.LeBirdMap with what they
-share. With vector=True, also MapLibre, for a basemap drawn from Stadia's vector styles.
+share (its backButton's looks are in birdlens.css, "Maps"). With vector=True, also MapLibre, for a basemap drawn from Stadia's vector styles.
 {% endcomment %}
 {% load static %}
 <link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}" />
@@ -33,6 +33,30 @@ window.LeBirdMap = {
             var c = document.createElement("canvas");
             return !!(c.getContext("webgl2") || c.getContext("webgl"));
         } catch (e) { return false; }
+    },
+    // A button under the + and - that brings the map back to a place: back() moves it there.
+    // Returns the control, with naming(place) for when the place changes.
+    backButton: function(map, place, back) {
+        var button;
+        var control = L.control({ position: "topleft" });
+        control.naming = function(name) {
+            button.title = "Back to " + name;
+            button.setAttribute("aria-label", "Back to " + name);
+        };
+        control.onAdd = function() {
+            var bar = L.DomUtil.create("div", "leaflet-bar map-back");
+            button = L.DomUtil.create("a", "", bar);
+            button.href = "#";
+            button.setAttribute("role", "button");
+            button.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><g fill="none" ' +
+                'stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="5.25"/>' +
+                '<path d="M10 1.75v3M10 15.25v3M1.75 10h3M15.25 10h3"/></g><circle cx="10" cy="10" r="1.75" fill="currentColor"/></svg>';
+            control.naming(place);
+            L.DomEvent.disableClickPropagation(bar);
+            L.DomEvent.on(button, "click", function(e) { L.DomEvent.preventDefault(e); back(); });
+            return bar;
+        };
+        return control.addTo(map);
     }
 };
 </script>

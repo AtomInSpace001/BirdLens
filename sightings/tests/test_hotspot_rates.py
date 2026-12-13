@@ -54,6 +54,28 @@ class HotspotRatesTests(DataFolderMixin, SimpleTestCase):
         self.write_files()
         self.assertEqual(hr.get_hotspot_rates(["Willet"], 20)["L1"]["detections"], 30)
 
+    def test_species_of_each_group_at_each_hotspot(self):
+        self.write_files()
+        groups = {"Willet": ("shorebird", "Tringa semipalmata"), "Western Willet": ("shorebird", "Tringa semipalmata"),
+                  "Red Knot": ("shorebird", "Calidris canutus")}
+        self.assertEqual(hr.get_group_counts(["L1", "L2", "L3", "L9", None], groups, 20), {
+            # Two names, one bird; 36 reports on 120 checklists. Rock Pigeon has no group here.
+            "L1": {"shorebird": {"per_list": 0.3, "then": 1, "ever": 1}},
+            "L2": {"shorebird": {"per_list": 0.2, "then": 1, "ever": 1}},
+            # L3 has only 30 checklists then, too few to say; L9 isn't in the data
+        })
+
+    def test_a_group_reported_only_in_other_weeks_averages_none(self):
+        self.write_files()
+        groups = {"Western Willet": ("shorebird", "Tringa semipalmata")}
+        self.assertEqual(hr.get_group_counts(["L1", "L2"], groups, 21),
+                         {"L1": {"shorebird": {"per_list": 0, "then": 0, "ever": 1}}})
+
+    def test_group_counts_without_the_files_are_none(self):
+        with self.assertLogs("sightings.services.hotspot_rates", "WARNING"):
+            self.assertIsNone(hr.get_group_counts(["L1"], {"Willet": ("shorebird", "x")}, 20))
+        self.assertEqual(hr.get_group_counts([], {}, 20), {})
+
     def test_answers_are_cached(self):
         self.write_files()
         first = hr.get_hotspot_rates(["Willet"], 20)

@@ -111,6 +111,7 @@
             {% for insight in weather.insights %}<li>{{ insight }}</li>{% endfor %}
         </ul>
         {% endif %}
+        <p class="w-credit">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></p>
     </aside>
     {% elif weather_note %}
     <aside class="weather" aria-labelledby="weather-h">
@@ -153,9 +154,8 @@
         <span id="found-count"></span>
         <button type="button" class="chip" id="hide-found" aria-pressed="false">Hide birds you've found</button>
     </p>
-    <p class="water-note" id="water-notice" hidden>No water within this radius, so waterbirds rank lower.</p>
-    <p class="water-note" id="data-notice" hidden></p>
-    <p class="water-note" id="history-notice" hidden>This day is more than four weeks away, so rankings come from past years' records for this time of year, not this week's sightings.</p>
+    <p class="list-note" id="data-notice" hidden></p>
+    <p class="list-note" id="history-notice" hidden>This day is more than four weeks away, so rankings come from past years' records for this time of year, not this week's sightings.</p>
 
     <div class="unusual" id="rare-visitors" hidden></div>
 
@@ -399,17 +399,35 @@ document.addEventListener("DOMContentLoaded", function() {
         showMatching();
     });
 
+    // What holds for most birds is said once, above the cards, so a card speaks up only
+    // about what's different with its bird
+    var sayNotReported = true;   // false where a note above covers it: a trip far from today, or none was reported
+    var usualPips = 3;       // the confidence most of the birds have
+    function pipsFor(c) { return CONF[String(c.confidence || "low").toLowerCase()] || 1; }
+    function sayOnce(cards) {
+        var having = [0, 0, 0, 0], notes = [];
+        cards.forEach(function(c) { having[pipsFor(c)]++; });
+        usualPips = having.lastIndexOf(Math.max.apply(null, having));
+        if (usualPips === 2) notes.push("Most birds here have medium confidence, so a card says so only when it's low.");
+        if (usualPips === 1) notes.push("Most birds here have low confidence.");
+        if (sayNotReported && !cards.some(function(c) { return c.has_recent; })) {
+            notes.push("None was reported in the last two weeks.");
+            sayNotReported = false;
+        }
+        return notes;
+    }
+
+    // When it was last seen, and what's missing
     function evidence(c) {
-        if (c.has_recent && c.has_historical) return "Seen recently and in past years";
-        if (c.has_recent) return "Seen recently";
-        if (c.has_historical) return "Seen here in past years";
-        return "";
+        var said = c.last_seen_date ? "Last seen " + c.last_seen_date
+            : sayNotReported && !c.has_recent ? "Not reported in the last two weeks" : "";
+        if (c.has_recent && !c.has_historical) said += (said ? ". " : "") + "No records here in past years";
+        return said;
     }
 
     function buildCard(c) {
         var score = Math.max(0, Math.min(1, Number(c.expected_score) || 0));
-        var conf = String(c.confidence || "low").toLowerCase();
-        var pips = CONF[conf] || 1;
+        var pips = pipsFor(c);
 
         var photo = c.photo_url
             ? '<img src="' + esc(c.photo_url) + '" alt="" loading="lazy">' +
@@ -419,18 +437,20 @@ document.addEventListener("DOMContentLoaded", function() {
         var tags = "";
         if (c.rarity_event && c.has_recent) tags += '<span class="tag tag-unusual">Unusual here</span>';
         if (c.photo_appeal === "high")     tags += '<span class="tag tag-photogenic">Photogenic</span>';
-        if (c.habitat_filtered)            tags += '<span class="tag tag-nowater">No water nearby</span>';
 
         var ev = evidence(c);
-        if (c.last_seen_date) ev += (ev ? ". " : "") + "Last seen " + c.last_seen_date;
 
-        var pipHtml = "";
-        for (var i = 1; i <= 3; i++) pipHtml += '<i class="' + (i <= pips ? "on" : "") + '"></i>';
+        var confHtml = "", confWords = (pips === 2 ? "Medium" : "Low") + " confidence";
+        if (pips < usualPips) {
+            confHtml = '<span class="conf"><span class="pips">';
+            for (var i = 1; i <= 3; i++) confHtml += '<i class="' + (i <= pips ? "on" : "") + '"></i>';
+            confHtml += "</span>" + confWords + "</span>";
+        }
 
         var label = (c.common_name || c.scientific_name) + ", " + c.scientific_name +
-                    ". Score " + score.toFixed(2) + ", " + conf + " confidence.";
+                    ". Score " + score.toFixed(2) + "." + (confHtml ? " " + confWords + "." : "");
 
-        var card = LeBird.el("div", "tile species-card" + (c.habitat_filtered ? " is-dim" : ""));
+        var card = LeBird.el("div", "tile species-card");
         card.dataset.cat = c.category;
         card.dataset.photoAppeal = c.photo_appeal;
         card.bird = c;
@@ -444,7 +464,7 @@ document.addEventListener("DOMContentLoaded", function() {
             +   '<div class="tile-score">'
             +     '<div class="meter"><span style="width:' + (score * 100).toFixed(1) + '%"></span></div>'
             +     '<span class="score">Score <b>' + score.toFixed(2) + '</b></span>'
-            +     '<span class="conf"><span class="pips">' + pipHtml + '</span>' + esc(conf.charAt(0).toUpperCase() + conf.slice(1)) + '</span>'
+            +     confHtml
             +   '</div>'
             + '</div></a>'
             + '<div class="tile-more"><div class="tile-more-in"><div class="tile-lists"></div></div></div>';
@@ -470,16 +490,16 @@ document.addEventListener("DOMContentLoaded", function() {
         link.setAttribute("aria-label", link.dataset.label +
             (found ? " You've found it." : saved ? " On your want-to-see list." : ""));
 
-        function button(action, cls, words, pressed) {
+        // Pressing a button again takes the bird off that list
+        function button(action, on, cls, words) {
+            cls = "list-btn" + (on ? " " + cls : "");
             if (!SIGNED_IN) return '<a class="' + cls + '" href="' + SIGN_IN_URL + '">' + words + which + "</a>";
-            return '<button type="button" class="' + cls + '" data-action="' + action + '"' +
-                (pressed === undefined ? "" : ' aria-pressed="' + pressed + '"') + ">" + words + which + "</button>";
+            return '<button type="button" class="' + cls + '" data-action="' + action + '" aria-pressed="' + on + '"' +
+                (on ? ' title="Press again to take it off the list"' : "") + ">" + words + which + "</button>";
         }
-        card.querySelector(".tile-lists").innerHTML = (found
-            ? '<span class="found-status">' + CHECK + "Found</span>" + button("not-found", "link-btn quiet-link", "Undo")
-            : button("found", "list-btn", CHECK + "Mark as found") +
-              button(saved ? "unsave" : "save", "list-btn" + (saved ? " is-saved" : ""),
-                     (saved ? BOOKMARK : BOOKMARK_LINE) + "Want to see", saved)) +
+        card.querySelector(".tile-lists").innerHTML =
+            button(found ? "not-found" : "found", found, "is-found", CHECK + (found ? "Found" : "Mark as found")) +
+            (found ? "" : button(saved ? "unsave" : "save", saved, "is-saved", (saved ? BOOKMARK : BOOKMARK_LINE) + "Want to see")) +
             (SIGNED_IN ? "" : '<p class="tile-lists-note">Sign in to keep these lists.</p>');
     }
 
@@ -488,6 +508,7 @@ document.addEventListener("DOMContentLoaded", function() {
         "save": "added to the birds you want to see.", "unsave": "taken off the birds you want to see."
     };
     var listsSaid = document.getElementById("lists-said");
+    var foundBefore = {};   // the day a bird taken off the found list had, in case it goes back on
     grid.addEventListener("click", function(e) {
         var pressed = e.target.closest(".tile-lists button");
         if (!pressed || pressed.getAttribute("aria-disabled") === "true") return;
@@ -495,7 +516,7 @@ document.addEventListener("DOMContentLoaded", function() {
         var data = new FormData();
         data.append("action", action);
         data.append("common_name", c.common_name || "");
-        data.append("found_on", LeBird.today());
+        data.append("found_on", foundBefore[sci] || LeBird.today());
         data.append("keep_earliest", "1");
         // Not disabled, which would drop the keyboard's focus
         var buttons = card.querySelectorAll(".tile-lists button");
@@ -512,12 +533,13 @@ document.addEventListener("DOMContentLoaded", function() {
                 var had = card.contains(document.activeElement);
                 if (state.found) mine.found[sci] = true; else delete mine.found[sci];
                 if (state.saved) mine.saved[sci] = true; else delete mine.saved[sci];
+                if (state.was_found_on) foundBefore[sci] = state.was_found_on;
                 showLists(card);
                 showFoundLine();
                 listsSaid.textContent = (c.common_name || sci) + " " + SAID[action];
-                // The pressed button was redrawn: back to it, or to the first one there now
-                var again = { "save": "unsave", "unsave": "save" }[action];
-                if (had) (card.querySelector('[data-action="' + again + '"]') || card.querySelector(".tile-lists button")).focus({ preventScroll: true });
+                // The pressed button was redrawn: back to it
+                var again = { "save": "unsave", "unsave": "save", "found": "not-found", "not-found": "found" }[action];
+                if (had) card.querySelector('[data-action="' + again + '"]').focus({ preventScroll: true });
             })
             .catch(function() {
                 buttons.forEach(function(b) { b.removeAttribute("aria-disabled"); });
@@ -597,11 +619,12 @@ document.addEventListener("DOMContentLoaded", function() {
             heading.textContent = total + " species to look for";
             showFoundLine();
 
-            if (!data.has_water) document.getElementById("water-notice").hidden = false;
-            if (data.uses_recent_sightings === false) document.getElementById("history-notice").hidden = false;
-            if (data.data_note) {
+            sayNotReported = data.uses_recent_sightings !== false;
+            document.getElementById("history-notice").hidden = sayNotReported;
+            var notes = (data.data_note ? [data.data_note] : []).concat(pool.length ? sayOnce(pool) : []);
+            if (notes.length) {
                 var dataNotice = document.getElementById("data-notice");
-                dataNotice.textContent = data.data_note;
+                dataNotice.textContent = notes.join(" ");
                 dataNotice.hidden = false;
             }
             if (data.rare_visitors && data.rare_visitors.length) renderUnusual(data.rare_visitors);
@@ -666,13 +689,7 @@ document.addEventListener("DOMContentLoaded", function() {
     var esc = LeBird.esc;
     function miles(n) { return n + (n === 1 ? " mile" : " miles"); }
 
-    // A park's birds: a new search at its centre, within 2 miles, on this trip's date
     var tripDate = JSON.parse(document.getElementById("gh-data").textContent).targetDate;
-    function landUrl(land) {
-        return "{% url 'birds:results' %}?" + new URLSearchParams({
-            lat: land.lat, lon: land.lon, display_name: land.name, radius: 2, target_date: tripDate
-        }).toString();
-    }
     // Google Maps finds a park by name, which gets you its entrances and directions; the
     // park's own state keeps it from finding a namesake elsewhere. A park spread far past
     // the search (a wildlife area complex, a national forest) has parts all over the state
@@ -734,7 +751,7 @@ document.addEventListener("DOMContentLoaded", function() {
                 list += '<ul class="lands">';
                 p.public_lands.forEach(function(land) {
                     var links = (land.lat != null && land.lon != null
-                        ? '<a href="' + esc(landUrl(land)) + '">Find birds here</a>' : "") +
+                        ? '<a href="' + esc(LeBird.plannerUrl(land.name, land.lat, land.lon, tripDate)) + '">Plan a shoot here</a>' : "") +
                         '<a href="' + esc(mapsUrl(land)) + '" target="_blank" rel="noopener">Google Maps' +
                         '<span class="sr-only"> (opens in a new tab)</span></a>';
                     list += '<li><span class="land-name">' + esc(land.name) + "</span>" +

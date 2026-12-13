@@ -61,10 +61,6 @@
             <span class="muted">{{ season }}, {{ target_date_display }}.</span>
         </p>
 
-        {% if habitat_filtered %}
-        <p class="muted small">No water within {{ radius }} miles, so this waterbird's score is lowered.</p>
-        {% endif %}
-
         {% if rarity_event and has_recent %}
         <p class="note-unusual">
             Unusual here. This species has little or no history at this location but was
@@ -80,24 +76,20 @@
                     {% for part in score_parts.rows %}{% if part.counted %}
                     <li><span>{{ part.short }}</span><span class="num">+{{ part.adds }}</span></li>
                     {% endif %}{% endfor %}
-                    {% if habitat_filtered %}
-                    <li><span>No water nearby</span><span class="num">× {{ score_parts.penalty }}</span></li>
-                    {% endif %}
                 </ul>
                 <a class="score-adds-link" href="#parts-h">How it adds up</a>
                 {% endif %}
             </dd>
             {% if confidence %}<dt>Confidence</dt><dd>{{ confidence }}</dd>{% endif %}
-            {% if last_seen_date %}<dt>Last seen</dt><dd>{{ last_seen_date }}</dd>{% endif %}
+            {% if last_seen_date %}<dt>Last seen</dt><dd>{{ last_seen_date }}, within {{ radius }} miles</dd>{% endif %}
         </dl>
         {% endif %}
 
-        {% if taxon_id or wikipedia_url %}
         <div class="species-links">
+            <a class="btn btn-quiet" href="{% url 'birds:species_ebird' scientific_name %}" target="_blank" rel="noopener">Open in eBird</a>
             {% if taxon_id %}<a class="btn btn-quiet" href="https://www.inaturalist.org/taxa/{{ taxon_id }}" target="_blank" rel="noopener">Open in iNaturalist</a>{% endif %}
             {% if wikipedia_url %}<a class="btn btn-quiet" href="{{ wikipedia_url }}" target="_blank" rel="noopener">Read on Wikipedia</a>{% endif %}
         </div>
-        {% endif %}
     </div>
 </article>
 
@@ -288,29 +280,6 @@
 </section>
 {% endif %}
 
-{% if ebird_sightings %}
-<section class="card data-section" aria-labelledby="sightings-h">
-    <h2 class="heading" id="sightings-h">Recent eBird sightings</h2>
-    <p class="muted small" style="margin-top:4px;">Reports from the last 14 days within your search area.</p>
-    <div style="overflow-x:auto;">
-        <table class="data-table">
-            <thead>
-                <tr><th scope="col">Date</th><th scope="col">Location</th><th scope="col" class="n">Birds counted</th></tr>
-            </thead>
-            <tbody>
-            {% for s in ebird_sightings %}
-                <tr>
-                    <td class="num">{{ s.obsDt|slice:":10" }}</td>
-                    <td>{{ s.locName }}</td>
-                    <td class="n">{{ s.howMany|default:"–" }}</td>
-                </tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</section>
-{% endif %}
-
 {# ── Listen ────────────────────────────────────────────────────────────────── #}
 <section class="card data-section listen" id="listen" aria-labelledby="listen-h">
     <h2 class="heading" id="listen-h">Listen</h2>
@@ -340,7 +309,6 @@
 <section class="card data-section field-notes" aria-labelledby="photo-h">
     <h2 class="heading" id="photo-h">Photographing it</h2>
     <dl class="photo-notes">
-        <dt>Best time</dt><dd>{{ field_notes.best_time }}</dd>
         <dt>Approach</dt><dd>{{ field_notes.approach }}</dd>
         <dt>Camera settings</dt><dd>{{ field_notes.settings }}</dd>
         <dt>Bird first</dt><dd>{{ field_notes.ethics }}</dd>
@@ -380,14 +348,6 @@
                 {% endif %}
             </tr>
             {% endfor %}
-            {% if habitat_filtered %}
-            <tr>
-                <td>No water within {{ radius }} miles<span class="part-detail">Waterbirds score lower without water nearby</span></td>
-                <td class="n">{{ score_parts.subtotal }}</td>
-                <td class="n">× {{ score_parts.penalty }}</td>
-                <td class="n"></td>
-            </tr>
-            {% endif %}
         </tbody>
         <tfoot>
             <tr><td colspan="3">Score</td><td class="n">{{ expected_score|floatformat:2 }}</td></tr>
@@ -786,6 +746,7 @@
             radius: 5, color: "#ffffff", weight: 2, fillColor: INK_ON_MAP, fillOpacity: 1
         }).bindTooltip("{{ display_name|escapejs }}").addTo(map);
         map.fitBounds(bounds, { padding: [8, 8] });
+        LeBirdMap.backButton(map, "{{ display_name|escapejs }}", function() { map.fitBounds(bounds, { padding: [8, 8] }); });
     }
     // How likely it is at a hotspot, or how busy the hotspot is, ahead of its other facts
     function hotspotShare(h, rated) {
@@ -819,14 +780,12 @@
               ", added up over 2010 to 2025. Each has its latest report of this bird."
             : within + ", nearest first, each with its latest report.";
         list.forEach(function(h) {
-            var find = "{% url 'birds:results' %}?" + new URLSearchParams({
-                lat: h.lat, lon: h.lon, display_name: h.name, radius: 2, target_date: date }).toString();
             html += '<li class="hotspot"><p class="hotspot-name">' + esc(h.name) + "</p>" +
                 '<p class="hotspot-meta">' + esc(hotspotShare(h, rated)) +
                 miles(h.distance_km) + " away · last reported " + esc(dayName(h.last_seen)) +
                 (h.count ? " · " + esc(h.count) + " counted" : "") + "</p>" +
                 '<p class="hotspot-links">' + hotspotLinks(h) +
-                '<a href="' + esc(find) + '">Find birds here</a></p></li>';
+                '<a href="' + esc(LeBird.plannerUrl(h.name, h.lat, h.lon, date)) + '">Plan a shoot here</a></p></li>';
             if (nearbyMap) {
                 L.circleMarker([h.lat, h.lon], { radius: 5, color: INK_ON_MAP, weight: 2, fillColor: "#f5cc72", fillOpacity: 1 })
                     .bindTooltip(esc(h.name) + ", last reported " + esc(dayName(h.last_seen))).addTo(nearbyMap);
@@ -859,12 +818,11 @@
         var html = "";
         list.forEach(function(p) {
             var here = { lat: p.lat, lon: p.lon, display_name: p.name, radius: 2, target_date: p.date };
-            var plan = "{% url 'birds:results' %}?" + new URLSearchParams(here).toString();
             var bird = "{% url 'birds:species_detail' scientific_name %}?" + new URLSearchParams(here).toString();
             html += '<li class="hotspot"><p class="hotspot-name">' + esc(p.name) + (p.state ? ", " + esc(p.state) : "") + "</p>" +
                 '<p class="hotspot-meta">Best ' + esc(p.when) + " · on " + pct(p.rate) + " of its checklists around " +
                 esc(p.peak) + " (" + Number(p.checklists).toLocaleString("en-US") + " checklists)</p>" +
-                '<p class="hotspot-links"><a href="' + esc(plan) + '">Plan a shoot here</a>' +
+                '<p class="hotspot-links"><a href="' + esc(LeBird.plannerUrl(p.name, p.lat, p.lon, p.date)) + '">Plan a shoot here</a>' +
                 '<a href="' + esc(bird) + '">This bird there</a>' + hotspotLinks(p) + "</p></li>";
         });
         var listEl = show("places", true);
@@ -1044,13 +1002,14 @@
         "save": "Added to the birds you want to see.",
         "unsave": "Taken off the birds you want to see."
     };
-    function wire(focusAfter) {
+    var foundBefore = null;   // the day it had, once taken off the found list: pressed again, it's put back
+    function wire(pressed) {
         var box = document.getElementById("bird-lists");
-        box.querySelectorAll("input[data-today]").forEach(function(input) { input.value = LeBird.today(); });
+        box.querySelectorAll("input[data-today]").forEach(function(input) { input.value = foundBefore || LeBird.today(); });
         var form = box.querySelector("form");
-        if (focusAfter) {
-            var first = box.querySelector("button, a");
-            if (first) first.focus();
+        if (pressed) {   // back to the button that was pressed, which was redrawn
+            var again = { "save": "unsave", "unsave": "save", "found": "not-found", "not-found": "found" }[pressed];
+            box.querySelector('button[value="' + again + '"]').focus();
         }
         if (!form || !window.fetch) return;
         form.addEventListener("submit", function(e) {
@@ -1065,8 +1024,9 @@
                                 headers: {"Accept": "application/json"}})
                 .then(LeBird.json)
                 .then(function(answer) {
+                    if (answer.was_found_on) foundBefore = answer.was_found_on;
                     box.outerHTML = answer.html;
-                    wire(true);
+                    wire(button.value);
                     status.classList.remove("is-error");
                     status.textContent = SAID[button.value] || "";
                 })
@@ -1077,7 +1037,7 @@
                 });
         });
     }
-    wire(false);
+    wire(null);
 }());
 </script>
 {% endblock %}

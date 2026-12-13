@@ -5,6 +5,7 @@ from datetime import date
 from unittest import mock
 
 import requests
+from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
 from core import lookups
@@ -77,7 +78,7 @@ class FakeServices:
             self.answers[names[name]] = answer
         self.calls = []
 
-    def __call__(self, url, params=None, headers=None, timeout=None):
+    def __call__(self, url, params=None, headers=None, timeout=None, stream=False):
         base = next(u for u in self.answers if url.startswith(u))
         self.calls.append((base, url, params or {}, headers or {}))
         answer = self.answers[base]
@@ -95,9 +96,8 @@ class ProfileTestCase(SimpleTestCase):
     def setUp(self):
         pp._lookups.clear()
         self.addCleanup(pp._lookups.clear)
-        sleep = mock.patch.object(pp.time, "sleep")
-        sleep.start()
-        self.addCleanup(sleep.stop)
+        cache.clear()
+        self.addCleanup(cache.clear)
 
     def profile(self, radius_km=8, day=None, **overrides):
         self.services = FakeServices(**overrides)
@@ -452,6 +452,13 @@ class OverviewTests(ProfileTestCase):
         answers = iter([{"name": "Nowhere", "extratags": {}}, NOMINATIM])
         self.assertIsNotNone(self.profile(nominatim=lambda params: next(answers))["overview"])
         self.assertEqual([c[2]["zoom"] for c in self.services.called(pp.NOMINATIM_REVERSE_URL)], [10, 8])
+
+    def test_a_places_town_is_remembered_past_a_restart(self):
+        # Nominatim asks not to be asked the same thing twice
+        first = self.profile()["overview"]
+        pp._lookups.clear()
+        self.assertEqual(self.profile()["overview"], first)
+        self.assertEqual(self.services.called(pp.NOMINATIM_REVERSE_URL), [])
 
     def test_no_article_means_no_overview(self):
         self.assertIsNone(self.profile(nominatim={"extratags": {}})["overview"])

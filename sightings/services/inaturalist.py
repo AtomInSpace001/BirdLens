@@ -2,10 +2,9 @@ import math
 import re
 from datetime import date
 
-import requests
 from django.core.cache import cache
 
-from core.lookups import HEADERS, LookupCache, run_all
+from core.lookups import LookupCache, ask, run_all
 
 INAT_SPECIES_COUNTS_URL = "https://api.inaturalist.org/v1/observations/species_counts"
 INAT_TAXA_URL = "https://api.inaturalist.org/v1/taxa"
@@ -67,7 +66,7 @@ def species_counts(lat: float, lon: float, radius_km: int, per_page: int = 500, 
         since = today.replace(year=today.year - 5)
     except ValueError:                              # February 29
         since = date(today.year - 5, 2, 28)
-    response = requests.get(INAT_SPECIES_COUNTS_URL, params={
+    return ask(INAT_SPECIES_COUNTS_URL, params={
         "lat": lat,
         "lng": lon,
         "radius": radius_km,
@@ -77,9 +76,7 @@ def species_counts(lat: float, lon: float, radius_km: int, per_page: int = 500, 
         "per_page": per_page,
         "iconic_taxa": "Aves",
         **more,
-    }, timeout=20)
-    response.raise_for_status()
-    return response.json().get("results", [])
+    }, timeout=20).json().get("results", [])
 
 
 def fetch_species_counts(
@@ -161,9 +158,8 @@ def _usable_photo(photos: list[dict | None]) -> dict:
 
 
 def _fetch_usable_photos(taxon_ids: list[int]) -> dict[int, dict]:
-    response = requests.get(INAT_TAXON_PHOTOS_URL + ",".join(map(str, taxon_ids)),
-                            params={"fields": INAT_TAXON_PHOTOS_FIELDS}, headers=HEADERS, timeout=(4, 8))
-    response.raise_for_status()
+    response = ask(INAT_TAXON_PHOTOS_URL + ",".join(map(str, taxon_ids)),
+                   params={"fields": INAT_TAXON_PHOTOS_FIELDS}, timeout=(4, 8))
     # In the order iNaturalist's curators put them, best first
     found = {taxon.get("id"): _usable_photo([p.get("photo") for p in taxon.get("taxon_photos") or []])
              for taxon in response.json().get("results") or []}
@@ -226,10 +222,7 @@ def photo_credit(attribution: str) -> str:
 
 
 def _taxon_profile(scientific_name: str) -> dict | None:
-    response = requests.get(INAT_TAXA_URL, params={
-        "q": scientific_name, "is_active": "true", "per_page": 10,
-    }, headers=HEADERS, timeout=(4, 10))
-    response.raise_for_status()
+    response = ask(INAT_TAXA_URL, params={"q": scientific_name, "is_active": "true", "per_page": 10})
     wanted = scientific_name.strip().lower()
     for taxon in response.json().get("results") or []:
         if (taxon.get("name") or "").lower() == wanted and taxon.get("iconic_taxon_name") == "Aves":

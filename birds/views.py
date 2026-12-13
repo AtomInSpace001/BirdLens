@@ -7,7 +7,6 @@ from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from urllib.parse import quote, urlencode
 
-from django.conf import settings
 from django.core.cache import cache
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
@@ -53,16 +52,14 @@ from birds.services.weather import (
     get_weather,
 )
 from birds.services.wiki_sections import get_wiki_sections
-from birds.utils import (
-    WATERBIRD_PENALTY, apply_habitat_filter, get_photo_appeal, get_species_category, is_photogenic,
-)
-from locations.services.habitat import check_water_habitat
+from birds.utils import get_photo_appeal, get_species_category, is_photogenic
 from locations.services.place_profile import get_place_profile
 from sightings.services.best_places import MIN_APART_KM, get_best_places, places_available
 from sightings.services.ebird import (
     MAX_NEARBY_DAYS,
     MAX_NEARBY_KM,
     compute_recent_score,
+    ebird_key,
     fetch_recent_sightings,
     get_ebird_metadata,
     get_species_nearby,
@@ -81,7 +78,7 @@ from sightings.services.inaturalist import (
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
 from core.dates import iso_week, long_date, month_day
 from core.geo import KM_PER_MILE, on_map
-from core.lookups import run_all
+from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
 from sightings.services.local_rates import (
     RENAMED,
@@ -102,7 +99,7 @@ from sightings.services.migration import (
     has_migration_data,
 )
 from sightings.services.hotspot_rates import MIN_CHECKLISTS as MIN_HOTSPOT_CHECKLISTS
-from sightings.services.hotspot_rates import get_hotspot_rates
+from sightings.services.hotspot_rates import get_group_counts, get_hotspot_rates
 from sightings.services.park_checklists import count_at_places
 from sightings.services.taxonomy import get_species_code, get_taxonomy
 from sightings.services.time_of_day import get_time_of_day, season_of
@@ -227,8 +224,8 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
                  radius_km: int, target_date: date) -> dict:
     """How a bird's score adds up, one row per source, for its page.
 
-    Each counted row is value × weight; the rows add up to the score before
-    any waterbird penalty. Rows for sources that don't count say why.
+    Each counted row is value × weight, and the rows add up to the score.
+    Rows for sources that don't count say why.
     """
     weights = scores["weights"]
     rows = []
@@ -280,9 +277,9 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
     else:
         add("Recent eBird sightings", "Not counted for dates more than four weeks away")
 
-    subtotal = _shown(scores["expected"])
+    total = _shown(scores["expected"])
     counted = [row for row in rows if row["counted"]]
-    for row, cents in zip(counted, _parts_adding_up_to([r["value"] * r["weight"] for r in counted], subtotal)):
+    for row, cents in zip(counted, _parts_adding_up_to([r["value"] * r["weight"] for r in counted], total)):
         row["adds"] = cents
     for row in rows:
         row["value"] = f"{row['value']:.2f}" if row["counted"] else ""
@@ -301,8 +298,6 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
 
     return {
         "rows": rows,
-        "subtotal": subtotal,
-        "penalty": WATERBIRD_PENALTY,
         "local_note": local_note,
     }
 
@@ -323,11 +318,9 @@ def _weather_note(target_date: date) -> str:
 class _ScoredSpecies:
     """Every species near a place, scored for one date, plus what the cards show."""
     expected: dict      # scientific name -> scores from compute_expected_scores
-    ebird_records: list
     ebird_meta: dict
     inat_meta: dict
     local_rates: dict   # scientific name -> {"rate", "checklists", "common_name"}
-    has_water: bool
     uses_recent: bool
     local_checklists: int | None = None   # past years' checklists here; None without the data
     inat_records: int = 0                 # iNaturalist records within the radius, all time
@@ -433,11 +426,9 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
     has_photos = add_usable_photos(inat_meta)
     result = _ScoredSpecies(
         expected=expected,
-        ebird_records=ebird_records,
         ebird_meta=get_ebird_metadata(ebird_records),
         inat_meta=inat_meta,
         local_rates=local_rates,
-        has_water=check_water_habitat(lat, lon, radius_km),
         local_checklists=_local_checklists(lat, lon, radius_km, target_date),
         inat_records=sum(r.get("count", 0) for r in inat_all),
         uses_recent=uses_recent,
@@ -458,7 +449,7 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         or local.get("common_name") or sci_name
     )
     rarity = scores.get("rarity_event", False)
-    card = {
+    return {
         "scientific_name": sci_name,
         "common_name": common_name,
         "photo_url": inat_info.get("photo_url"),
@@ -470,13 +461,10 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         # Past years: iNaturalist records or local eBird checklists (2010-2025)
         "has_historical": scores.get("baseline", 0) > 0 or scores.get("local_rate", 0) > 0,
         "has_recent": scores.get("recent", 0) > 0,
-        "habitat_filtered": False,
         "rarity_event": rarity,
         "category": get_species_category(common_name, sci_name),
         "photo_appeal": get_photo_appeal(common_name, inat_info.get("local_count", 0), rarity),
     }
-    # Waterbirds rank lower when there's no water nearby
-    return apply_habitat_filter([card], data.has_water)[0]
 
 
 def _ranked_cards(data: _ScoredSpecies) -> list[dict]:
@@ -582,7 +570,6 @@ def birds_data_view(request):
         "cards":         cards,
         "total_species": len(cards),
         "rare_visitors": rare_visitors[:5],
-        "has_water":     data.has_water,
         # False for trips far from today: ranks then come from past years only
         "uses_recent_sightings": data.uses_recent,
         # Warns when the ranking rests on little data, or the place is outside the lower 48
@@ -634,7 +621,6 @@ def species_detail_view(request, scientific_name):
             "taxon_id": inat_info.get("taxon_id"),
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
             "score_parts": _score_parts(scores, card, inat_info, lat, lon, radius_km, target_date) if scores else None,
-            "ebird_sightings": [r for r in data.ebird_records if r.get("sciName") == scientific_name],
         })
         if not inat_info:
             # Not among this place's birds (a place picked on its own page, say
@@ -1267,26 +1253,71 @@ def map_view(request):
     return render(request, "map.html")
 
 
+# The widest circle the map offers is 40 miles
+MAX_MAP_KM = 65
+HOTSPOTS_CACHE_SECONDS = 60 * 60
+
+
+def _map_km_from(request) -> int:
+    """The map's radius in km, from 1 to MAX_MAP_KM. Raises ValueError for anything but a whole number."""
+    return min(max(int(request.GET.get("dist", 25)), 1), MAX_MAP_KM)
+
+
+def _month_from(request) -> int:
+    """The month the map's slider is on, 1 to 12: this one unless it says. Raises ValueError for anything else."""
+    month = int(request.GET.get("month", date.today().month))
+    if not 1 <= month <= 12:
+        raise ValueError(f"no month {month}")
+    return month
+
+
+@gzip_page
 def hotspots_api_view(request):
-    """Proxy eBird hotspot geo endpoint — keeps API key server-side."""
-    lat = request.GET.get("lat")
-    lon = request.GET.get("lon")
-    dist = request.GET.get("dist", "25")
+    """eBird's hotspots around a place, for the map, as eBird describes them.
 
-    if not lat or not lon:
-        return JsonResponse({"error": "lat/lon required"}, status=400)
+    Each also has "groups", for the map's species group menu: the species of
+    each group its checklists reported in the four weeks around the middle of
+    a month (get_group_counts). It's null for a hotspot with too few
+    checklists then, and "has_groups" is false without the local eBird data.
 
+    Answers 502 with an error when eBird can't be reached, so the page can say so."""
+    place = _place_from(request)
     try:
-        resp = requests.get(
-            EBIRD_HOTSPOT_URL,
-            headers={"X-eBirdApiToken": settings.EBIRD_API_KEY},
-            params={"lat": lat, "lng": lon, "dist": dist, "fmt": "json"},
-            timeout=10,
-        )
-        resp.raise_for_status()
-        return JsonResponse({"hotspots": resp.json()})
-    except Exception as e:
-        return JsonResponse({"hotspots": [], "error": str(e)})
+        km = _map_km_from(request)
+        month = _month_from(request)
+    except ValueError:
+        place = None
+    if place is None:
+        return JsonResponse({"error": "invalid params"}, status=400)
+
+    lat, lon = round(place[0], 3), round(place[1], 3)
+    key = f"map-hotspots:{lat}:{lon}:{km}"
+    spots = cache.get(key)
+    if spots is None:
+        try:
+            spots = ask(EBIRD_HOTSPOT_URL, {"lat": lat, "lng": lon, "dist": km, "fmt": "json"}, ebird_key()).json()
+        except (requests.RequestException, ValueError) as e:
+            logger.warning("eBird hotspots lookup failed: %s", type(e).__name__)
+            return JsonResponse({"error": "Couldn't reach eBird", "hotspots": []}, status=502)
+        cache.set(key, spots, HOTSPOTS_CACHE_SECONDS)
+
+    # Kept apart from the hotspots, so another month asks eBird nothing
+    counts = cache.get(f"{key}:groups:{month}")
+    if counts is None:
+        counts = get_group_counts([h.get("locId") for h in spots], _group_by_dataset_name(),
+                                  iso_week(date(date.today().year, month, 15)))
+        if counts is not None:
+            cache.set(f"{key}:groups:{month}", counts, HOTSPOTS_CACHE_SECONDS)
+    return JsonResponse({
+        "hotspots": [{**h, "groups": (counts or {}).get(h.get("locId"))} for h in spots],
+        "has_groups": counts is not None,
+        "month": month,
+    })
+
+
+def _group_by_dataset_name() -> dict[str, tuple[str, str]]:
+    """{name in the local eBird data: (the bird's group, its scientific name)}."""
+    return {name: (bird.group, bird.scientific_name) for bird in all_birds() for name in bird.dataset_names}
 
 
 # The map's month-by-month lists: how long a month's answer is reused, and how
@@ -1301,13 +1332,15 @@ def seasonal_obs_view(request):
 
     When iNaturalist can't be reached this answers 502 with an error, so the
     page can offer to try again rather than show an empty month."""
+    place = _place_from(request)
     try:
-        lat = float(request.GET.get("lat"))
-        lon = float(request.GET.get("lon"))
-        dist = int(request.GET.get("dist", 25))
-        month = int(request.GET.get("month", date.today().month))
-    except (TypeError, ValueError):
+        dist = _map_km_from(request)
+        month = _month_from(request)
+    except ValueError:
+        place = None
+    if place is None:
         return JsonResponse({"error": "invalid params"}, status=400)
+    lat, lon = place
 
     key = f"seasonal:{lat:.4f}:{lon:.4f}:{dist}:{month}:{date.today().isoformat()}"
     cached = cache.get(key)
@@ -1319,6 +1352,8 @@ def seasonal_obs_view(request):
         try:
             results = species_counts(lat, lon, dist, per_page=150, month=str(month))
             break
+        except ServiceBusy:
+            break   # asking again now is what it's being spared
         except Exception as e:
             logger.warning("iNaturalist month %s lookup failed (attempt %s): %s", month, attempt, e)
             if attempt == 1:

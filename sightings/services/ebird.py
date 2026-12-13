@@ -2,11 +2,10 @@ import math
 import re
 from datetime import date
 
-import requests
 from django.conf import settings
 
 from core.geo import distance_km
-from core.lookups import LookupCache
+from core.lookups import LookupCache, ask
 
 EBIRD_URL = "https://api.ebird.org/v2/data/obs/geo/recent"
 # eBird's own limits for nearby sightings: 50 km and 30 days
@@ -25,13 +24,17 @@ _species_nearby = LookupCache(ttl=3600)
 _BRACKET_RE = re.compile(r'\s*[\[\(][^\]\)]*[\]\)]')
 
 
+def ebird_key() -> dict:
+    """The header every request to eBird's API needs."""
+    return {"X-eBirdApiToken": settings.EBIRD_API_KEY}
+
+
 def fetch_recent_sightings(lat: float, lon: float, radius_km: int = 25) -> list[dict]:
     """
     Fetch up to 500 bird sightings within radius_km, last 14 days.
     Higher maxResults gives a more representative checklist sample for frequency scoring.
     Raises requests.RequestException on failure.
     """
-    headers = {"X-eBirdApiToken": settings.EBIRD_API_KEY}
     params = {
         "lat": lat,
         "lng": lon,
@@ -40,9 +43,7 @@ def fetch_recent_sightings(lat: float, lon: float, radius_km: int = 25) -> list[
         "dist": radius_km,
         "fmt": "json",
     }
-    response = requests.get(EBIRD_URL, headers=headers, params=params, timeout=15)
-    response.raise_for_status()
-    return response.json()
+    return ask(EBIRD_URL, params=params, headers=ebird_key(), timeout=15).json()
 
 
 def compute_recent_score(records: list[dict]) -> dict[str, float]:
@@ -105,14 +106,13 @@ def fetch_species_nearby(species_code: str, lat: float, lon: float,
     Only hotspots: a private location (someone's yard) is never listed. eBird
     leaves out sensitive species altogether, so an empty list means "not
     shown", not "not there". Raises requests.RequestException on failure."""
-    response = requests.get(
+    response = ask(
         f"{EBIRD_URL}/{species_code}",
-        headers={"X-eBirdApiToken": settings.EBIRD_API_KEY},
+        headers=ebird_key(),
         params={"lat": round(lat, 4), "lng": round(lon, 4), "dist": min(radius_km, MAX_NEARBY_KM),
                 "back": min(days, MAX_NEARBY_DAYS), "hotspot": "true", "maxResults": MAX_NEARBY_RESULTS, "fmt": "json"},
         timeout=15,
     )
-    response.raise_for_status()
     spots = {}
     for r in response.json():
         loc = r.get("locId")

@@ -116,6 +116,14 @@ class MarkingBirdsTests(TestCase):
         self.assertIn("csrfmiddlewaretoken", answer["html"])
         self.assertIn("no-store", response["Cache-Control"])
 
+    def test_taking_a_bird_off_gives_back_its_day_so_it_can_go_back_on(self):
+        post(self.client, "found", found_on="2024-03-02")
+        answer = post(self.client, "not-found", json_answer=True).json()
+        self.assertEqual((answer["found"], answer["was_found_on"]), (False, "2024-03-02"))
+        post(self.client, "found", found_on=answer["was_found_on"])
+        self.assertEqual(UserBird.objects.get().found_on, date(2024, 3, 2))
+        self.assertNotIn("was_found_on", post(self.client, "save", json_answer=True).json())
+
     def test_unknown_actions_and_gets_are_refused(self):
         self.assertEqual(post(self.client, "eat").status_code, 400)
         self.assertEqual(self.client.get(UPDATE).status_code, 405)
@@ -188,7 +196,9 @@ class BirdPageTests(StubbedSourcesMixin, TestCase):
         self.client.force_login(user)
         response = self.client.get(self.url)
         self.assertContains(response, "Found on May 1, 2026")
-        self.assertContains(response, 'value="not-found"')
+        # The same button takes it off again
+        self.assertContains(response, 'value="not-found" class="list-btn is-found" aria-pressed="true"')
+        self.assertNotContains(response, "Undo")
         self.assertNotContains(response, "Want to see</button>")
 
 
@@ -230,7 +240,7 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         assert_inline_scripts_parse(self, html)
 
     def test_a_cards_buttons_save_what_its_script_sends(self):
-        # What a card posts for Mark as found, Undo and Want to see, and the state it reads back
+        # What a card posts for Mark as found and Want to see, pressed on and off, and the state it reads back
         self.client.force_login(make_user())
         html = self.client.get(self.url).content.decode()
         self.assertIn(f'fetch("{reverse("users:bird_update", args=["SCI"])}".replace("SCI", encodeURIComponent(sci))', html)

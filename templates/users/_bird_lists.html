@@ -1,7 +1,8 @@
 {% comment %}
-A bird page's list buttons: Mark as found, and Want to see. Signed out, they
-lead to sign in and back. users.views.bird_update_view redraws this after
-each change, so the page and the update always agree.
+A bird page's list buttons: Mark as found, and Want to see. Pressing one again
+takes the bird off that list. Signed out, they lead to sign in and back.
+users.views.bird_update_view redraws this after each change, so the page and
+the update always agree.
 Needs: scientific_name, common_name, my_bird (None when signed out), back.
 {% endcomment %}
 <div class="bird-lists" id="bird-lists">
@@ -16,10 +17,9 @@ Needs: scientific_name, common_name, my_bird (None when signed out), back.
         <input type="hidden" name="next" value="{{ back }}">
         <input type="hidden" name="found_on" value="" data-today>
         {% if my_bird.found %}
-        <span class="found-status">{% icon "check" %}Found on {{ my_bird.found_on_text }}</span>
-        <button type="submit" name="action" value="not-found" class="link-btn quiet-link">Undo<span class="sr-only">: take it off the birds you've found</span></button>
+        <button type="submit" name="action" value="not-found" class="list-btn is-found" aria-pressed="true" title="Press again to take it off the birds you've found">{% icon "check" %}Found on {{ my_bird.found_on_text }}</button>
         {% else %}
-        <button type="submit" name="action" value="found" class="list-btn">{% icon "check" %}Mark as found</button>
+        <button type="submit" name="action" value="found" class="list-btn" aria-pressed="false">{% icon "check" %}Mark as found</button>
         <button type="submit" name="action" value="{% if my_bird.saved %}unsave{% else %}save{% endif %}" class="list-btn{% if my_bird.saved %} is-saved{% endif %}" aria-pressed="{% if my_bird.saved %}true{% else %}false{% endif %}">{% if my_bird.saved %}{% icon "bookmark-filled" %}{% else %}{% icon "bookmark" %}{% endif %}Want to see</button>
         {% endif %}
     </form>

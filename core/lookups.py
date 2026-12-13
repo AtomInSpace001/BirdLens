@@ -1,20 +1,52 @@
-"""Ask several outside services at once, each with its own cache and backoff.
+"""How LeBird asks outside services: politely, and several at once.
+
+Most of these services are free and run by small teams, and they ban apps
+that ask too much or don't say who they are. So every request goes through
+ask(), which names LeBird, keeps each service under its limit across all
+visitors and workers, and leaves a service alone once it refuses.
+core/tests/test_lookups.py fails if any other module asks one directly.
 
 Pages that combine data from several services (the place profile, a
 species' field guide) ask them in parallel. One slow or broken service
 leaves only its own part empty; it never holds up or hides the rest.
 """
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
 
 import requests
+from django.core.cache import cache
+from django.db import connections
 
 FAILURE_BACKOFF_SECONDS = 10 * 60
 
 # How LeBird names itself to the free services it asks: the project's page,
 # never a person's email
 HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
+
+# The most LeBird asks of a service in a minute, for all its visitors together.
+# Open-Meteo allows 600. iNaturalist turns apps away at about 60. The others
+# publish no number, so these stay modest.
+PER_MINUTE = {
+    "api.inaturalist.org": 50,
+    "api.ebird.org": 60,
+    "api.open-meteo.com": 300,
+    "en.wikipedia.org": 60,
+    "xeno-canto.org": 60,
+}
+# Seconds between requests. Nominatim's policy: one a second at the very most,
+# and an app that goes over is banned.
+SECONDS_APART = {"nominatim.openstreetmap.org": 1}
+MAX_WAIT = 4                        # longest a request waits for its turn
+
+REFUSED = {403, 406, 418, 451}      # "not you": asking again is what gets an app banned
+REFUSED_PAUSE = 3600                # doubled each time it refuses again, up to a day
+BUSY_PAUSE = FAILURE_BACKOFF_SECONDS   # "too many requests", when it doesn't say how long
+DAY = 24 * 3600
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +55,86 @@ class ServiceError(Exception):
     """A service answered with an error, or with something unusable."""
 
 
+class ServiceBusy(requests.RequestException):
+    """Not asked: LeBird is at its limit for the service, or is leaving it alone."""
+
+
+def ask(url: str, params: dict | None = None, headers: dict | None = None,
+        timeout=(4, 10), stream: bool = False) -> requests.Response:
+    """GET from an outside service. Raises requests.RequestException when it
+    can't be reached, answers with an error, or (ServiceBusy) isn't to be
+    asked just now."""
+    host = urlsplit(url).hostname or ""
+    _wait_turn(host)
+    response = requests.get(url, params=params, headers={**HEADERS, **(headers or {})},
+                            timeout=timeout, stream=stream)
+    _heed(host, response)
+    response.raise_for_status()
+    return response
+
+
+def _wait_turn(host: str) -> None:
+    """Returns when the service may be asked; raises ServiceBusy if that's not
+    soon. Counted in the cache, which production shares between workers."""
+    left_alone = cache.get(f"left-alone:{host}")
+    if left_alone and time.time() < left_alone["until"]:
+        raise ServiceBusy(f"{host} is being left alone after it answered {left_alone['status']}")
+
+    apart = SECONDS_APART.get(host)
+    if apart:
+        give_up = time.monotonic() + MAX_WAIT
+        # Whoever adds the key has the turn, and it's gone once the gap has passed
+        while not cache.add(f"turn:{host}", True, timeout=apart):
+            if time.monotonic() > give_up:
+                raise ServiceBusy(f"{host} has too many requests waiting")
+            time.sleep(0.1)
+
+    limit = PER_MINUTE.get(host)
+    if limit:
+        key = f"asked:{host}:{int(time.time() // 60)}"
+        cache.add(key, 0, timeout=120)
+        try:
+            asked = cache.incr(key)
+        except ValueError:   # the cache dropped it
+            asked = 1
+        if asked > limit:
+            if asked == limit + 1:
+                logger.warning("%s: at LeBird's limit of %s requests a minute", host, limit)
+            raise ServiceBusy(f"{host} is at LeBird's limit of {limit} requests a minute")
+
+
+def _heed(host: str, response: requests.Response) -> None:
+    """Leave a service alone when it says so: for as long as it asks, or
+    longer each time it refuses LeBird outright."""
+    status = response.status_code
+    if status in REFUSED:
+        times = (cache.get(f"left-alone:{host}") or {}).get("times", 0) + 1
+        pause = min(REFUSED_PAUSE * 2 ** (times - 1), DAY)
+    elif status == 429 or (status == 503 and response.headers.get("Retry-After")):
+        times = 0
+        pause = min(max(_retry_after(response.headers.get("Retry-After")), 60), DAY)
+    else:
+        return
+    cache.set(f"left-alone:{host}", {"until": time.time() + pause, "status": status, "times": times}, 2 * DAY)
+    logger.error("%s answered %s, so LeBird won't ask it again for %s minutes. It said: %s",
+                 host, status, round(pause / 60), " ".join((response.text or "").split())[:300])
+
+
+def _retry_after(value: str | None) -> float:
+    """Seconds to wait from a Retry-After header: a number, or a date."""
+    value = (value or "").strip()
+    if value.isdigit():
+        return int(value)
+    try:
+        return (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
+    except (TypeError, ValueError):
+        return BUSY_PAUSE
+
+
 def get_json(url: str, params: dict | None = None, timeout=(4, 10)):
     """A service's JSON answer. Raises requests.RequestException when it can't
     be reached, and ServiceError when its answer is an error."""
-    response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
-    response.raise_for_status()
-    data = response.json()
+    data = ask(url, params=params, timeout=timeout).json()
     if isinstance(data, dict) and data.get("error"):
         raise ServiceError(str(data["error"])[:200])
     return data
@@ -66,14 +172,25 @@ class LookupCache:
             return None
         try:
             value = fn(*args)
+        except ServiceBusy:
+            return None   # it wasn't asked, so there's no failure to remember
         except Exception as exc:
-            logger.warning("Lookup %r failed: %s: %s", key, type(exc).__name__, exc)
+            # Without the address's query, which can hold a key
+            logger.warning("Lookup %r failed: %s: %s", key, type(exc).__name__, re.sub(r"\?\S*", "?...", str(exc)))
             self._failed_at[key] = time.monotonic()
             return None
         expires = None if self.ttl is None else time.monotonic() + self.ttl
         self._answers[key] = (value, expires)
         self._failed_at.pop(key, None)
         return value
+
+
+def _run_one(job):
+    """job(), then close the database connection its thread opened to read the cache."""
+    try:
+        return job()
+    finally:
+        connections.close_all()
 
 
 def run_all(jobs: dict, timeout: float, workers: int | None = None) -> dict:
@@ -86,7 +203,7 @@ def run_all(jobs: dict, timeout: float, workers: int | None = None) -> dict:
     """
     pool = ThreadPoolExecutor(max_workers=max(min(len(jobs), workers or len(jobs)), 1))
     try:
-        futures = {name: pool.submit(job) for name, job in jobs.items()}
+        futures = {name: pool.submit(_run_one, job) for name, job in jobs.items()}
         wait(futures.values(), timeout=timeout)
         return {
             name: future.result() if future.done() and future.exception() is None else None

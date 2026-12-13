@@ -15,11 +15,9 @@ Sources:
 """
 from datetime import date
 
-import requests
-
 from core.dates import clock
 from core.geo import KM_PER_MILE
-from core.lookups import LookupCache
+from core.lookups import LookupCache, get_json
 
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -27,6 +25,9 @@ FORECAST_DAYS = 7  # Open-Meteo forecasts today plus the next 6 days
 
 WINDY_MPH = 18        # at or above this, birds stay in cover (rated Poor)
 RAIN_LIKELY_PCT = 50  # chance of rain at which a shower is more likely than not
+# The weather codes (WMO_LABEL) below
+FOG = (45, 48)
+DRIZZLE = 51           # from here up, something is falling
 # Kept 15 minutes; a failed lookup is tried again on the next page view
 _lookups = LookupCache(ttl=15 * 60, backoff=0)
 
@@ -92,46 +93,31 @@ def _photo_quality(cloud_cover: int, wind_mph: float, weather_code: int,
 def generate_insights(cloud_cover: int, wind_mph: float, weather_code: int,
                       rain_prob: int, visibility_m: float | None = None,
                       temp_f: int | None = None) -> list[str]:
-    """Return up to 3 short photographer-focused condition insights."""
-    msgs: list[str] = []
+    """Up to 3 tips on wind, rain, heat and visibility, for beside the numbers
+    themselves. The light is get_shoot_suggestions' job, and so is anything
+    already falling or thick fog, so neither is said twice."""
+    tips: list[str] = []
 
-    # Lighting
-    if weather_code >= 61:
-        msgs.append("Rain limits bird activity and puts camera gear at risk.")
-    elif 20 <= cloud_cover <= 50:
-        msgs.append("Partly cloudy skies provide balanced, flattering light for bird portraits.")
-    elif 50 < cloud_cover <= 70:
-        msgs.append("Soft overcast — even exposure across plumage with no blown highlights.")
-    elif cloud_cover < 20:
-        msgs.append("Clear sky — shoot during golden hour; midday light will blow out white plumage.")
-    else:
-        msgs.append("Heavy overcast — flat even light all day; boost ISO for birds in flight.")
-
-    # Wind
-    if wind_mph >= 18:
-        msgs.append("Strong winds will push birds into dense cover — expect reduced activity.")
+    if wind_mph >= WINDY_MPH:
+        tips.append("Strong wind keeps birds in cover and shakes long lenses, so expect little activity.")
     elif wind_mph >= 12:
-        msgs.append("Moderate wind — small perched birds will be restless and harder to frame.")
+        tips.append("In this wind, small birds on open perches will be restless and harder to frame.")
     elif wind_mph < 5:
-        msgs.append("Calm winds — ideal for long-lens stability and sharp bird portraits.")
+        tips.append("Calm air keeps a long lens steady, good for sharp portraits.")
 
-    # Rain
-    if rain_prob >= 50:
-        msgs.append(f"Rain likely ({rain_prob}%) — birds will shelter; keep rain cover on your gear.")
-    elif rain_prob >= 25:
-        msgs.append(f"Rain possible ({rain_prob}%) — have a dry bag and lens cloth ready.")
-    elif rain_prob >= 15:
-        msgs.append(f"Small rain chance ({rain_prob}%) — worth monitoring before heading out.")
+    if weather_code < DRIZZLE:
+        if rain_prob >= RAIN_LIKELY_PCT:
+            tips.append("Birds shelter during showers: shoot between them, and bring a rain cover for your gear.")
+        elif rain_prob >= 25:
+            tips.append("A shower is possible: have a dry bag and lens cloth ready.")
 
-    # Heat shimmer
     if temp_f is not None and temp_f >= 92 and cloud_cover < 25:
-        msgs.append("High heat with clear sky can cause shimmer that softens distant subjects.")
+        tips.append("Heat under a clear sky can shimmer, which softens distant birds.")
 
-    # Visibility
-    if visibility_m is not None and visibility_m < 5000:
-        msgs.append("Reduced visibility will limit background separation and subject clarity.")
+    if visibility_m is not None and visibility_m < 5000 and weather_code not in FOG:
+        tips.append("Haze will soften distant birds: get close, and keep the background far behind them.")
 
-    return msgs[:3]
+    return tips[:3]
 
 
 def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
@@ -146,8 +132,8 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
     - Heavy overcast (>80%): all day but flat; boost ISO for flight shots
     - Rain/storm/fog: not recommended
     - Strong wind (>=18 mph, the same cut-off that rates the day Poor) or a
-      likely shower: lead with a warning and demote the windows, so the list
-      never shows "best" times on a day rated poor for photography
+      likely shower: demote the windows, so the list never shows "best" times
+      on a day rated poor for photography. generate_insights says why.
 
     Each item: {"label", "time_range", "priority" (1=best/2=good/0=avoid), "note"}
     """
@@ -169,7 +155,7 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
     if weather_code in (51, 53, 55):
         return [{"label": "Marginal", "time_range": clock(sr) + " onward", "priority": 0,
                  "note": "Drizzle — protect lens, birds less active"}]
-    if weather_code in (45, 48):
+    if weather_code in FOG:
         return [{"label": "Wait for clearing", "time_range": "Post-fog", "priority": 0,
                  "note": "Fog limits autofocus range and background separation"}]
     if weather_code in (71, 73, 75, 77, 85, 86):
@@ -246,27 +232,10 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
             "note": "Flat even light — raise ISO (3200+) to keep 1/1000s+ shutter for flight shots",
         })
 
-    warnings = []
-    if wind_mph >= WINDY_MPH:
-        warnings.append({
-            "label": "Windy",
-            "time_range": f"{round(wind_mph)} mph winds",
-            "priority": 0,
-            "note": "Strong wind keeps birds in cover and shakes long lenses — expect little activity",
-        })
-    if rain_prob >= RAIN_LIKELY_PCT:
-        warnings.append({
-            "label": "Rain likely",
-            "time_range": f"{rain_prob}% chance",
-            "priority": 0,
-            "note": "Birds shelter during showers — bring a rain cover for your gear",
-        })
-    if warnings:
+    if wind_mph >= WINDY_MPH or rain_prob >= RAIN_LIKELY_PCT:
         for s in suggestions:
             if s["priority"] == 1:
                 s["priority"] = 2
-        return warnings + suggestions
-
     return suggestions
 
 
@@ -299,13 +268,11 @@ def get_light_suggestions(sun_times: dict) -> list:
 
 def _forecast(lat: float, lon: float, days: int, **fields: str) -> dict:
     """Open-Meteo's answer for the place, over days from today."""
-    resp = requests.get(
+    return get_json(
         _FORECAST_URL,
-        params={"latitude": lat, "longitude": lon, **fields, "timezone": "auto", "forecast_days": days},
+        {"latitude": lat, "longitude": lon, **fields, "timezone": "auto", "forecast_days": days},
         timeout=6,
     )
-    resp.raise_for_status()
-    return resp.json()
 
 
 def get_weather(lat: float, lon: float, target_date: date) -> dict:

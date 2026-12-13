@@ -1,17 +1,12 @@
 """The effects every page shares (static/js/effects.js): lists that fold, and a bird's photo
 while the pointer rests on its link, with the small photo it asks for."""
-import json
-import os
-import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 
 from django.contrib.staticfiles import finders
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from .helpers import StubbedSourcesMixin
+from .helpers import StubbedSourcesMixin, run_node
 
 # Just enough of a browser for the script: elements with children and
 # listeners, and a clock the scenario winds on by hand. Its elements can't
@@ -78,19 +73,8 @@ DOVE = "/species/Zenaida%20macroura/"
 
 class EffectsScriptTests(SimpleTestCase):
     def run_js(self, scenario):
-        node = shutil.which("node")
-        if not node:
-            if os.environ.get("CI"):
-                self.fail("Node.js is required in CI to check the effects.")
-            self.skipTest("Node.js isn't installed, so the effects can't be checked.")
         script = Path(finders.find("js/effects.js")).read_text(encoding="utf-8")
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "effects.js")
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(HARNESS.replace("%(script)s", script).replace("%(scenario)s", scenario))
-            result = subprocess.run([node, path], capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
+        return run_node(self, HARNESS.replace("%(script)s", script).replace("%(scenario)s", scenario))
 
     def test_a_list_shows_a_few_rows_then_all_then_a_few_again(self):
         out = self.run_js("""

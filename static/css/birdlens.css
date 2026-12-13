@@ -272,7 +272,6 @@ input[type=range] { accent-color: var(--accent); }
 }
 .tag-unusual { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: transparent; }
 .tag-photogenic { color: var(--ink); }
-.tag-nowater { color: var(--ink-2); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 
 /* --------------------------------------------------------------------------
    Page loader
@@ -449,6 +448,7 @@ input[type=range] { accent-color: var(--accent); }
 .weather .w-now { font-size: 18px; font-weight: 600; margin-top: 8px; }
 .weather .w-src { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); margin-top: 6px; }
 .weather .status { margin-top: 12px; }
+.weather .w-credit { margin-top: 18px; font-size: 13px; color: var(--ink-2); }
 .weather .w-pending { margin-top: 8px; color: var(--ink-2); max-width: 32ch; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin-top: 18px; font-size: 15px; }
 .facts dt { color: var(--ink-2); }
@@ -505,7 +505,7 @@ input[type=range] { accent-color: var(--accent); }
     margin-top: 56px;
     display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px;
 }
-.water-note { margin-top: 12px; font-size: 14px; color: var(--ink-2); }
+.list-note { margin-top: 12px; font-size: 14px; color: var(--ink-2); }
 
 .unusual { margin-top: 28px; }
 .unusual-list { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -566,7 +566,6 @@ input[type=range] { accent-color: var(--accent); }
 .pips { display: inline-flex; gap: 2px; }
 .pips i { width: 4px; height: 10px; border-radius: 1px; background: var(--line); }
 .pips i.on { background: var(--moss); }
-.tile.is-dim { opacity: .6; }
 
 /* A card that grows: with the pointer on a card, or the keyboard, it reaches down over
    the row below to show the bird's list buttons. Nothing on the page moves for it. A
@@ -591,16 +590,13 @@ input[type=range] { accent-color: var(--accent); }
         grid-template-rows: 1fr; visibility: visible;
         transition: grid-template-rows .38s var(--ease-out) .1s, visibility 0s;   /* not for a pointer only passing */
     }
-    .tile.is-dim:is(:hover, :has(:focus-visible)) { opacity: 1; }
 }
 .tile-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 11px 4px; }
 .tile-lists .list-btn { flex: 1 1 auto; justify-content: center; min-height: 38px; padding: 0 8px; gap: 5px; font-size: 13px; white-space: nowrap; }
-.tile-lists .list-btn:not(.is-saved, :hover) { border-color: color-mix(in srgb, var(--ink-2) 45%, transparent); }
+.tile-lists .list-btn:not(.is-saved, .is-found, :hover) { border-color: color-mix(in srgb, var(--ink-2) 45%, transparent); }
 .tile-lists .list-btn:hover { background: var(--line); }
 @container (max-width: 279px) { .tile-lists .list-btn svg { display: none; } }   /* so both fit on one line */
-.tile-lists .list-btn svg, .tile-lists .found-status svg { width: 14px; height: 14px; }
-.tile-lists .found-status { min-height: 38px; padding: 0 14px; gap: 6px; font-size: 13px; }
-.tile-lists .link-btn { padding: 8px; font-size: 13px; }
+.tile-lists .list-btn svg { width: 14px; height: 14px; }
 .tile-lists [aria-disabled="true"] { opacity: .65; cursor: progress; }
 .tile-lists-note { flex-basis: 100%; font-size: 13px; text-align: center; color: var(--ink-2); }
 .tile-lists-note.is-error { text-align: left; color: var(--ink); }
@@ -775,6 +771,10 @@ input[type=range] { accent-color: var(--accent); }
 .tod-value { font-family: var(--mono); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
 .tod-tip { min-height: 1.5em; margin-top: 10px; font-size: 14px; max-width: 65ch; }
 .time-notes { margin-top: 12px; }
+
+/* Maps: the button under + and - that goes back to the searched place (LeBirdMap.backButton) */
+.leaflet-bar.map-back a { display: flex; align-items: center; justify-content: center; }
+.map-back svg { width: 18px; height: 18px; }
 
 /* Where nearby: a light map of past years' squares, and this month's hotspots */
 .nearby-lede { margin-top: 8px; max-width: 65ch; color: var(--ink-2); }
@@ -1029,13 +1029,13 @@ input[type=range] { accent-color: var(--accent); }
 .chip.is-selected .chip-count, .chip[aria-current="true"] .chip-count { color: var(--ink-2); }
 .bird-status { margin-top: 16px; color: var(--ink-2); max-width: 65ch; }
 
-/* One row per bird: names, family, how often reported, migration map */
+/* One row per bird: names, family, how often reported, links */
 .bird-list {
     list-style: none; margin-top: 14px; max-width: 1060px;
     background: var(--surface); border-radius: var(--r-card); padding: 8px var(--card-pad);
 }
 .bird-row {
-    display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 1fr) 120px;
+    display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 1fr) 162px;
     gap: 2px 20px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line);
 }
 .bird-row:last-child { border-bottom: none; }
@@ -1048,8 +1048,8 @@ input[type=range] { accent-color: var(--accent); }
 .bird-row-family, .bird-row-share { font-size: 14px; color: var(--ink-2); }
 .bird-row-share { font-family: var(--mono); font-size: 13px; }
 .bird-row-map { font-size: 14px; font-weight: 600; text-align: right; white-space: nowrap; }
-.bird-row-map a { display: block; }
-.bird-row-map a + a { margin-top: 2px; }
+.bird-row-map a { display: inline-block; margin: 2px 0 0 14px; }
+.bird-row-map a:first-child:not(:last-child) { display: block; width: fit-content; margin: 0 0 0 auto; }
 .bird-more, .move-more { margin-top: 16px; }
 .bird-note { margin-top: 24px; max-width: 65ch; }
 
@@ -1300,6 +1300,7 @@ input[type=range] { accent-color: var(--accent); }
 .list-btn:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); }
 .list-btn.is-saved { border-color: var(--accent); color: var(--accent); }
 .list-btn.is-saved:hover { color: var(--accent-hover); }
+.list-btn.is-found { border-color: var(--moss); color: var(--moss); }
 .list-btn[disabled] { opacity: .65; cursor: progress; }
 .found-status {
     display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 18px;

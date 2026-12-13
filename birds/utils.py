@@ -59,9 +59,6 @@ SONGBIRD_KEYWORDS = frozenset({
     "thrasher", "longspur",
 })
 
-WATERBIRD_PENALTY = 0.05
-
-
 # Species actively sought by bird photographers — vivid plumage, rarity, or charisma.
 # iNat observation count is intentionally NOT used: common urban birds (pigeon,
 # starling) pile up counts without being photogenic.
@@ -157,19 +154,6 @@ OTHER_FAMILIES = frozenset({
     "Psittaculidae", "Rheidae", "Struthionidae", "Tinamidae", "Trogonidae",
 })
 
-# Families whose birds need water nearby (the no-water penalty). Cranes and
-# plovers feed in fields too, so they don't.
-WATER_FAMILIES = (
-    frozenset(f for f, g in FAMILY_GROUPS.items() if g == "waterbird") - {"Gruidae"}
-) | {"Scolopacidae", "Haematopodidae", "Recurvirostridae", "Jacanidae", "Pandionidae"}
-# Birds in those families that live away from water
-DRY_LAND_SPECIES = frozenset({
-    "Scolopax minor",        # American Woodcock
-    "Bartramia longicauda",  # Upland Sandpiper
-    "Dacelo novaeguineae",   # Laughing Kookaburra
-})
-
-
 @lru_cache(maxsize=1)
 def us_families() -> dict[str, dict]:
     """Every US bird by family: {"Accipitridae": {"name": "Hawks, Eagles, and
@@ -201,13 +185,6 @@ def _names_any(common_name: str, keywords) -> bool:
     """Whole-word keyword match, for birds missing from the US list."""
     name = _words(common_name)
     return any(_words(kw) in name for kw in keywords)
-
-
-def is_waterbird(common_name: str, scientific_name: str = "") -> bool:
-    family = _family(common_name, scientific_name)
-    if family is not None:
-        return family in WATER_FAMILIES and scientific_name not in DRY_LAND_SPECIES
-    return _names_any(common_name, WATERBIRD_KEYWORDS)
 
 
 def get_species_category(common_name: str, scientific_name: str = "") -> str:
@@ -247,18 +224,3 @@ def is_photogenic(common_name: str) -> bool:
     """On the list of birds photographers seek out (the Birds page's
     "Photogenic birds only", and a search's Photogenic tag without a rarity)."""
     return get_photo_appeal(common_name, 0) == "high"
-
-
-def apply_habitat_filter(species_cards: list[dict], has_water: bool) -> list[dict]:
-    """
-    Penalize waterbirds when no water habitat is detected within the search radius.
-    Marks each penalised card with habitat_filtered=True so the template can note it.
-    Cards must be re-sorted by the caller after this call.
-    """
-    if has_water:
-        return species_cards
-    for card in species_cards:
-        if is_waterbird(card["common_name"], card.get("scientific_name", "")):
-            card["expected_score"] = round(card["expected_score"] * WATERBIRD_PENALTY, 6)
-            card["habitat_filtered"] = True
-    return species_cards

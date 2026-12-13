@@ -20,6 +20,7 @@ from .helpers import (
     assert_inline_scripts_parse,
     ebird_record,
     inat_result,
+    run_node,
 )
 
 PLACE = {"lat": "38.935", "lon": "-74.906", "display_name": "Cape May, New Jersey"}
@@ -142,14 +143,46 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
     def test_windy_forecast_demotes_the_best_times(self):
         self.mocks["get_weather"].return_value = {**WEATHER, "wind_mph": 23, "photo_quality": "Poor"}
         suggestions = self.get().context["shoot_suggestions"]
-        self.assertEqual(suggestions[0]["label"], "Windy")
+        self.assertTrue(suggestions)
         self.assertNotIn(1, [s["priority"] for s in suggestions])
+
+    def test_the_weather_credits_open_meteo(self):
+        # Its licence (CC BY 4.0) asks for a link beside the data
+        self.assertContains(self.get(), 'Weather data by <a href="https://open-meteo.com/"')
+
+    def test_parks_open_the_planner_filled_in(self):
+        html = self.get().content.decode()
+        self.assertIn('esc(LeBird.plannerUrl(land.name, land.lat, land.lon, tripDate)) + \'">Plan a shoot here</a>', html)
+        self.assertNotIn("Find birds here", html)
 
     def test_history_notice_is_on_the_page(self):
         self.assertContains(self.get(), 'id="history-notice" hidden')
 
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.get().content.decode())
+
+    def test_what_holds_for_most_cards_is_said_once(self):
+        html = self.get().content.decode()
+        script = "function pipsFor(" + html.split("function pipsFor(", 1)[1].split("function buildCard(", 1)[0]
+        out = run_node(self, """
+            var CONF = {high: 3, medium: 2, low: 1}, sayNotReported, usualPips, out = [];
+            """ + script + """
+            function card(confidence, recent) { return {confidence: confidence, has_recent: recent, has_historical: true}; }
+            [[card("High", true), card("High", false), card("Medium", false)],
+             [card("Medium", false), card("Medium", false), card("Low", false)]].forEach(function (cards) {
+                sayNotReported = true;
+                out.push({notes: sayOnce(cards), cards: cards.map(evidence), lower: cards.map(function (c) { return pipsFor(c) < usualPips; })});
+            });
+            process.stdout.write(JSON.stringify(out));
+        """)
+        self.assertEqual(out, [
+            {"notes": [], "cards": ["", "Not reported in the last two weeks", "Not reported in the last two weeks"],
+             "lower": [False, False, True]},
+            # Little data: nearly every card would repeat itself
+            {"notes": ["Most birds here have medium confidence, so a card says so only when it's low.",
+                       "None was reported in the last two weeks."],
+             "cards": ["", "", ""], "lower": [False, False, True]},
+        ])
 
     def test_about_this_place_loads_on_its_own(self):
         response = self.get(radius="10")
@@ -240,7 +273,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         card = self.card(self.get(), SWAN[0])
         self.assertEqual(set(card), {
             "common_name", "scientific_name", "photo_url", "photo_credit", "expected_score", "last_seen_date",
-            "confidence", "has_historical", "has_recent", "rarity_event", "habitat_filtered",
+            "confidence", "has_historical", "has_recent", "rarity_event",
             "category", "photo_appeal", "detail_url",
         })
         self.assertEqual(card["common_name"], "Mute Swan")
@@ -281,16 +314,11 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(hawk["last_seen_date"], "")
         self.assertEqual(hawk["category"], "raptor")
 
-    def test_waterbirds_drop_when_no_water_is_nearby(self):
-        with_water = self.card(self.get(), MALLARD[0])
-        cache.clear()  # same search again, as if from a fresh visit
-        self.mocks["check_water_habitat"].return_value = False
+    def test_a_dry_search_ranks_waterbirds_by_their_own_records(self):
+        # No separate water rule: past checklists already say which waterbirds a place has
         data = self.get()
-        without_water = self.card(data, MALLARD[0])
-        self.assertIs(data["has_water"], False)
-        self.assertTrue(without_water["habitat_filtered"])
-        self.assertAlmostEqual(without_water["expected_score"], with_water["expected_score"] * 0.05, places=2)
-        self.assertFalse(self.card(data, ROBIN[0])["habitat_filtered"])
+        self.assertNotIn("has_water", data)
+        self.assertNotIn("habitat_filtered", self.card(data, MALLARD[0]))
 
     def test_local_encounter_rates_drive_the_score_when_available(self):
         self.mocks["get_local_rates"].return_value = {

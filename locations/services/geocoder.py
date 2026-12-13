@@ -1,6 +1,18 @@
-import requests
+"""Addresses, and any place the bundled list doesn't have, looked up with
+OpenStreetMap's Nominatim.
 
-from core.lookups import HEADERS   # Nominatim asks for an identifying User-Agent
+Its policy (https://operations.osmfoundation.org/policies/nominatim/) bans
+apps that ask as people type, so this is only for a place someone has
+pressed Search for. The suggestions under the box come from places.suggest.
+"""
+import hashlib
+
+import requests
+from django.core.cache import cache
+
+from core.lookups import DAY, get_json
+
+from .places import named_exactly
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 
@@ -9,70 +21,55 @@ def _normalize_query(query: str) -> str:
     return " ".join(query.lower().split())
 
 
+def _answer(lat, lon, name, raw) -> dict:
+    return {"lat": float(lat), "lon": float(lon), "display_name": name, "kind": raw.get("addresstype", "")}
+
+
 def geocode_address(query: str) -> list[dict] | None:
-    """
-    Return up to 5 US location results from Nominatim.
-    Each result: {"lat": float, "lon": float, "display_name": str, "raw": dict}
-    Checks GeocodeCache first; writes back on cache miss.
-    Returns None on network error or no results.
+    """Up to 5 US places for what was typed, the best first, each with lat,
+    lon, display_name and kind ("city", "state"...). Empty when nothing
+    matches, None when the place search can't be reached.
+
+    "Duvall, WA" is answered from the bundled list. The best match of any
+    other search is kept in GeocodeCache, and that nothing matched for a day.
     """
     from locations.models import GeocodeCache
 
-    normalized = _normalize_query(query)
+    known = named_exactly(query)
+    if known:
+        return [known]
 
-    try:
-        cached = GeocodeCache.objects.get(query_normalized=normalized)
+    normalized = _normalize_query(query)[:500]
+    cached = GeocodeCache.objects.filter(query_normalized=normalized).first()
+    if cached:
         cached.save()  # bumps last_used_at via auto_now
-        return [
-            {
-                "lat": cached.lat,
-                "lon": cached.lon,
-                "display_name": cached.display_name,
-                "raw": cached.raw_json,
-            }
-        ]
-    except GeocodeCache.DoesNotExist:
-        pass
-
-    params = {
-        "q": query,
-        "format": "jsonv2",
-        "addressdetails": 1,
-        "limit": 5,
-        "countrycodes": "us",
-    }
+        return [_answer(cached.lat, cached.lon, cached.display_name, cached.raw_json or {})]
+    no_match = "no-place:" + hashlib.sha256(normalized.encode()).hexdigest()
+    if cache.get(no_match):
+        return []
 
     try:
-        response = requests.get(
-            NOMINATIM_URL, params=params, headers=HEADERS, timeout=10
-        )
-        response.raise_for_status()
+        data = get_json(NOMINATIM_URL, {
+            "q": query,
+            "format": "jsonv2",
+            "addressdetails": 1,
+            "limit": 5,
+            "countrycodes": "us",
+        })
     except requests.RequestException:
         return None
-
-    data = response.json()
     if not data:
-        return None
+        cache.set(no_match, True, DAY)
+        return []
 
-    results = [
-        {
-            "lat": float(item["lat"]),
-            "lon": float(item["lon"]),
-            "display_name": item.get("display_name", ""),
-            "raw": item,
-        }
-        for item in data
-    ]
-
-    best = results[0]
+    best = data[0]
     GeocodeCache.objects.update_or_create(
         query_normalized=normalized,
         defaults={
-            "lat": best["lat"],
-            "lon": best["lon"],
-            "display_name": best["display_name"],
-            "raw_json": best["raw"],
+            "lat": float(best["lat"]),
+            "lon": float(best["lon"]),
+            "display_name": best.get("display_name", ""),
+            "raw_json": best,
         },
     )
-
-    return results
+    return [_answer(item["lat"], item["lon"], item.get("display_name", ""), item) for item in data]

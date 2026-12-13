@@ -21,18 +21,13 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
-import requests
 from django.core.cache import cache
 
-from core import lookups
-from core.lookups import run_all
+from core.lookups import ask, run_all
 
 logger = logging.getLogger(__name__)
 
-HEADERS = {
-    **lookups.HEADERS,
-    "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8",
-}
+ACCEPT = {"Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8"}
 TIMEOUT = (4, 10)
 FETCH_WAIT = 12            # seconds a page's request waits for all the feeds
 FRESH_SECONDS = 3 * 3600   # ask a feed again after this
@@ -147,8 +142,7 @@ def parse(body: bytes, feed: Feed, now: datetime | None = None) -> list[dict]:
 
 def fetch(feed: Feed) -> list[dict]:
     """Ask the feed's site for it, reading at most MAX_BYTES."""
-    with requests.get(feed.url, headers=HEADERS, timeout=TIMEOUT, stream=True) as response:
-        response.raise_for_status()
+    with ask(feed.url, headers=ACCEPT, timeout=TIMEOUT, stream=True) as response:
         body = b""
         for chunk in response.iter_content(64 * 1024):
             body += chunk

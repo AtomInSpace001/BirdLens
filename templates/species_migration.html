@@ -390,6 +390,10 @@
                 offset: place.lon > -90 ? [-8, 0] : [8, 0], className: "mig-pin-label",
             })
             .addTo(map);
+        // Closer than the whole country, unless it's been zoomed in further already
+        LeBirdMap.backButton(map, place.name.split(",")[0], function() {
+            map.setView([place.lat, place.lon], Math.max(map.getZoom(), 6));
+        });
     }
 
     // ── Controls ────────────────────────────────────────────────────────────

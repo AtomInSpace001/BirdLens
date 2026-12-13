@@ -113,11 +113,21 @@ class PhotoQualityTests(SimpleTestCase):
         self.assertEqual(self.label(wind_mph=15), "Fair")
         self.assertEqual(self.label(rain_prob=40), "Fair")
 
-    def test_insights_are_short(self):
+    def test_tips_are_short_and_leave_the_light_and_numbers_to_others(self):
         tips = generate_insights(10, 20, 2, 60, visibility_m=3000, temp_f=95)
         self.assertEqual(len(tips), 3)
-        self.assertIn("Clear sky", tips[0])
-        self.assertTrue(any("Rain likely (60%)" in t for t in tips))
+        self.assertIn("Strong wind", tips[0])
+        self.assertIn("rain cover", tips[1])
+        words = " ".join(tips).lower()
+        for said_elsewhere in ("%", "mph", "golden hour", "iso", "light"):
+            self.assertNotIn(said_elsewhere, words)
+
+    def test_tips_dont_repeat_what_the_shooting_times_say(self):
+        # Rain falling and fog are the first thing "Best times to shoot" says
+        self.assertEqual(generate_insights(90, 8, 63, 90), [])
+        self.assertEqual(generate_insights(95, 8, 45, 5, visibility_m=400), [])
+        self.assertEqual(len(generate_insights(60, 8, 3, 30)), 1)
+        self.assertEqual(generate_insights(60, 8, 3, 20), [])
 
     def test_wind_compass(self):
         self.assertEqual([_wind_compass(d) for d in (0, 90, 225, 350)], ["N", "E", "SW", "N"])
@@ -151,15 +161,14 @@ class ShootSuggestionTests(SimpleTestCase):
         self.assertEqual(self.labels(60, 3), [("All day", 1), ("Golden hour too", 2)])
         self.assertEqual(self.labels(90, 3), [("All day", 2)])
 
-    def test_strong_wind_leads_with_a_warning_and_demotes_the_windows(self):
+    def test_strong_wind_demotes_the_windows(self):
         suggestions = get_shoot_suggestions(self.sun, 30, 2, wind_mph=23)
         self.assertEqual([(s["label"], s["priority"]) for s in suggestions],
-                         [("Windy", 0), ("Best AM", 2), ("Best PM", 2), ("Midday", 2)])
-        self.assertEqual(suggestions[0]["time_range"], "23 mph winds")
+                         [("Best AM", 2), ("Best PM", 2), ("Midday", 2)])   # the weather tips say why
 
-    def test_likely_rain_leads_with_a_warning(self):
+    def test_likely_rain_demotes_the_windows(self):
         labels = [(s["label"], s["priority"]) for s in get_shoot_suggestions(self.sun, 60, 3, rain_prob=60)]
-        self.assertEqual(labels, [("Rain likely", 0), ("All day", 2), ("Golden hour too", 2)])
+        self.assertEqual(labels, [("All day", 2), ("Golden hour too", 2)])
 
     def test_light_wind_and_rain_change_nothing(self):
         self.assertEqual(get_shoot_suggestions(self.sun, 30, 2, wind_mph=17, rain_prob=49),
@@ -185,7 +194,7 @@ class GetWeatherTests(SimpleTestCase):
     def setUp(self):
         weather._lookups.clear()
         self.addCleanup(weather._lookups.clear)
-        patcher = mock.patch("birds.services.weather.requests.get")
+        patcher = mock.patch("core.lookups.requests.get")
         self.get = patcher.start()
         self.addCleanup(patcher.stop)
 

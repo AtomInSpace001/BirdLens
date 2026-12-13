@@ -109,6 +109,10 @@
     border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4);
   }
 
+  /* Which hotspots a species group leaves on the map, and why the others aren't */
+  .group-note { margin: 0 0 14px; font-size: 14px; color: var(--ink-2); text-wrap: pretty; }
+  .group-note:empty { margin: 0; }   /* kept in the page, so screen readers hear it change */
+
   /* On-map legend */
   .hs-legend {
     background: rgba(28, 48, 45, .92); padding: 10px 14px; border-radius: 14px;
@@ -137,8 +141,6 @@
   .hs-pop-meta { font-size: 13px; color: var(--ink-2); margin-top: 6px; font-variant-numeric: tabular-nums; }
   .leaflet-container a.hs-pop-link { display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--accent); }
   .leaflet-container a.hs-pop-link:hover { color: var(--accent-hover); }
-  .leaflet-container a.hs-pop-name { display: block; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 1px; text-underline-offset: .18em; }
-  .leaflet-container a.hs-pop-name:hover { color: var(--accent-hover); text-decoration-color: currentColor; }
   .hs-pop-links { display: flex; gap: 0 16px; flex-wrap: wrap; }   /* links that wrap sit 10px apart, not 26px */
   .cat-birds a { color: var(--ink); text-decoration-color: var(--line); }
   .cat-birds a:hover { color: var(--accent-hover); text-decoration-color: currentColor; }
@@ -155,6 +157,7 @@
     .hs-legend { padding: 6px 10px; }
     .hs-legend-bar, .hs-legend-ticks { width: 120px; }
     .hs-legend-row { display: none; }
+    .leaflet-bottom.leaflet-left { bottom: 36px; }   /* above the map's credits, which take two lines here */
     /* Recent places scroll sideways in one row */
     .map-recent-list {
       flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
@@ -172,7 +175,8 @@
     <h1 class="display">Hotspot map</h1>
     <p class="lede">
         Search a place to see nearby eBird hotspots, sized and colored by how many species
-        birders have recorded there. Then slide through the months to see what passes through.
+        birders have recorded there. Choose a species group to see only the hotspots where it's regular.
+        Then slide through the months to see what passes through, and where.
     </p>
 </header>
 
@@ -216,6 +220,7 @@
 </div>
 
 <p id="map-status" class="form-status" role="status" style="margin:0 0 12px;"></p>
+<p id="group-note" class="group-note" role="status"></p>
 
 <div id="map"></div>
 
@@ -223,7 +228,7 @@
     <section class="slider-section card" id="slider-section" style="display:none;" aria-labelledby="month-h">
         <div class="season-head">
             <h2 class="subheading" id="month-h">Seasonal view: <span id="month-label">—</span></h2>
-            <span id="loading-msg" class="loading-msg" style="display:none;">Loading months…</span>
+            <span id="loading-msg" class="loading-msg" style="display:none;">Loading…</span>
         </div>
         <input type="range" id="month-slider" min="1" max="12" value="6" aria-label="Month" />
         <div class="month-names" aria-hidden="true">
@@ -363,7 +368,7 @@ if (LeBirdMap.canDrawVector()) {
 }
 
 // ── Hotspot color scale ──────────────────────────────────────────────────────
-// Continuous scale for all-time species count: slate → blue → indigo → orange-red.
+// Continuous scale for a hotspot's species count: slate → blue → indigo → orange-red.
 // Each color sits at a species count; counts in between are blended in OKLab, so
 // e.g. 210 (blue-indigo) and 280 (indigo-violet) get clearly different shades.
 // Counts below the first stop / above the last take the end colors.
@@ -375,6 +380,9 @@ var HS_SCALE = {
         [350, "#c2410c"],  // orange-red
     ],
     legendMax: 400,     // legend and badge size run 0 → this
+    // With a species group chosen, the same colors run 0 → this many of its species on
+    // an average checklist: about what the best hotspots have
+    groupMax: { raptor: 2, waterbird: 12, warbler: 4, songbird: 16, shorebird: 2, hummingbird: 2 },
     unknown: "#64748b", // hotspots with no count
 };
 
@@ -420,9 +428,24 @@ function mixOklch(a, b, f) {
 var HS_STOP_AT  = HS_SCALE.stops.map(function(s) { return s[0]; });
 var HS_STOP_LAB = HS_SCALE.stops.map(function(s) { return OKLab.fromHex(s[1]); });
 
-// Color, text ink and badge size for a species count (null/NaN = unknown).
+// The species group chosen in the menu, or "" for all species
+var groupMenu = document.getElementById("type-filter");
+function chosenGroup() { return groupMenu.value === "all" ? "" : groupMenu.value; }
+// The group the badges count, which takes eBird checklists LeBird may not have
+function groupShown() { return found.has_groups ? chosenGroup() : ""; }
+function scaleMax() { return HS_SCALE.groupMax[groupShown()] || HS_SCALE.legendMax; }
+
+// What a badge counts: all the species a hotspot has had, or, with a group chosen, how
+// many of its species an average checklist lists in the month shown
+function countAt(h, group) {
+    return group ? (h.groups && h.groups[group] ? h.groups[group].per_list : 0) : parseInt(h.numSpeciesAllTime, 10);
+}
+function countLabel(n) { return isNaN(n) ? "–" : groupShown() ? n.toFixed(1) : String(n); }
+
+// Color, text ink and badge size for a count (null/NaN = unknown).
 function hsStyle(n) {
     if (n == null || isNaN(n)) return { fill: HS_SCALE.unknown, ink: "#fff", size: 30, font: 12 };
+    n *= HS_SCALE.legendMax / scaleMax();
     var last = HS_STOP_AT.length - 1, lab;
     if (n <= HS_STOP_AT[0]) lab = HS_STOP_LAB[0];
     else if (n >= HS_STOP_AT[last]) lab = HS_STOP_LAB[last];
@@ -455,20 +478,8 @@ function longDate(s) {
     return LeBird.MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
 }
 
-// Plan a shoot at a hotspot: today, within 2 miles
-function planUrl(lat, lon, name) {
-    return "{% url 'birds:results' %}?" + new URLSearchParams({
-        lat: lat, lon: lon, display_name: name, radius: 2, target_date: LeBird.today()
-    }).toString();
-}
 // A pin on the hotspot itself: eBird's coordinates are exact, and Google often doesn't know a hotspot's name
 function googleMapsUrl(lat, lon) { return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(lat + "," + lon); }
-// "Plan a shoot here": the planner with the hotspot filled in, to pick the day and radius there
-function plannerUrl(lat, lon, name) {
-    return "{% url 'birds:home' %}?" + new URLSearchParams({
-        place: name, lat: lat, lon: lon, radius: 2
-    }).toString();
-}
 var SPECIES_URL = "{% url 'birds:species_detail' 'SCI' %}";
 function speciesUrl(sci) {
     return SPECIES_URL.replace("SCI", encodeURIComponent(sci));
@@ -477,16 +488,14 @@ function speciesUrl(sci) {
 var hsLegend = L.control({ position: "bottomleft" });
 hsLegend.onAdd = function() {
     var div = L.DomUtil.create("div", "hs-legend");
-    var gradient = [];
+    var max = scaleMax(), group = groupShown(), gradient = [], ticks = [];
     for (var k = 0; k <= 32; k++) {
-        var n = HS_SCALE.legendMax * k / 32;
-        gradient.push(hsStyle(n).fill + " " + (k / 32 * 100).toFixed(1) + "%");
+        gradient.push(hsStyle(max * k / 32).fill + " " + (k / 32 * 100).toFixed(1) + "%");
     }
-    var ticks = [];
-    for (var v = 0; v <= HS_SCALE.legendMax; v += 100) {
-        ticks.push("<span>" + v + (v === HS_SCALE.legendMax ? "+" : "") + "</span>");
+    for (var v = 0; v <= max; v += max / 4) {
+        ticks.push("<span>" + v + (v === max ? "+" : "") + "</span>");
     }
-    div.innerHTML = "<strong>Species seen (all time)</strong>" +
+    div.innerHTML = "<strong>" + (group ? CAT_LABELS[group].slice(0, -1) + " species per checklist" : "Species seen (all time)") + "</strong>" +
         '<div class="hs-legend-bar" style="background:linear-gradient(to right,' + gradient.join(",") + ')"></div>' +
         '<div class="hs-legend-ticks">' + ticks.join("") + "</div>" +
     '<div class="hs-legend-row" style="margin-top:6px;">' +
@@ -508,7 +517,7 @@ var hotspotLayer = L.markerClusterGroup({
         var st = hsStyle(best || NaN);
         return L.divIcon({
             className: "hs-icon",
-            html: '<div class="hs-cluster">' + hsBadgeHtml(st, best || "–") +
+            html: '<div class="hs-cluster">' + hsBadgeHtml(st, countLabel(best || NaN)) +
                   '<span class="hs-more">+' + (children.length - 1) + '</span></div>',
             iconSize: [st.size, st.size],
             iconAnchor: [st.size / 2, st.size / 2],
@@ -535,8 +544,10 @@ var KM_PER_MILE = LeBirdMap.KM_PER_MILE;
 // State — selectedRadius is always in miles; convert to km for API calls
 var searchedLat = null, searchedLon = null, selectedRadius = 25;
 var locationMarker = null, radiusCircle = null;
+var backButton = null, toPin = null;   // the button under + and -, back to the searched pin
 var seasonalCache = {};
 var currentMonth = new Date().getMonth() + 1;
+var hotspotsIn = {};   // the latest search's hotspots, with their species groups in each month asked for
 var prefetchTimer = null;
 var loadingMonths = {};
 
@@ -661,7 +672,11 @@ function doSearch(lat, lon, name) {
     setStatus("");
     rememberPlace(lat, lon, name);
     searchedLat = lat; searchedLon = lon;
-    map.setView([lat, lon], getZoomForRadius(selectedRadius));
+    var zoom = getZoomForRadius(selectedRadius);
+    map.setView([lat, lon], zoom);
+    toPin = function() { map.setView([lat, lon], zoom); };
+    if (backButton) backButton.naming(name.split(",")[0]);
+    else backButton = LeBirdMap.backButton(map, name.split(",")[0], function() { toPin(); });
 
     // Location pin — a real marker so it sits above the hotspot badges
     if (locationMarker) map.removeLayer(locationMarker);
@@ -686,11 +701,10 @@ function doSearch(lat, lon, name) {
         fillOpacity: .04, weight: 2, dashArray: "8 6",
     }).addTo(map);
 
-    loadHotspots();
-
     // Enable slider
     seasonalCache = {};
     loadingMonths = {};
+    for (var m = 1; m <= 12; m++) setDot(m, "");
     expandedCats = {};
     currentMonth = new Date().getMonth() + 1;
     document.getElementById("month-slider").value = currentMonth;
@@ -698,6 +712,7 @@ function doSearch(lat, lon, name) {
     document.getElementById("slider-section").style.display = "block";
     document.getElementById("season-panel").style.display = "block";
     updateMonthLabel(currentMonth);
+    loadHotspots();
     loadSeasonalData(currentMonth);
     schedulePrefetch();
 }
@@ -710,58 +725,127 @@ function getZoomForRadius(r) {
 }
 
 // ── Hotspots ──────────────────────────────────────────────────────────────────
+// What the map shows, as the server answered: hotspots, each with its species by group
+// in one month, or null where it has too few checklists then to say
+var NO_HOTSPOTS = { hotspots: [], has_groups: false };
+var found = NO_HOTSPOTS;
+// A group is regular at a hotspot where its species are reported at least once every 5
+// checklists. Less than that is the odd visitor: over 15 years, nearly every hotspot has
+// had nearly every group.
+var REGULAR = 0.2;
+
+var searchArea = null;   // the latest search, as the hotspots' address asks for it
 function loadHotspots() {
-    hotspotLayer.clearLayers();
-    fetch("/map/hotspots/?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE))
-        .then(function(r) { return r.json(); })
+    searchArea = "?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE);
+    hotspotsIn = {};
+    found = NO_HOTSPOTS;
+    drawHotspots();
+    var miles = selectedRadius, month = currentMonth;
+    askForHotspots(month)
         .then(function(data) {
-            resetBtn(searchBtn, "Search");
-            resetBtn(locateBtn, "Use my location");
-            var hotspots = data.hotspots || [];
-            if (hotspots.length) hsLegend.addTo(map); else hsLegend.remove();
-            var markers = [];
-            hotspots.forEach(function(h) {
-                var n = parseInt(h.numSpeciesAllTime, 10);
-                var known = !isNaN(n);
-                var st = hsStyle(known ? n : NaN);
-                var label = known ? String(n) : "–";
-                var icon = L.divIcon({
-                    className: "hs-icon",
-                    html: hsBadgeHtml(st, label),
-                    iconSize: [st.size, st.size],
-                    iconAnchor: [st.size / 2, st.size / 2],
-                    popupAnchor: [0, -st.size / 2],
-                });
-                var popup =
-                    '<a class="hs-pop-name" href="' + esc(planUrl(h.lat, h.lng, h.locName)) + '">' + esc(h.locName) + '</a>' +
-                    '<div class="hs-pop-stat">' +
-                        '<span class="hs-pop-swatch" style="background:' + st.fill + '"></span>' +
-                        '<span class="hs-pop-num">' + label + '</span>' +
-                        '<span class="hs-pop-label">species seen all time</span>' +
-                    '</div>' +
-                    (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + esc(longDate(h.latestObsDt)) + '</div>' : '') +
-                    '<div class="hs-pop-links">' +
-                        '<a class="hs-pop-link" href="' + esc(plannerUrl(h.lat, h.lng, h.locName)) + '">Plan a shoot here</a>' +
-                        (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
-                        '<a class="hs-pop-link" href="' + esc(googleMapsUrl(h.lat, h.lng)) + '" target="_blank" rel="noopener">Google Maps</a>' +
-                    '</div>';
-                var m = L.marker([h.lat, h.lng], {
-                        icon: icon,
-                        title: h.locName + (known ? " — " + n + " species" : ""),
-                        riseOnHover: true,
-                        // Richer hotspots draw on top where badges overlap
-                        zIndexOffset: known ? n : 0,
-                        speciesCount: known ? n : 0,  // read by the cluster icon
-                    })
-                    .bindPopup(popup, { className: "hs-popup", maxWidth: 260 });
-                markers.push(m);
-            });
-            hotspotLayer.addLayers(markers);
+            if (data && !data.hotspots.length) setStatus("No eBird hotspots within " + miles + " miles. Try a wider radius.");
+            if (data && month !== currentMonth) updateHotspots();   // the slider moved meanwhile
         })
-        .catch(function() {
+        .catch(function() { setStatus("Couldn't load the hotspots from eBird. Try again in a few minutes."); })
+        .then(function() {
             resetBtn(searchBtn, "Search");
             resetBtn(locateBtn, "Use my location");
         });
+}
+
+// Gets the hotspots with a month's species groups, and draws them if that's still the
+// month chosen. Gives nothing when a newer search took over.
+function askForHotspots(month) {
+    var area = searchArea;
+    return fetch("{% url 'birds:hotspots_api' %}" + area + "&month=" + month).then(LeBird.json).then(function(data) {
+        if (area !== searchArea) return;
+        hotspotsIn[month] = data;
+        if (month === currentMonth || found === NO_HOTSPOTS) { found = data; drawHotspots(); }
+        return data;
+    });
+}
+
+// The menu or the month changed. Only a species group depends on the month, so without
+// one the map stays as it is.
+function updateHotspots() {
+    if (!searchArea) return;
+    if (hotspotsIn[currentMonth]) found = hotspotsIn[currentMonth];
+    else if (chosenGroup() && found.has_groups) {
+        var month = currentMonth;
+        askForHotspots(month).then(function() { setStatus(""); }, function() {
+            if (month === currentMonth) setStatus("Couldn't load the hotspots for " + LeBird.MONTHS[month - 1] + ". Move the slider to try again.");
+        });
+    }
+    drawHotspots();
+}
+
+// What the menu did to the map, in words
+function groupNote(group, shown) {
+    var all = found.hotspots.length, unknown = found.hotspots.filter(function(h) { return !h.groups; }).length;
+    if (!group || !all) return "";
+    if (!found.has_groups) {
+        return "LeBird has no checklists to tell which hotspots have " + CAT_LABELS[group].toLowerCase() + ", so the map shows them all.";
+    }
+    var when = LeBird.MONTHS[found.month - 1];
+    if (unknown === all) return "No hotspot here has enough " + when + " checklists to say which birds are regular.";
+    var often = "birders report a " + group + " at least once every 5 checklists in " + when + " (2010 to 2025).";
+    return (shown ? "Showing " + shown + " of " + all + (all === 1 ? " hotspot" : " hotspots") + ": those where " + often
+                  : "There's no hotspot here where " + often) +
+        (unknown ? " " + unknown + " more " + (unknown === 1 ? "has" : "have") + " too few checklists to say." : "");
+}
+
+function hotspotsToShow(group) {
+    return group ? found.hotspots.filter(function(h) { return countAt(h, group) >= REGULAR; }) : found.hotspots;
+}
+
+function drawHotspots() {
+    var group = groupShown(), hotspots = hotspotsToShow(group);
+    hotspotLayer.clearLayers();
+    hsLegend.remove();
+    if (hotspots.length) hsLegend.addTo(map);
+    document.getElementById("group-note").textContent = groupNote(chosenGroup(), hotspots.length);
+    hotspotLayer.addLayers(hotspots.map(function(h) {
+        var n = countAt(h, group);
+        var known = !isNaN(n);
+        var st = hsStyle(known ? n : NaN);
+        var label = countLabel(n);
+        var icon = L.divIcon({
+            className: "hs-icon",
+            html: hsBadgeHtml(st, label),
+            iconSize: [st.size, st.size],
+            iconAnchor: [st.size / 2, st.size / 2],
+            popupAnchor: [0, -st.size / 2],
+        });
+        var counts = "species seen all time", inAll = "";
+        if (group) {
+            var g = h.groups[group], when = LeBird.MONTHS[found.month - 1];
+            counts = group + " species on an average " + when + " checklist";
+            inAll = '<div class="hs-pop-meta">' + g.then + " different " + group + " species in " + when + ", " +
+                g.ever + " all year (2010 to 2025)</div>";
+        }
+        var popup =
+            '<div class="hs-pop-name">' + esc(h.locName) + '</div>' +
+            '<div class="hs-pop-stat">' +
+                '<span class="hs-pop-swatch" style="background:' + st.fill + '"></span>' +
+                '<span class="hs-pop-num">' + label + '</span>' +
+                '<span class="hs-pop-label">' + counts + '</span>' +
+            '</div>' + inAll +
+            (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + esc(longDate(h.latestObsDt)) + '</div>' : '') +
+            '<div class="hs-pop-links">' +
+                '<a class="hs-pop-link" href="' + esc(LeBird.plannerUrl(h.locName, h.lat, h.lng)) + '">Plan a shoot here</a>' +
+                (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
+                '<a class="hs-pop-link" href="' + esc(googleMapsUrl(h.lat, h.lng)) + '" target="_blank" rel="noopener">Google Maps</a>' +
+            '</div>';
+        return L.marker([h.lat, h.lng], {
+                icon: icon,
+                title: h.locName + (known ? " — " + label + " " + (group ? counts : "species") : ""),
+                riseOnHover: true,
+                // Richer hotspots draw on top where badges overlap
+                zIndexOffset: known ? Math.round(n * HS_SCALE.legendMax / scaleMax()) : 0,
+                speciesCount: known ? n : 0,  // read by the cluster icon
+            })
+            .bindPopup(popup, { className: "hs-popup", maxWidth: 260 });
+    }));
 }
 
 // ── Seasonal / migration ─────────────────────────────────────────────────────
@@ -772,7 +856,7 @@ document.getElementById("month-slider").addEventListener("input", function() {
     currentMonth = parseInt(this.value);
     updateMonthLabel(currentMonth);
     clearTimeout(sliderTimer);
-    if (searchedLat) sliderTimer = setTimeout(function() { loadSeasonalData(currentMonth); }, 250);
+    if (searchedLat) sliderTimer = setTimeout(function() { updateHotspots(); loadSeasonalData(currentMonth); schedulePrefetch(); }, 250);
 });
 
 function updateMonthLabel(m) {
@@ -788,17 +872,23 @@ function setDot(month, state) {
     }
 }
 
+// Says so while the month chosen is on its way, not for the ones loaded ahead
+function showLoading() {
+    document.getElementById("loading-msg").style.display = loadingMonths[currentMonth] ? "inline" : "none";
+}
+
 function loadSeasonalData(month) {
     if (seasonalCache[month]) {
-        renderSeasonalPanel(seasonalCache[month], month);
+        showLoading();
+        if (currentMonth === month) renderSeasonalPanel(seasonalCache[month], month);
         return;
     }
-    if (loadingMonths[month]) return;
+    if (loadingMonths[month]) { showLoading(); return; }
     loadingMonths[month] = true;
+    showLoading();
     var search = searchedLat + "," + searchedLon;
     setDot(month, "loading");
-    document.getElementById("loading-msg").style.display = "inline";
-    fetch("/map/seasonal/?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE) + "&month=" + month)
+    fetch("{% url 'birds:seasonal_api' %}?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE) + "&month=" + month)
         .then(function(r) {
             return r.json().then(function(data) {
                 if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
@@ -806,19 +896,20 @@ function loadSeasonalData(month) {
             });
         })
         .then(function(data) {
-            delete loadingMonths[month];
             if (search !== searchedLat + "," + searchedLon) return;   // a newer search took over
+            delete loadingMonths[month];
+            showLoading();
             seasonalCache[month] = data;
             setDot(month, "loaded");
-            var allLoaded = Object.keys(seasonalCache).length >= 12;
-            if (allLoaded) document.getElementById("loading-msg").style.display = "none";
             if (currentMonth === month) renderSeasonalPanel(data, month);
         })
         .catch(function() {
+            if (search !== searchedLat + "," + searchedLon) return;
             delete loadingMonths[month];
+            showLoading();
             setDot(month, "");
             // Not remembered, so the month is asked for again next time
-            if (search === searchedLat + "," + searchedLon && currentMonth === month) renderSeasonalError(month);
+            if (currentMonth === month) renderSeasonalError(month);
         });
 }
 
@@ -829,23 +920,19 @@ function renderSeasonalError(month) {
         '<button type="button" class="link-btn" id="seasonal-retry" data-month="' + month + '">Try again</button></p>';
 }
 
+// The months either side load ahead, so a step of the slider shows at once. Not all
+// twelve: iNaturalist asks apps not to fetch what nobody may look at.
 function schedulePrefetch() {
     clearTimeout(prefetchTimer);
-    var months = [1,2,3,4,5,6,7,8,9,10,11,12].filter(function(m) { return m !== currentMonth; });
-    var i = 0;
-    function next() {
-        if (i >= months.length) { return; }
-        var m = months[i++];
-        if (!seasonalCache[m]) loadSeasonalData(m);
-        prefetchTimer = setTimeout(next, 3500);
-    }
-    prefetchTimer = setTimeout(next, 1500);
+    var beside = [currentMonth % 12 + 1, (currentMonth + 10) % 12 + 1];
+    prefetchTimer = setTimeout(function() {
+        beside.forEach(function(m) { if (!seasonalCache[m]) loadSeasonalData(m); });
+    }, 1500);
 }
 
 function renderSeasonalPanel(data, month) {
     var species = (data.species || []).filter(function(s) {
-        var f = document.getElementById("type-filter").value;
-        return f === "all" || s.category === f;
+        return !chosenGroup() || s.category === chosenGroup();
     });
 
     var byCat = {};
@@ -909,8 +996,9 @@ document.getElementById("panel-body").addEventListener("click", function(e) {
     }
 });
 
-// Re-render when type filter changes
-document.getElementById("type-filter").addEventListener("change", function() {
+// A species group filters the hotspots and the month's birds
+groupMenu.addEventListener("change", function() {
+    updateHotspots();
     if (!seasonalCache[currentMonth]) return;
     renderSeasonalPanel(seasonalCache[currentMonth], currentMonth);
     LeBirdFx.appear(document.querySelector("#panel-body .cat-list"));

@@ -6,6 +6,7 @@ from django.test import SimpleTestCase
 
 from birds.services import wiki_sections
 from birds.services.wiki_sections import MAX_CHARS, get_wiki_sections, split_sections
+from core import lookups
 from core.testing import fake_response
 
 LONG = "It is found in open woodland and along brushy edges across much of the continent."
@@ -45,7 +46,7 @@ class WikiSectionsTests(SimpleTestCase):
         self.addCleanup(wiki_sections._lookups.clear)
 
     def sections(self, *responses, common="Test bird", sci="Testus birdus"):
-        with mock.patch.object(wiki_sections.requests, "get", side_effect=list(responses)) as get:
+        with mock.patch.object(lookups.requests, "get", side_effect=list(responses)) as get:
             result = get_wiki_sections(common, sci)
         self.titles = [call.kwargs["params"]["titles"] for call in get.call_args_list]
         return result

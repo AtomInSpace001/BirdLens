@@ -1,4 +1,5 @@
 """Shared fixtures and assertions for the BirdLens feature tests."""
+import json
 import os
 import shutil
 import subprocess
@@ -108,7 +109,6 @@ class StubbedSourcesMixin:
     local_rates: dict = {}
     local_checklists: int | None = None   # None: no local data files
     taxonomy: dict = {}
-    has_water = True
     sounds: dict | None = None        # get_sounds' answer
     wiki_sections: dict | None = None  # get_wiki_sections' answer
     local_year: list | None = None     # get_local_year's 52 weeks; None without local data
@@ -140,7 +140,6 @@ class StubbedSourcesMixin:
             "get_local_rates": {"return_value": dict(self.local_rates)},
             "get_local_checklists": {"return_value": self.local_checklists},
             "get_taxonomy": {"return_value": dict(self.taxonomy)},
-            "check_water_habitat": {"return_value": self.has_water},
             "get_sun_times": {"return_value": SUN_TIMES},
             "get_weather": {"return_value": WEATHER},
             "get_place_profile": {"return_value": dict(PLACE_PROFILE)},
@@ -203,6 +202,28 @@ def inline_scripts(html: str) -> list[str]:
     return collector.scripts
 
 
+def _node(testcase) -> str:
+    """Where Node.js is. Skips the test without it, but fails in CI."""
+    node = shutil.which("node")
+    if not node:
+        if os.environ.get("CI"):
+            testcase.fail("Node.js is required in CI to check page scripts.")
+        testcase.skipTest("Node.js isn't installed, so page scripts can't be checked.")
+    return node
+
+
+def run_node(testcase, source: str):
+    """Runs a script in Node.js; returns the JSON it printed."""
+    node = _node(testcase)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "script.js")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(source)
+        result = subprocess.run([node, path], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    testcase.assertEqual(result.returncode, 0, result.stderr)
+    return json.loads(result.stdout)
+
+
 def assert_inline_scripts_parse(testcase, html: str) -> None:
     """Fail if any inline <script> on a rendered page has a JavaScript syntax error.
 
@@ -210,12 +231,7 @@ def assert_inline_scripts_parse(testcase, html: str) -> None:
     silently breaks the whole page. Uses `node --check`, which parses
     without running anything.
     """
-    node = shutil.which("node")
-    if not node:
-        if os.environ.get("CI"):
-            testcase.fail("Node.js is required in CI to check page scripts.")
-        testcase.skipTest("Node.js isn't installed, so page scripts can't be checked.")
-
+    node = _node(testcase)
     scripts = inline_scripts(html)
     testcase.assertTrue(scripts, "Expected the page to have inline scripts.")
     with tempfile.TemporaryDirectory() as tmp:

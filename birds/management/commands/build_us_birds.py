@@ -12,11 +12,12 @@ Needs EBIRD_API_KEY.
 import json
 from datetime import date
 
-import requests
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from birds.utils import US_BIRDS_PATH
+from core.lookups import ask
+from sightings.services.ebird import ebird_key
 
 API = "https://api.ebird.org/v2"
 
@@ -27,10 +28,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if not settings.EBIRD_API_KEY:
             raise CommandError("Set EBIRD_API_KEY first.")
-        headers = {"X-eBirdApiToken": settings.EBIRD_API_KEY}
-        codes = set(requests.get(f"{API}/product/spplist/US", headers=headers, timeout=60).json())
-        taxonomy = requests.get(f"{API}/ref/taxonomy/ebird", headers=headers,
-                                params={"fmt": "json"}, timeout=120).json()
+        codes = set(ask(f"{API}/product/spplist/US", headers=ebird_key(), timeout=60).json())
+        taxonomy = ask(f"{API}/ref/taxonomy/ebird", params={"fmt": "json"}, headers=ebird_key(), timeout=120).json()
 
         families: dict[str, dict] = {}
         for taxon in taxonomy:

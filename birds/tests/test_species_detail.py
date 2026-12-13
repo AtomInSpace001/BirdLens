@@ -74,15 +74,19 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, 'href="https://www.inaturalist.org/taxa/5108"')
         self.assertContains(response, 'href="https://en.wikipedia.org/wiki/Accipiter_cooperii"')
 
-    def test_lists_only_this_species_recent_sightings(self):
-        sightings = self.get().context["ebird_sightings"]
-        self.assertEqual([s["locName"] for s in sightings], ["Higbee Beach WMA", "Cape May Point State Park"])
+    def test_links_to_ebird_even_without_the_others(self):
+        link = f'href="{reverse("birds:species_ebird", args=[HAWK[0]])}" target="_blank" rel="noopener">Open in eBird</a>'
+        self.assertContains(self.get(), link)
+        self.mocks["get_taxon_profile"].return_value = None
+        self.assertContains(self.client.get(species_url(HAWK[0])), link)
 
-    def test_sightings_table_shows_a_dash_for_uncounted_birds(self):
+    def test_last_seen_says_how_near(self):
+        self.assertRegex(self.get().content.decode(), r"<dt>Last seen</dt><dd>[^<]+, within 10 miles</dd>")
+
+    def test_the_best_time_of_day_is_said_once(self):
         html = self.get().content.decode()
-        self.assertIn("Higbee Beach WMA", html)
-        self.assertIn('<td class="n">2</td>', html)
-        self.assertIn('<td class="n">–</td>', html)
+        self.assertNotIn("<dt>Best time</dt>", html)
+        self.assertIn('id="time-notes"', html)
 
     def test_presence_sentence_reflects_the_data(self):
         self.assertContains(self.get(), "Seen near here recently and in past years.")
@@ -125,7 +129,6 @@ class SpeciesDetailTests(StubbedSourcesMixin, TestCase):
         self.mocks["fetch_species_counts"].side_effect = OSError("iNaturalist down")
         response = self.get()
         self.assertContains(response, "Few records near here.")
-        self.assertNotContains(response, "Recent eBird sightings")
 
     def test_page_scripts_parse_with_quotes_in_the_name(self):
         # "Cooper's Hawk" puts an apostrophe into the inline script
@@ -166,7 +169,6 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
     ebird_records = SpeciesDetailTests.ebird_records
     inat_all = SpeciesDetailTests.inat_all
     inat_season = SpeciesDetailTests.inat_season
-    has_water = False  # so the waterbird penalty is part of the comparison
     local_rates = {
         "Cooper's Hawk": {"rate": 0.12, "checklists": 340},
         "Snowy Owl": {"rate": 0.004, "checklists": 340},
@@ -184,7 +186,7 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(len(cards), 5)
         for card in cards:
             context = self.page(card["scientific_name"]).context
-            for key in ("expected_score", "confidence", "common_name", "habitat_filtered",
+            for key in ("expected_score", "confidence", "common_name",
                         "has_recent", "has_historical", "rarity_event", "category", "photo_appeal"):
                 self.assertEqual(context[key], card[key], f"{key} differs for {card['scientific_name']}")
 
@@ -211,10 +213,8 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         for card in cards:
             parts = self.page(card["scientific_name"]).context["score_parts"]
             adds = sum(row["adds"] for row in parts["rows"] if row["counted"])
-            self.assertEqual(adds, parts["subtotal"], card["scientific_name"])
-            if not card["habitat_filtered"]:
-                shown = Decimal(str(card["expected_score"])).quantize(Decimal("0.01"), ROUND_HALF_UP)
-                self.assertEqual(parts["subtotal"], shown, card["scientific_name"])
+            shown = Decimal(str(card["expected_score"])).quantize(Decimal("0.01"), ROUND_HALF_UP)
+            self.assertEqual(adds, shown, card["scientific_name"])
 
     def test_with_enough_local_checklists_inaturalist_counts_ten_percent(self):
         rows = self.rows(self.page(HAWK[0]))
@@ -241,11 +241,6 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.assertIn(f"{start.strftime('%B')} {start.day} to {end.strftime('%B')} {end.day}", note)
         self.assertIn("2010 to 2025", note)
 
-    def test_waterbird_breakdown_shows_the_penalty(self):
-        response = self.page(SWAN[0])
-        self.assertContains(response, "× 0.05")
-        self.assertContains(response, "Waterbirds score lower without water nearby")
-
     def test_far_off_dates_leave_recent_sightings_out(self):
         far = {**SEARCH, "target_date": (date.today() + timedelta(days=60)).isoformat()}
         recent = self.rows(self.client.get(species_url(HAWK[0]), far))["Recent eBird sightings"]
@@ -257,17 +252,11 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(context["common_name"], "Snowy Owl")
         self.assertTrue(context["has_historical"])
 
-    def test_waterbird_page_explains_the_no_water_penalty(self):
-        response = self.page(SWAN[0])
-        self.assertTrue(response.context["habitat_filtered"])
-        self.assertContains(response, "No water within 10 miles, so this waterbird's score is lowered.")
-        self.assertNotContains(self.page(HAWK[0]), "No water within")
-
     def test_opening_a_bird_from_the_list_reuses_its_lookups(self):
         self.client.get(reverse("birds:birds_data"), SEARCH)
         self.page(HAWK[0])
         self.page(SWAN[0])
-        for name in ("fetch_recent_sightings", "fetch_species_counts", "check_water_habitat"):
+        for name in ("fetch_recent_sightings", "fetch_species_counts"):
             self.assertEqual(self.mocks[name].call_count, 1, name)
 
     def test_a_failed_lookup_is_not_reused(self):

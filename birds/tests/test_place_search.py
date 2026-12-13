@@ -4,13 +4,12 @@ in the browser and offered again, most searched first and as you type.
 The history code runs in Node.js against a stand-in for the browser's storage.
 """
 import json
-import os
-import shutil
-import subprocess
-import tempfile
 
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
+from django.urls import reverse
+
+from .helpers import run_node
 
 HARNESS = """
 var store = %(store)s;
@@ -26,7 +25,7 @@ Date.now = function () { return ++clock; };   // every search a moment after the
 var P = window.BirdLensPlaces;
 function names(list) { return list.map(function (p) { return p.name; }); }
 var out = (function () { %(scenario)s }());
-process.stdout.write(JSON.stringify({out: out, store: store}));
+setTimeout(function () { process.stdout.write(JSON.stringify({out: out, store: store})); }, %(wait)d);
 """
 
 CAPE_MAY = "Cape May, Cape May County, New Jersey, United States"
@@ -62,22 +61,11 @@ class PlaceHistoryTests(SimpleTestCase):
         html = render_to_string("partials/place_search.html")
         cls.script = html.split("<script>", 1)[1].rsplit("</script>", 1)[0]
 
-    def run_js(self, scenario, store=None):
+    def run_js(self, scenario, store=None, wait=False):
         """Run a scenario against the history code; returns what it returned and the storage after."""
-        node = shutil.which("node")
-        if not node:
-            if os.environ.get("CI"):
-                self.fail("Node.js is required in CI to check the place search.")
-            self.skipTest("Node.js isn't installed, so the place search can't be checked.")
         raw = {k: v if isinstance(v, str) else json.dumps(v) for k, v in (store or {}).items()}
-        source = HARNESS % {"store": json.dumps(raw), "script": self.script, "scenario": scenario}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "places.js")
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(source)
-            result = subprocess.run([node, path], capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        data = json.loads(result.stdout)
+        source = HARNESS % {"store": json.dumps(raw), "script": self.script, "scenario": scenario, "wait": 50 if wait else 0}
+        data = run_node(self, source)
         return data["out"], data["store"]
 
     def test_a_search_is_offered_again_as_you_type(self):
@@ -156,6 +144,30 @@ class PlaceHistoryTests(SimpleTestCase):
         """)
         self.assertEqual(out, {"log": ["blur", "in view"], "picks": ["Magee Marsh"], "list": "none",
                                "here": {"name": "My location", "lat": 47.7, "lon": -122}})
+
+    def test_an_unreachable_place_search_fails_but_no_match_doesnt(self):
+        # The pages say "Couldn't reach the place search" for one and "No US place matches" for the other
+        _, store = self.run_js("""
+            var asked = [], said = [];
+            globalThis.fetch = function (url) {
+                asked.push(url);
+                var status = asked.length === 1 ? 404 : asked.length === 2 ? 503 : 200;
+                return Promise.resolve({ok: status === 200, status: status, json: function () {
+                    return Promise.resolve(status === 200
+                        ? {results: [{display_name: "Duvall, Washington", lat: 47.7, lon: -122, kind: "city"}]} : {error: "x"});
+                }});
+            };
+            function tell(place) { said.push(place); }
+            function fail() { said.push("unreachable"); }
+            P.lookUp("a").then(tell, fail)
+                .then(function () { return P.lookUp("b").then(tell, fail); })
+                .then(function () { return P.lookUp("c").then(tell, fail); })
+                .then(function () { store.said = JSON.stringify(said); store.asked = JSON.stringify(asked); });
+            return null;
+        """, wait=True)
+        self.assertEqual(json.loads(store["said"]), [
+            None, "unreachable", {"name": "Duvall, Washington", "lat": 47.7, "lon": -122, "kind": "city"}])
+        self.assertEqual(json.loads(store["asked"])[0], reverse("locations:geocode") + "?q=a")
 
     def test_case_and_accents_dont_matter(self):
         out, _ = self.run_js("""

@@ -44,11 +44,19 @@ window.LeBird = (function() {
             (s.licence_url ? link(s.licence_url, s.licence) : esc(s.licence)) + ".";
     }
 
+    // "Plan a shoot here": the planner with the place, 2 miles and the day (today without
+    // one) filled in, so any of them can be changed before searching
+    function plannerUrl(name, lat, lon, date) {
+        return "{% url 'birds:home' %}?" + new URLSearchParams({
+            place: name, lat: lat, lon: lon, radius: 2, target_date: date || today()
+        }).toString();
+    }
+
     return {
         MONTHS: ["January", "February", "March", "April", "May", "June", "July",
                  "August", "September", "October", "November", "December"],
         esc: esc, day: day, today: today, two: two, press: press, json: json, el: el,
-        checklists: checklists, soundCredit: soundCredit
+        checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl
     };
 }());
 </script>

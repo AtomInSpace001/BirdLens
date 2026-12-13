@@ -118,7 +118,9 @@ def _found_date(raw: str) -> date:
 def bird_update_view(request, scientific_name):
     """Mark a bird found or not, saved or not. Forms come back to the page
     they were on; fetch callers (Accept: application/json) get the new state,
-    and the bird page's buttons redrawn from the same template the page uses."""
+    and the bird page's buttons redrawn from the same template the page uses.
+    Taking a bird off the found list also answers with "was_found_on", the day
+    it had, so pressing the button again can put that day back."""
     back = _next_url(request, reverse("birds:species_detail", args=[scientific_name]))
     if not request.user.is_authenticated:
         return _sign_in_first(request, back)
@@ -130,6 +132,7 @@ def bird_update_view(request, scientific_name):
     entry = UserBird.objects.filter(user=request.user, scientific_name=sci).first()
     if entry is None:
         entry = UserBird(user=request.user, scientific_name=sci, common_name=common)
+    was_found_on = entry.found_on
     if action == "found":
         day = _found_date(request.POST.get("found_on", ""))
         # Photo ID marks a bird found on the photo's day: an earlier find stays
@@ -153,6 +156,8 @@ def bird_update_view(request, scientific_name):
         html = render_to_string("users/_bird_lists.html", {
             "scientific_name": sci, "common_name": common, "my_bird": state, "back": back,
         }, request=request)
+        if action == "not-found" and was_found_on:
+            state["was_found_on"] = was_found_on.isoformat()
         return _no_store(JsonResponse({**state, "html": html}))
     return redirect(back)
 

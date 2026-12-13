@@ -8,6 +8,9 @@ and week n, which holds weeks n-2 to n+1 of every year. Only hotspots with at
 least 520 checklists in all are in it. denom_hs has each one's checklists in
 every week; rates_hs has the birds reported there.
 """
+import logging
+from collections import Counter, defaultdict
+
 import duckdb
 
 from .local_rates import covered_names, data_file, keep
@@ -19,6 +22,7 @@ DENOM_FILE = "denom_hs.parquet"
 MIN_CHECKLISTS = 50
 _cache: dict[tuple, dict] = {}
 CACHE_SIZE = 64
+logger = logging.getLogger(__name__)
 
 
 def get_hotspot_rates(names, wk: int) -> dict[str, dict] | None:
@@ -47,3 +51,47 @@ def get_hotspot_rates(names, wk: int) -> dict[str, dict] | None:
         return None
     result = {loc: {"checklists": int(n), "detections": int(found.get(loc) or 0)} for loc, n in totals}
     return keep(_cache, key, result, CACHE_SIZE)
+
+
+def get_group_counts(loc_ids, group_of: dict[str, tuple[str, str]], wk: int) -> dict[str, dict] | None:
+    """How many species of each group were reported at these hotspots:
+    {loc_id: {group: {"per_list": how many an average checklist of week wk
+    lists, "then": in week wk in all, "ever": in any week}}}. Only hotspots
+    with at least MIN_CHECKLISTS in week wk have an entry, empty when none of
+    the groups was ever reported there.
+
+    group_of: {name in the dataset: (group, bird)}, where names of the same
+    bird share a bird. None without the files or on a read error."""
+    loc_ids = sorted({loc for loc in loc_ids if loc})
+    if not loc_ids:
+        return {}
+    here = '"LOCALITY ID" IN (' + ", ".join("?" * len(loc_ids)) + ")"
+    try:
+        with duckdb.connect() as con:
+            lists = dict(con.execute(
+                f"""SELECT "LOCALITY ID", checklists FROM read_parquet(?)
+                    WHERE {here} AND wk = ? AND checklists >= ?""",
+                [data_file(DENOM_FILE), *loc_ids, wk, MIN_CHECKLISTS]).fetchall())
+            # Grouped here, not by joining the names in: that takes 4 s, this 0.4
+            reported = con.execute(
+                f"""SELECT "LOCALITY ID", species, COALESCE(SUM(detections) FILTER (WHERE wk = ?), 0)::BIGINT
+                    FROM read_parquet(?) WHERE {here} AND detections > 0 GROUP BY 1, 2""",
+                [wk, data_file(RATES_FILE), *loc_ids]).fetchall()
+    except duckdb.Error as exc:
+        logger.warning("Couldn't count the species groups at hotspots: %s", exc)
+        return None
+
+    ever, then, detections = defaultdict(set), defaultdict(set), Counter()
+    for loc, name, n in reported:
+        if name in group_of:
+            group, bird = group_of[name]
+            ever[loc, group].add(bird)
+            if n:
+                then[loc, group].add(bird)
+                detections[loc, group] += n
+    counts = {loc: {} for loc in lists}
+    for (loc, group), birds in ever.items():
+        if loc in counts:
+            counts[loc][group] = {"per_list": round(detections[loc, group] / lists[loc], 2),
+                                  "then": len(then[loc, group]), "ever": len(birds)}
+    return counts

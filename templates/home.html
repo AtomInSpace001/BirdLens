@@ -92,13 +92,15 @@
     });
     input.addEventListener("input", function () { status.textContent = ""; });
 
-    // Sent here from the hotspot map: the place is filled in, ready for a day and radius
+    // Sent here by a "Plan a shoot here" link (LeBird.plannerUrl): the place, radius and
+    // day are filled in, ready to change
     var sent = new URLSearchParams(window.location.search);
     var sentLat = parseFloat(sent.get("lat")), sentLon = parseFloat(sent.get("lon"));
     if (sent.get("place") && isFinite(sentLat) && isFinite(sentLon)) {
         placeSearch.fill({name: sent.get("place"), lat: sentLat, lon: sentLon});
     }
     selectRadius(parseInt(sent.get("radius"), 10));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sent.get("target_date") || "")) dateInput.value = sent.get("target_date");
 
     function describeVisit(h) {
         var parts = [];
@@ -164,7 +166,7 @@
         var q = input.value.trim();
         if (!q) { status.textContent = "Type a place first, or use your location."; input.focus(); return; }
         placeSearch.close();
-        // A place picked, sent from the map or searched before needn't be looked up again
+        // A place picked, sent here or searched before needn't be looked up again
         var known = placeSearch.chosen();
         if (known) { goToResults(known.lat, known.lon, known.name); return; }
         findBtn.disabled = true;

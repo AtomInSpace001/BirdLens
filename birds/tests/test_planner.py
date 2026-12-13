@@ -50,6 +50,12 @@ class PlannerPageTests(SimpleTestCase):
         self.assertIn(f'var GEOCODE_URL = "{reverse("locations:geocode")}"', self.html)
         self.assertIn("Places.lookUp(q)", self.html)
 
+    def test_typing_asks_only_lebirds_own_list(self):
+        # OpenStreetMap's place search bans apps that ask it as people type
+        self.assertIn(f'var SUGGEST_URL = "{reverse("locations:suggest")}"', self.html)
+        self.assertIn("ask(SUGGEST_URL, q)", self.html)
+        self.assertEqual(self.html.count("ask(GEOCODE_URL, q)"), 1)   # lookUp, for a search someone pressed
+
     def test_script_sends_every_parameter_the_results_page_reads(self):
         self.assertIn(f'"{reverse("birds:results")}?lat="', self.html)
         for param in ("&lon=", "&display_name=", "&radius=", "&target_date="):
@@ -68,9 +74,9 @@ class PlannerPageTests(SimpleTestCase):
                       self.html)
         self.assertIn("var history = Places.recent(5);", self.html)
 
-    def test_a_place_sent_from_the_map_is_filled_in(self):
-        # The hotspot map's "Plan a shoot here" sends ?place=&lat=&lon=&radius=
-        for param in ("place", "lat", "lon", "radius"):
+    def test_a_place_sent_here_is_filled_in_with_its_day(self):
+        # "Plan a shoot here" (LeBird.plannerUrl) sends these
+        for param in ("place", "lat", "lon", "radius", "target_date"):
             self.assertIn(f'sent.get("{param}")', self.html)
         self.assertIn('placeSearch.fill({name: sent.get("place"), lat: sentLat, lon: sentLon});', self.html)
 

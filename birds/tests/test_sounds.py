@@ -42,7 +42,7 @@ class SoundsTestCase(SimpleTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def fake_get(self, url, params=None, headers=None, timeout=None):
+    def fake_get(self, url, params=None, headers=None, timeout=None, stream=False):
         self.calls.append((url, dict(params or {})))
         if url == sounds.XENO_CANTO_URL:
             if isinstance(self.xeno_canto, Exception):

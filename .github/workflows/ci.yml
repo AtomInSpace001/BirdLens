@@ -54,6 +54,8 @@ jobs:
             tests: birds.tests.test_migration_overview
           - feature: Place search
             tests: locations
+          - feature: Asking outside services
+            tests: core
           - feature: Park checklists
             tests: sightings.tests.test_park_checklists sightings.tests.test_build_extras
           - feature: Best chance (time of day)

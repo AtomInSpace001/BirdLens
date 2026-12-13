@@ -5,6 +5,7 @@ import requests
 from django.core.cache import cache
 from django.test import SimpleTestCase
 
+from core import lookups
 from core.testing import fake_response
 from sightings.services import inaturalist
 from sightings.services.inaturalist import (
@@ -48,7 +49,7 @@ class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
 
     def ask(self, ids, answer):
         kwargs = {"side_effect": answer} if isinstance(answer, (Exception, list)) else {"return_value": answer}
-        with mock.patch.object(inaturalist.requests, "get", **kwargs) as get:
+        with mock.patch.object(lookups.requests, "get", **kwargs) as get:
             found = get_usable_photos(ids)
         self.get = get
         return found
@@ -82,7 +83,7 @@ class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
         metadata = get_inat_metadata(birds)
         self.assertEqual([m["photo_url"] for m in metadata.values()],
                          ["https://static.inaturalist.org/photos/10/medium.jpg", "", ""])
-        with mock.patch.object(inaturalist.requests, "get",
+        with mock.patch.object(lookups.requests, "get",
                                return_value=photos_answer(t2=[photo(20, None), photo(21, "cc-by-nc")])) as get:
             self.assertTrue(add_usable_photos(metadata))
         self.assertTrue(get.call_args.args[0].endswith("/2,3"))
@@ -93,7 +94,7 @@ class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
 
     def test_when_inaturalist_cant_be_asked_a_reserved_photo_still_isnt_shown(self):
         metadata = get_inat_metadata([{"count": 1, "taxon": {"id": 2, "name": "A a", "default_photo": photo(20, None)}}])
-        with mock.patch.object(inaturalist.requests, "get", side_effect=requests.ConnectionError("down")):
+        with mock.patch.object(lookups.requests, "get", side_effect=requests.ConnectionError("down")):
             self.assertFalse(add_usable_photos(metadata))
         self.assertEqual((metadata["A a"]["photo_url"], metadata["A a"]["photo_credit"]), ("", ""))
 
@@ -101,7 +102,7 @@ class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
 class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
 
     def lookup(self, *results, sci="Buteo jamaicensis"):
-        with mock.patch.object(inaturalist.requests, "get", return_value=fake_response({"results": list(results)})) as get:
+        with mock.patch.object(lookups.requests, "get", return_value=fake_response({"results": list(results)})) as get:
             answer = get_taxon_profile(sci)
         self.params = get.call_args.kwargs["params"]
         return answer
@@ -122,7 +123,7 @@ class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
 
     def test_a_photo_without_a_licence_is_swapped_for_one_with(self):
         reserved = fake_response({"results": [taxon("Buteo jamaicensis", default_photo=photo(20, None))]})
-        with mock.patch.object(inaturalist.requests, "get",
+        with mock.patch.object(lookups.requests, "get",
                                side_effect=[reserved, photos_answer(t5212=[photo(20, None), photo(21, "cc-by")])]):
             answer = get_taxon_profile("Buteo jamaicensis")
         self.assertEqual(answer["photo_url"], "https://static.inaturalist.org/photos/21/medium.jpg")
@@ -130,7 +131,7 @@ class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
         self.assertEqual(answer["common_name"], "Red-tailed Hawk")
 
     def test_a_bird_without_a_photo_still_has_a_name(self):
-        with mock.patch.object(inaturalist.requests, "get", side_effect=[
+        with mock.patch.object(lookups.requests, "get", side_effect=[
                 fake_response({"results": [taxon("Buteo jamaicensis", default_photo=None)]}), photos_answer()]):
             answer = get_taxon_profile("Buteo jamaicensis")
         self.assertEqual((answer["photo_url"], answer["photo_credit"]), ("", ""))
@@ -153,9 +154,9 @@ class TaxonProfileTests(FreshCachesMixin, SimpleTestCase):
 
     def test_answers_are_kept_and_failures_give_nothing(self):
         self.lookup(taxon("Buteo jamaicensis"))
-        with mock.patch.object(inaturalist.requests, "get") as get:
+        with mock.patch.object(lookups.requests, "get") as get:
             self.assertIsNotNone(get_taxon_profile("Buteo jamaicensis"))
         get.assert_not_called()
-        with (mock.patch.object(inaturalist.requests, "get", side_effect=requests.Timeout("slow")),
+        with (mock.patch.object(lookups.requests, "get", side_effect=requests.Timeout("slow")),
               self.assertLogs("core.lookups", "WARNING")):
             self.assertIsNone(get_taxon_profile("Buteo lineatus"))

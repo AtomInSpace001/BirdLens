@@ -12,7 +12,9 @@ import time
 from datetime import date
 from urllib.parse import quote
 
-from core.lookups import LookupCache, ServiceError, get_json, run_all
+from django.core.cache import cache
+
+from core.lookups import DAY, LookupCache, ServiceError, get_json, run_all
 from sightings.services import park_checklists
 
 LAND_COVER_URL = (
@@ -35,6 +37,7 @@ WIKIPEDIA_SUMMARY_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/"
 
 TIMEOUT = (4, 10)          # seconds to connect, seconds to answer
 OVERALL_TIMEOUT = 14       # longest the whole profile waits for its parts
+OVERVIEW_KEPT = 30 * DAY   # which town a point is in hardly ever changes, and Nominatim asks not to be asked twice
 KM_PER_DEGREE = 111.32
 M_TO_FT = 3.28084
 
@@ -534,11 +537,18 @@ def _first_sentences(text, n=2):
 
 
 def _overview(lat, lon):
+    key = f"place-overview:{lat}:{lon}"
+    kept = cache.get(key)
+    if kept is None:
+        kept = _find_overview(lat, lon) or {}
+        cache.set(key, kept, OVERVIEW_KEPT)
+    return kept or None
+
+
+def _find_overview(lat, lon):
     # The town first; out in the country, the county.
     tag = None
-    for i, zoom in enumerate((10, 8)):
-        if i:
-            time.sleep(1)  # Nominatim allows one request a second
+    for zoom in (10, 8):
         place = get_json(NOMINATIM_REVERSE_URL, {
             "lat": lat, "lon": lon, "zoom": zoom, "format": "jsonv2", "extratags": 1,
         })
@@ -578,5 +588,5 @@ def get_place_profile(lat: float, lon: float, radius_km: int, day: date | None =
         "region": job("region", point, _region, lat, lon),
         # Not cached as one: it caches its two lookups itself
         "public_lands": lambda: _public_lands_with_details(lat, lon, radius_km, circle, deadline, day),
-        "overview": job("overview", point, _overview, lat, lon),
+        "overview": job("overview", point, _overview, *point),
     }, timeout=OVERALL_TIMEOUT)

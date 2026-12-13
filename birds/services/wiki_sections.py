@@ -7,9 +7,7 @@ paragraph of the matching section, cut to a few sentences.
 """
 import re
 
-import requests
-
-from core.lookups import HEADERS, LookupCache
+from core.lookups import LookupCache, get_json
 
 WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php"
 TIMEOUT = (4, 10)
@@ -39,7 +37,7 @@ def get_wiki_sections(common_name: str, scientific_name: str) -> dict | None:
 
 
 def _fetch(title: str) -> dict | None:
-    response = requests.get(WIKIPEDIA_API_URL, params={
+    answer = get_json(WIKIPEDIA_API_URL, {
         "action": "query",
         "format": "json",
         "formatversion": "2",
@@ -50,9 +48,8 @@ def _fetch(title: str) -> dict | None:
         "ppprop": "disambiguation",
         "redirects": "1",
         "titles": title,
-    }, headers=HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    pages = (response.json().get("query") or {}).get("pages") or []
+    }, TIMEOUT)
+    pages = (answer.get("query") or {}).get("pages") or []
     if not pages:
         return None
     page = pages[0]
@@ -69,7 +66,12 @@ def _sections(common_name: str, scientific_name: str) -> dict | None:
     if page is None:
         return None
     sections = split_sections(page["extract"])
-    passages = {topic: _passage(sections, topic) for topic in TOPICS}
+    # A section like "Behavior and habitat" answers two topics: its words show once, under the first
+    passages, used = {}, set()
+    for topic in TOPICS:
+        text = _passage(sections, topic, used)
+        passages[topic] = text
+        used.add(text)
     if not any(passages.values()):
         return None
     return {"title": page.get("title") or common_name, "url": page.get("fullurl") or "", **passages}
@@ -108,7 +110,8 @@ def _subsections(sections: list[dict], index: int) -> list[dict]:
     return found
 
 
-def _passage(sections: list[dict], topic: str) -> str | None:
+def _passage(sections: list[dict], topic: str, used: set) -> str | None:
+    """The first passage about the topic that isn't already used for another."""
     words = TOPICS[topic]
     for i, section in enumerate(sections):
         if not section["words"] & set(words):
@@ -117,16 +120,16 @@ def _passage(sections: list[dict], topic: str) -> str | None:
             # Prefer a heading that names habitat; "Distribution" alone is a fallback
             if any("habitat" in s["words"] for s in sections):
                 continue
-        text = _first_paragraph(section["body"])
-        if not text:
+        text = _trim(_first_paragraph(section["body"]))
+        if not text or text in used:
             for sub in _subsections(sections, i):
                 if topic == "behavior" and sub["words"] & set(NOT_BEHAVIOR):
                     continue
-                text = _first_paragraph(sub["body"])
-                if text:
+                text = _trim(_first_paragraph(sub["body"]))
+                if text and text not in used:
                     break
-        if text:
-            return _trim(text)
+        if text and text not in used:
+            return text
     return None
 
 
