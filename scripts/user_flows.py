@@ -573,7 +573,9 @@ def browser_flows():
                 tag = f"[B11] {width}px"
                 page = new_page(width)
                 page.goto(BASE + "/")
-                page.click("text=Learn")
+                if width < 1000:   # the links are in the full-screen menu
+                    page.click("#nav-open")
+                page.click(".nav-menu a:has-text('Learn')" if width < 1000 else ".site-links a:has-text('Learn')")
                 check(f"{tag}: Learn is in the main menu", page.url.endswith("/learn/"), page.url)
                 titles = [t.strip() for t in page.locator(".guide-title").all_inner_texts()]
                 check(f"{tag}: Learn lists seven guides", len(titles) == 7, str(titles))
@@ -943,7 +945,7 @@ def browser_flows():
                 page.wait_for_load_state()
                 check(f"{tag} Back returns to the search", page.input_value("#bird-q") == "sandhill crane"
                       and page.locator(".bird-row-name").first.inner_text() == "Sandhill Crane", page.url)
-                page.locator(".bird-row-map a").first.click()
+                page.locator(".bird-row-map a", has_text="Migration map").first.click()
                 page.wait_for_selector("#mig-controls:not([hidden])", timeout=60000)
                 check(f"{tag} its migration map opens", "/species/Antigone%20canadensis/migration/" in page.url, page.url)
                 page.go_back()
@@ -952,7 +954,7 @@ def browser_flows():
                 typed("rock pigeon", "rock pigeon")
                 check(f"{tag} a bird the data can't measure says so",
                       "domestic" in page.locator(".bird-row-share").first.inner_text()
-                      and page.locator(".bird-row-map a").count() == 0)
+                      and page.locator(".bird-row-map a", has_text="Migration map").count() == 0)
                 typed("great gray owl", "great gray owl")
                 check(f"{tag} a bird eBird hides says so",
                       "Hidden by eBird" in page.locator(".bird-row-share").first.inner_text())

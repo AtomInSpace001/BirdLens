@@ -1,0 +1,8 @@
+{# Account, or Sign in and back to this page, for the header and the phone menu (base.html) #}
+{% if user.is_authenticated %}
+<a class="nav-account" href="{% url 'users:account' %}"{% if app_name == 'users' %} aria-current="page"{% endif %}>
+    {% icon "person" %}Account</a>
+{% elif url_name != 'account_login' %}
+<a class="nav-account" href="{% url 'account_login' %}{% if url_name != 'account_signup' and url_name != 'account_logout' %}?next={{ request.get_full_path|urlencode }}{% endif %}">
+    {% icon "person" %}Sign in</a>
+{% endif %}

@@ -170,28 +170,126 @@ button, input, select { font: inherit; color: inherit; }
 }
 .skip-link:focus { top: 12px; color: var(--on-accent); }
 
-/* A floating pill: the wordmark on the left, the pages on the right */
+/* The header: the wordmark on the left, the pages on the right, then Sign in or
+   Account in its own outline. It's clear at the top of a page, frosted glass once
+   the page scrolls under it, and slides away while reading down. All of that is
+   js/header.js, which adds .is-live: without it the header stays at the top. */
 .site-nav { max-width: var(--page-max); margin: 0 auto; padding: 18px var(--gutter) 0; }
-.site-nav-inner {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
-    background: var(--surface); border-radius: var(--r-card); padding: 8px 8px 8px 22px;
+.site-nav.is-live {
+    position: sticky; top: -6px; z-index: 1100;   /* over maps (1000), under a bird's photo */
+    pointer-events: none;   /* the page shows, and works, beside the bar */
+    transition: transform .5s var(--ease-out);
 }
+.site-nav.is-away { transform: translateY(-110%); }
+.site-nav-inner {
+    position: relative; isolation: isolate; pointer-events: auto;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+    border-radius: var(--r-card); padding: 8px 8px 8px 22px;
+}
+/* The glass. It darkens what's behind it as well as blurring it, so the links
+   stay readable (4.5:1) even over a white sky. */
+.site-nav-inner::before {
+    content: ""; position: absolute; inset: 0; z-index: -2; border-radius: inherit;
+    background: var(--surface); border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 16px 34px -18px rgba(8, 18, 16, .75), inset 0 1px rgba(255, 255, 255, .08);
+    opacity: 0; transition: opacity .18s;
+}
+.is-glass .site-nav-inner::before { opacity: 1; }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .site-nav-inner::before {
+        background: rgba(49, 77, 72, .68);
+        -webkit-backdrop-filter: blur(16px) saturate(1.3) brightness(.62); backdrop-filter: blur(16px) saturate(1.3) brightness(.62);
+    }
+    @media (prefers-reduced-transparency: reduce) { .site-nav-inner::before { background: var(--surface); } }
+}
+/* Anything a link or the keyboard goes to stops clear of the header */
+html { scroll-padding-top: 80px; }
+
 .wordmark {
+    display: inline-flex; align-items: center; gap: 8px;
     font-family: var(--serif); font-weight: 400; font-size: 30px; line-height: 1.2;
     color: var(--ink); text-decoration: none;
 }
-.wordmark { display: inline-flex; align-items: center; gap: 8px; }
 .wordmark img { display: block; flex: none; }
 .wordmark em { font-style: italic; color: var(--accent); }
 .wordmark:hover { color: var(--ink); }
-.site-links { display: flex; flex-wrap: wrap; gap: 2px; list-style: none; }
+.site-links { display: flex; flex-wrap: wrap; gap: 2px; list-style: none; margin-left: auto; }
 .site-links a {
     display: inline-block; padding: 11px 16px; border-radius: var(--r-pill);
-    color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 500; line-height: 1.3;
+    color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 500; line-height: 1.3; white-space: nowrap;
 }
-.site-links a:hover { background: var(--surface-2); color: var(--ink); }
-.site-links a[aria-current="page"] { background: var(--accent); color: var(--on-accent); padding: 11px 18px; }
-.site-links a[aria-current="page"]:focus-visible { outline-color: var(--ink); }
+.nav-account {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--r-pill);
+    border: 1px solid var(--line); color: var(--ink); text-decoration: none;
+    font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap;
+}
+.nav-account svg { width: 16px; height: 16px; flex: none; }
+:is(.site-links a, .nav-account):hover { background: var(--surface-2); color: var(--ink); }
+:is(.site-links a, .nav-account)[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* One amber pill behind the links: on this page's, or the one pointed at. Without
+   js/header.js each link keeps its own background, above. */
+.nav-pill {
+    position: absolute; left: 0; top: 0; z-index: -1; border-radius: var(--r-pill); background: var(--accent); opacity: 0;
+    transition: transform .45s var(--ease-out), width .45s var(--ease-out), opacity .2s;
+}
+.is-live :is(.site-links a, .nav-account) { background: none; border-color: var(--line); color: var(--ink); transition: color .25s, border-color .25s; }
+.is-live :is(.site-links a, .nav-account).is-lit { color: var(--on-accent); border-color: transparent; }
+.site-nav.is-leaving :is(.nav-pill, a) { transition: none; }
+.site-nav .is-lit:focus-visible { outline-color: var(--ink); }
+@media (forced-colors: active) {
+    :is(.site-nav, .nav-menu) [aria-current="page"] { text-decoration: underline; }
+    .site-nav-inner::before { background: Canvas; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Where the links don't fit in one row they open full screen instead. (Without
+   scripts they stay in the header, scrolling sideways.) */
+.nav-menu-btn {
+    position: relative; display: none; flex: none; width: 46px; height: 46px; border-radius: 50%;
+    border: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer;
+}
+.nav-menu-btn:hover { border-color: var(--ink-2); }
+.nav-menu-btn i { position: absolute; left: 13px; right: 13px; top: 17px; height: 2px; border-radius: 2px; background: currentColor; }
+.nav-menu-btn i + i { top: 25px; }
+@media (max-width: 1000px) {
+    .site-nav { padding-top: 12px; }
+    .site-nav.is-live { top: 0; }
+    .site-nav-inner, .nav-menu-head { padding: 7px 8px 7px 16px; border-radius: 30px; }
+    .site-links { order: 2; flex-wrap: nowrap; overflow-x: auto; width: 100%; margin-left: 0; }
+    .is-live :is(.site-links, .nav-account, .nav-pill) { display: none; }
+    :is(.is-live, .nav-menu-head) .nav-menu-btn { display: block; }
+}
+.nav-menu {
+    --from: calc(100% - var(--gutter) - 31px) 42px;   /* the button it opens from */
+    position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: none;
+    padding: 12px var(--gutter) 28px; background: var(--night); color: var(--ink); overflow-y: auto; overscroll-behavior: contain;
+}
+.nav-menu[open] { display: flex; flex-direction: column; animation: nav-open .6s var(--ease-soft) backwards; }
+.nav-menu.is-closing { animation: nav-close .35s var(--ease-soft) forwards; }
+html:has(.nav-menu[open]) { overflow: hidden; }
+.nav-menu-head { display: flex; align-items: center; justify-content: space-between; flex: none; }
+.nav-menu nav { margin: auto 0; padding: 20px 12px; }
+.nav-menu-links { list-style: none; margin-bottom: 26px; }
+.nav-menu-links a {
+    display: inline-block; padding: 3px 0; font-family: var(--serif); font-size: clamp(34px, 7.2vh, 46px); line-height: 1.2;
+    color: var(--ink); text-decoration: none;
+}
+.nav-menu-links a:hover { color: var(--accent-hover); }
+.nav-menu-links a[aria-current="page"] { color: var(--accent); font-style: italic; }
+@keyframes nav-open { from { clip-path: circle(0 at var(--from)); } to { clip-path: circle(150% at var(--from)); } }
+@keyframes nav-close { from { clip-path: circle(150% at var(--from)); } to { clip-path: circle(0 at var(--from)); } }
+@keyframes nav-link { from { opacity: 0; transform: translateY(22px); } }
+.nav-menu[open] :is(.nav-menu-links li, .nav-account) { animation: nav-link .5s var(--ease-out) .42s backwards; }
+.nav-menu[open] .nav-menu-links li:nth-child(1) { animation-delay: .12s; }
+.nav-menu[open] .nav-menu-links li:nth-child(2) { animation-delay: .17s; }
+.nav-menu[open] .nav-menu-links li:nth-child(3) { animation-delay: .22s; }
+.nav-menu[open] .nav-menu-links li:nth-child(4) { animation-delay: .27s; }
+.nav-menu[open] .nav-menu-links li:nth-child(5) { animation-delay: .32s; }
+.nav-menu[open] .nav-menu-links li:nth-child(6) { animation-delay: .37s; }
+/* Its two lines turn into a cross as the menu opens */
+#nav-close i { transform: translateY(4px) rotate(45deg); animation: nav-cross .45s var(--ease-out) backwards; }
+#nav-close i + i { transform: translateY(-4px) rotate(-45deg); }
+@keyframes nav-cross { from { transform: none; } }
 
 .page {
     max-width: var(--page-max); margin: 0 auto;
@@ -1141,18 +1239,6 @@ input[type=range] { accent-color: var(--accent); }
 /* --------------------------------------------------------------------------
    Accounts: the nav link, messages, sign-in pages, the account page
    -------------------------------------------------------------------------- */
-/* The page links sit to the right, then Sign in / Account in its own outline */
-.site-links { margin-left: auto; }
-.nav-account {
-    display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--r-pill);
-    border: 1px solid var(--line); color: var(--ink); text-decoration: none;
-    font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap;
-}
-.nav-account svg { width: 16px; height: 16px; flex: none; }
-.nav-account:hover { background: var(--surface-2); border-color: var(--ink-2); color: var(--ink); }
-.nav-account[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.nav-account[aria-current="page"]:focus-visible { outline-color: var(--ink); }
-
 /* One-line notes after an action: "Signed in as …", "Trip saved" */
 .flash-list { display: grid; gap: 8px; margin-bottom: 24px; }
 .flash {
@@ -1358,16 +1444,8 @@ input[type=range] { accent-color: var(--accent); }
     .species-info .display { font-size: 42px; }
     .title { font-size: 36px; }
     .heading { font-size: 30px; }
-    /* The pill becomes a card: the wordmark above, the pages in a row beneath it that scrolls if it must */
-    .site-nav { padding-top: 12px; }
-    .site-nav-inner { padding: 10px 8px 8px; gap: 4px; border-radius: 24px; }
-    .wordmark { font-size: 26px; padding-left: 12px; }
-    .wordmark img { width: 34px; height: 29px; }
-    .site-links {
-        flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%;
-    }
-    .site-links::-webkit-scrollbar { display: none; }
-    .site-links a, .site-links a[aria-current="page"] { font-size: 14px; padding: 9px 13px; white-space: nowrap; }
+    .wordmark { font-size: 27px; }
+    .wordmark img { width: 35px; height: 30px; }
     /* A long button label wraps instead of running out of its card */
     .btn { white-space: normal; text-wrap: balance; text-align: center; padding-top: 8px; padding-bottom: 8px; }
     .search-pill { border-radius: var(--r-card); }
@@ -1457,11 +1535,8 @@ input[type=range] { accent-color: var(--accent); }
     .unusual-list li { flex-shrink: 0; }
 }
 
-/* Accounts on a phone: Sign in / Account beside the wordmark, the page links
-   in their own row beneath; lists fold their dates and buttons under the name */
+/* Accounts on a phone: lists fold their dates and buttons under the name */
 @media (max-width: 640px) {
-    .site-links { order: 2; margin-left: 0; }
-    .nav-account { margin-left: auto; padding: 8px 14px; font-size: 14px; }
     .my-bird { grid-template-columns: 22px minmax(0, 1fr) auto; }
     .my-bird-when { grid-column: 2; grid-row: 2; }
     .my-bird > form { grid-column: 3; grid-row: 1; }
@@ -1786,7 +1861,6 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
 .bird-peek-credit { margin-top: 3px; font-size: 11px; line-height: 1.3; color: var(--ink-2); }
 
 /* Nav */
-.site-links a, .nav-account { transition: background-color .2s, border-color .2s, color .2s; }
 .wordmark img { transform-origin: 50% 100%; }
 @keyframes fx-hop {
     0%, 100% { transform: none; }
@@ -1858,55 +1932,6 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
     }
 }
 
-/* The header's links play the same panels the other way round: amber halves
-   slide in from above and below and meet behind the label, whose halves turn
-   dark as they arrive, then part again when the pointer leaves. The page you're
-   on is already filled, so it stays as it is. The halves overlap and run 1px past the
-   foot, as rounding would otherwise shave the pill's lower edge. */
-@media (forced-colors: none) {
-    .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]) {
-        background-color: transparent;
-        background-image: linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent));
-        background-size: 100% calc(50% + 2px);
-        background-position: 0 -140%, 0 240%;
-        background-repeat: no-repeat;
-        background-origin: border-box;
-        transition: background-position .55s var(--ease-out), color .25s, border-color .25s;
-    }
-    .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):focus-visible {
-        background-position: 0 0, 0 calc(100% + 1px); color: var(--on-accent); border-color: var(--accent);
-    }
-    @media (hover: hover) and (pointer: fine) {
-        .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):hover {
-            background-position: 0 0, 0 calc(100% + 1px); color: var(--on-accent); border-color: var(--accent);
-        }
-    }
-    /* The split label, where the browser can (see above); the middle layer is the label at rest */
-    @supports ((background-clip: text, border-box) or (-webkit-background-clip: text, border-box)) and (not (-moz-appearance: none)) {
-        .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]) {
-            background-image:
-                linear-gradient(var(--on-accent), var(--on-accent)),
-                linear-gradient(var(--on-accent), var(--on-accent)),
-                linear-gradient(var(--ink), var(--ink)),
-                linear-gradient(var(--accent), var(--accent)),
-                linear-gradient(var(--accent), var(--accent));
-            background-size: 100% calc(50% + 2px), 100% calc(50% + 2px), 100% 100%, 100% calc(50% + 2px), 100% calc(50% + 2px);
-            background-position: 0 -140%, 0 240%, 0 0, 0 -140%, 0 240%;
-            -webkit-background-clip: text, text, text, border-box, border-box;
-            background-clip: text, text, text, border-box, border-box;
-            -webkit-text-fill-color: transparent;
-        }
-        .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):focus-visible {
-            background-position: 0 0, 0 calc(100% + 1px), 0 0, 0 0, 0 calc(100% + 1px);
-        }
-        @media (hover: hover) and (pointer: fine) {
-            .site-nav :is(.site-links a, .nav-account):not([aria-current="page"]):hover {
-                background-position: 0 0, 0 calc(100% + 1px), 0 0, 0 0, 0 calc(100% + 1px);
-            }
-        }
-    }
-}
-
 /* Cards lift towards the pointer; a tile's photo eases in closer */
 @media (hover: hover) and (pointer: fine) {
     .tile, .guide-item, .recent-item {
@@ -1968,15 +1993,9 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
     58%, 100% { transform: scale(1); opacity: 1; }
 }
 
-/* Moving between pages cross-fades, and the amber "you are here" pill glides to
-   the new page's link (base.html drops its name when it is off screen) */
+/* Moving between pages cross-fades */
 @view-transition { navigation: auto; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }
-.site-nav [aria-current="page"] { view-transition-name: fx-here; }
-::view-transition-group(fx-here) { animation-duration: .5s; animation-timing-function: var(--ease-out); }
-::view-transition-old(fx-here), ::view-transition-new(fx-here) {
-    block-size: 100%; inline-size: auto; inset-inline: 0; margin-inline: auto;   /* unstretched, centred */
-}
 
 /* A bird's photo grows from its tile into the top of its page (js/effects.js).
    The new photo fades in over the old one, so the bird never blinks. */

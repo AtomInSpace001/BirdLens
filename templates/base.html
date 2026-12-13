@@ -51,59 +51,33 @@ document.documentElement.classList.add("fx-js");
 function fxShown(e) { if (e.target.tagName === "IMG") e.target.classList.add("fx-shown"); }
 document.addEventListener("load", fxShown, true);
 document.addEventListener("error", fxShown, true);
-// Between pages the "you are here" pill glides to its new link, but only when all of
-// it shows (on a phone the links scroll sideways, and the glide ignores that clipping)
-// and the loader isn't covering it; otherwise it just fades with the page
-function fxPill(e) {
-    var here = document.querySelector('.site-nav [aria-current="page"]');
-    if (!here || !e.viewTransition) return;
-    var r = here.getBoundingClientRect();
-    var row = here.closest(".site-links");
-    var v = row ? row.getBoundingClientRect() : { left: 0, right: window.innerWidth };
-    var shown = r.top >= 0 && r.bottom <= window.innerHeight
-        && r.left >= Math.max(v.left, 0) - 1 && r.right <= Math.min(v.right, window.innerWidth) + 1;
-    var covered = document.getElementById("page-loader").classList.contains("visible");
-    here.style.viewTransitionName = shown && !covered ? "" : "none";
-}
-window.addEventListener("pageswap", fxPill);
-window.addEventListener("pagereveal", fxPill);
 </script>
 
 <header class="site-nav">
     <nav class="site-nav-inner" aria-label="Main">
+        <span class="nav-pill" aria-hidden="true"></span>
         <a class="wordmark" href="{% url 'birds:home' %}"><img src="{% static 'img/lebird-mark.svg' %}" alt="" width="40" height="34"><span>Le<em>Bird</em></span></a>
         <ul class="site-links">
-            <li><a href="{% url 'birds:home' %}"{% if url_name == 'home' %} aria-current="page"{% endif %}>Plan a shoot</a></li>
-            <li><a href="{% url 'birds:map' %}"{% if url_name == 'map' %} aria-current="page"{% endif %}>Hotspot map</a></li>
-            <li><a href="{% url 'birds:bird_index' %}"{% if url_name == 'bird_index' %} aria-current="page"{% endif %}>Birds</a></li>
-            <li><a href="{% url 'photo_id:identify' %}"{% if app_name == 'photo_id' %} aria-current="page"{% endif %}>Photo ID</a></li>
-            <li><a href="{% url 'birds:migration' %}"{% if url_name == 'migration' %} aria-current="page"{% endif %}>Migration</a></li>
-            <li><a href="{% url 'birds:learn' %}"{% if url_name == 'learn' or url_name == 'learn_article' or url_name == 'ear_training' %} aria-current="page"{% endif %}>Learn</a></li>
+            {% include "partials/nav_links.html" %}
         </ul>
-        {% if user.is_authenticated %}
-        <a class="nav-account" href="{% url 'users:account' %}"{% if app_name == 'users' %} aria-current="page"{% endif %}>
-            {% icon "person" %}Account</a>
-        {% elif url_name != 'account_login' %}
-        <a class="nav-account" href="{% url 'account_login' %}{% if url_name != 'account_signup' and url_name != 'account_logout' %}?next={{ request.get_full_path|urlencode }}{% endif %}">
-            {% icon "person" %}Sign in</a>
-        {% endif %}
+        {% include "partials/nav_account.html" %}
+        <button type="button" class="nav-menu-btn" id="nav-open" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="nav-menu"><i></i><i></i></button>
     </nav>
 </header>
-<script>
-// On a phone the page links scroll sideways: centre this page's link, so its neighbours show too
-(function() {
-    var row = document.querySelector(".site-links");
-    var here = row && row.querySelector('a[aria-current="page"]');
-    if (!here) return;
-    function reveal() {
-        if (row.scrollWidth <= row.clientWidth) return;
-        var a = here.getBoundingClientRect(), r = row.getBoundingClientRect();
-        row.scrollLeft += (a.left + a.width / 2) - (r.left + r.width / 2);
-    }
-    reveal();
-    if (document.fonts) document.fonts.ready.then(reveal);
-})();
-</script>
+{# Narrow screens: the same links, full screen, opened from the header #}
+<dialog class="nav-menu" id="nav-menu" aria-label="Menu">
+    <div class="nav-menu-head">
+        <a class="wordmark" href="{% url 'birds:home' %}"><img src="{% static 'img/lebird-mark.svg' %}" alt="" width="40" height="34"><span>Le<em>Bird</em></span></a>
+        <button type="button" class="nav-menu-btn" id="nav-close" aria-label="Close the menu" autofocus><i></i><i></i></button>
+    </div>
+    <nav aria-label="Main">
+        <ul class="nav-menu-links">
+            {% include "partials/nav_links.html" %}
+        </ul>
+        {% include "partials/nav_account.html" %}
+    </nav>
+</dialog>
+<script src="{% static 'js/header.js' %}"></script>
 
 <main id="main" class="page{% block page_class %}{% endblock %}">
     {% if messages %}
