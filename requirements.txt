@@ -1,16 +1,16 @@
 # Runtime dependencies. Pinned to the versions in the local venv so CI tests
 # exactly what runs on your machine.
-Django==6.0.5
+Django==6.0.11
 requests==2.34.2
 duckdb==1.5.5
 pyproj==3.7.2
 asgiref==3.11.1
-sqlparse==0.5.5
+sqlparse==0.6.1
 tzdata==2026.2
-certifi==2026.5.20
+certifi==2026.11.20
 charset-normalizer==3.4.7
 idna==3.17
-urllib3==2.7.0
+urllib3==2.8.0
 
 # Local time zone (with daylight saving) for sun times
 timezonefinder==9.2.0
