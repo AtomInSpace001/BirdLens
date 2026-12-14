@@ -91,7 +91,7 @@ const bar = el(".site-nav-inner", {
         : what === ":focus-visible" ? links.find((a) => a.focused) || null : null,
     querySelectorAll: () => links});
 const header = el(".site-nav", {querySelector: () => bar});
-const opener = el("#nav-open"), closer = el("#nav-close");
+const opener = el("#nav-open", {focuses: 0, focus() { this.focuses++; }}), closer = el("#nav-close");
 const menu = el("#nav-menu", {open: false, showModal() { this.open = true; }, close() { this.open = false; this.fire("close"); }});
 const page = el("window");
 globalThis.window = globalThis;
@@ -170,12 +170,13 @@ class HeaderScriptTests(SimpleTestCase):
         """), [["Plan", "1"], False, ["Plan", "1"], True, "translate(200px, 8px)", ["Birds", "1"], False])
 
     def test_the_menu_opens_and_every_way_out_closes_it(self):
-        state = '[menu.open, opener.getAttribute("aria-expanded")]'
+        # Closed, the button has the focus again (Safari doesn't do that by itself)
+        state = '[menu.open, opener.getAttribute("aria-expanded"), opener.focuses]'
         for way in ('closer.fire("click")', 'menu.fire("cancel")', 'opener.offsetWidth = 0; page.fire("resize")',
                     'page.fire("pageshow", {persisted: true})'):
             with self.subTest(way):
                 self.assertEqual(self.run_js(f'opener.fire("click"); const out = [{state}]; {way}; out.push({state}); return out;'),
-                                 [[True, "true"], [False, "false"]])
+                                 [[True, "true", 0], [False, "false", 1]])
 
     def test_the_menu_stays_until_its_closing_animation_ends(self):
         self.assertEqual(self.run_js("""

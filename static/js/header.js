@@ -96,7 +96,10 @@
     opener.addEventListener("click", function() { menu.showModal(); opener.setAttribute("aria-expanded", "true"); });
     document.getElementById("nav-close").addEventListener("click", closeMenu);
     menu.addEventListener("cancel", function(e) { e.preventDefault(); closeMenu(); });   // Escape
-    menu.addEventListener("close", function() { opener.setAttribute("aria-expanded", "false"); });
+    menu.addEventListener("close", function() {
+        opener.setAttribute("aria-expanded", "false");
+        opener.focus({ preventScroll: true });   // Safari doesn't focus a tapped button, so it has nowhere to go back to
+    });
     // Widened until the links show again, or brought back by the Back button
     window.addEventListener("resize", function() { if (menu.open && !opener.offsetWidth) finish(); });
     window.addEventListener("pageshow", function(e) { if (e.persisted) { header.classList.remove("is-leaving"); finish(); rest(); } });
