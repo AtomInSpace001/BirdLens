@@ -1,4 +1,6 @@
 """What a deployment relies on: the health check and the deploy checks."""
+import os
+import runpy
 from unittest import mock
 
 from django.conf import settings
@@ -44,6 +46,21 @@ class DeployCheckTests(TestCase):
 
 
 class SettingsTests(TestCase):
+    def allowed_hosts(self, **env):
+        with mock.patch.dict(os.environ, {"DJANGO_SECRET_KEY": "for-this-test", **env}):
+            return runpy.run_path(str(settings.BASE_DIR / "config" / "settings.py"))["ALLOWED_HOSTS"]
+
+    def test_this_computer_always_works_in_debug_mode(self):
+        local = [".localhost", "127.0.0.1", "[::1]"]
+        self.assertEqual(self.allowed_hosts(DJANGO_DEBUG="1", DJANGO_ALLOWED_HOSTS=""), local)
+        self.assertEqual(self.allowed_hosts(DJANGO_DEBUG="1", DJANGO_ALLOWED_HOSTS="192.168.137.1"),
+                         ["192.168.137.1", *local])
+
+    def test_a_deployed_site_answers_only_to_its_own_names(self):
+        self.assertEqual(self.allowed_hosts(DJANGO_DEBUG="0", DJANGO_ALLOWED_HOSTS="birdlens.example.com"),
+                         ["birdlens.example.com"])
+        self.assertEqual(self.allowed_hosts(DJANGO_DEBUG="0", DJANGO_ALLOWED_HOSTS=""), [])
+
     def test_a_google_email_never_signs_into_an_existing_account_by_itself(self):
         self.assertFalse(settings.SOCIALACCOUNT_EMAIL_AUTHENTICATION)
 

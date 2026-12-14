@@ -42,8 +42,10 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("Set DJANGO_SECRET_KEY when DJANGO_DEBUG is off.")
     SECRET_KEY = "django-insecure-local-development-only-not-for-production"
 
-# Empty in debug mode means localhost only.
 ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS")
+if DEBUG:
+    # This computer always works, even with the variable set to try the app on a phone
+    ALLOWED_HOSTS += [".localhost", "127.0.0.1", "[::1]"]
 CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 
