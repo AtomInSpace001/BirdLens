@@ -1,0 +1,13 @@
+{% comment %}
+How to photograph the kinds of birds likely on a shoot or trip. Needs: kinds and
+more_kinds (birds.photo_advice.for_birds). The results page loads it as part of
+/results/birds/, and a trip's plan has it built in.
+{% endcomment %}
+<ul class="advice-kinds">{% for k in kinds %}{% include "partials/photo_advice_kind.html" %}{% endfor %}</ul>
+{% if more_kinds %}
+<details class="more-birds">
+    <summary><span class="when-closed">Show {{ more_kinds|length }} more {% if more_kinds|length == 1 %}kind{% else %}kinds{% endif %} of birds</span><span class="when-open">Show fewer</span></summary>
+    <ul class="advice-kinds">{% for k in more_kinds %}{% include "partials/photo_advice_kind.html" %}{% endfor %}</ul>
+</details>
+{% endif %}
+<p class="muted small notes-credit">LeBird field notes: general guidance for each kind of bird, so check what you see in the field. More in Learn: <a href="{% url 'birds:learn_article' 'camera-settings' %}">Camera settings for birds</a>, <a href="{% url 'birds:learn_article' 'light' %}">Light and timing</a>, <a href="{% url 'birds:learn_article' 'fieldcraft' %}">Finding and approaching birds</a>.</p>

@@ -97,6 +97,11 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
             self.assertEqual(params["target_date"], ["2026-12-06"])
             self.assertIn(int(params["radius"][0]), RADIUS_OPTIONS)
 
+    def test_says_where_to_stand_and_what_to_set(self):
+        response = self.get()
+        self.assertContains(response, "The low sun is in the southeast: keep it behind you and face northwest.")
+        self.assertContains(response, "1/1000 s for a still bird")
+
     def test_light_ribbon_data_is_embedded_as_json(self):
         html = self.get().content.decode()
         blob = re.search(r'<script id="gh-data" type="application/json">(.*?)</script>', html, re.S)
@@ -145,6 +150,13 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         suggestions = self.get().context["shoot_suggestions"]
         self.assertTrue(suggestions)
         self.assertNotIn(1, [s["priority"] for s in suggestions])
+
+    def test_a_thunderstorm_is_no_time_to_start_shooting(self):
+        self.assertContains(self.get(), "<dt>Start with</dt>")
+        self.mocks["get_weather"].return_value = {**WEATHER, "weather_code": 95, "condition": "Thunderstorm"}
+        response = self.get()
+        self.assertContains(response, "Thunderstorms are forecast, so stay indoors")
+        self.assertNotContains(response, "<dt>Start with</dt>")
 
     def test_the_weather_credits_open_meteo(self):
         # Its licence (CC BY 4.0) asks for a link beside the data
@@ -264,6 +276,17 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         names = {c["scientific_name"] for c in data["cards"]}
         self.assertEqual(names, {SWAN[0], ROBIN[0], MALLARD[0], BUNTING[0], HAWK[0]})
         self.assertEqual(data["total_species"], 5)
+
+    def test_says_how_to_photograph_the_birds_likely_here(self):
+        advice = self.get()["photo_advice"]
+        self.assertIn("Ducks, Geese, and Waterfowl", advice)
+        self.assertIn("How to approach them", advice)
+
+    def test_a_birds_name_cant_bring_html_into_the_advice(self):
+        self.mocks["fetch_recent_sightings"].return_value = [ebird_record("Anas evil", "<img src=x onerror=alert(1)>")]
+        advice = self.get()["photo_advice"]
+        self.assertIn("&lt;img", advice)
+        self.assertNotIn("<img", advice)
 
     def test_cards_are_ranked_by_expected_score(self):
         scores = [c["expected_score"] for c in self.get()["cards"]]
@@ -473,6 +496,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(data["cards"], [])
         self.assertEqual(data["total_species"], 0)
         self.assertEqual(data["rare_visitors"], [])
+        self.assertEqual(data["photo_advice"], "")
 
     def test_lists_at_most_five_unusual_visitors(self):
         extra = [ebird_record(f"Genus species{i}", f"Vagrant {i}") for i in range(8)]

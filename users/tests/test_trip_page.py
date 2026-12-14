@@ -28,9 +28,13 @@ def plan(**more):
              "birds": [{"sci": WILLET, "common": "Willet", "wanted": True, "share": "40%"}]}
     return {
         "wanted": [bird(WILLET, "Willet", place=place)], "more_wanted": [], "others": [bird(EAGLE, "Bald Eagle")],
+        "advice": {"start": "1/1000 s.", "bring": ["A beanbag"], "more_kinds": [], "kinds": [
+            {"about": "Shorebirds", "birds": ["Willet"], "more": 0, "settings": "1/1600 s.", "approach": "Get low.",
+             "ethics": "Never walk toward a flock."}]},
         "unlikely": [], "owls": False, "places": [place], "looked_miles": None, "total_species": 120, "data_note": "",
         "days": [{"date": date(2027, 5, 14), "sun": {"civil_dawn": "5:19 AM", "sunrise": "5:49 AM", "sunset": "8:03 PM"},
                   "weather": {}, "light": "", "forecast_from": "May 8",
+                  "advice": {"morning": "Face west.", "evening": "Face east.", "iso": "Expect ISO 1600."},
                   "morning": {"place": place, "birds": ["Willet", "Red Knot", "Bald Eagle"]},
                   "evening": {"place": place, "birds": ["Willet"]}}],
         **more,
@@ -110,6 +114,12 @@ class TripPlanTests(TripPageMixin, TestCase):
         self.assertContains(response, "Look for Willet, Red Knot and Bald Eagle.")
         self.assertContains(response, "The forecast for this day starts on May 8.")
         self.assertContains(response, "All 120 birds here")
+
+    def test_says_how_to_photograph_them(self):
+        response = self.get()
+        for words in ("Start with 1/1000 s.", "Shorebirds", "1/1600 s.", "Get low.", "Never walk toward a flock.",
+                      "A beanbag", "Face west.", "Face east.", "Expect ISO 1600."):
+            self.assertContains(response, words)
 
     def test_plans_for_wanted_birds_and_leaves_out_those_found_before(self):
         UserBird.objects.create(user=self.user, scientific_name=WILLET, common_name="Willet", saved=True)

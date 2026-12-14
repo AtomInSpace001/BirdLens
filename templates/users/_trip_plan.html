@@ -54,6 +54,18 @@ js/trip.js marks the found birds and, on the trip, puts the days first with toda
     {% endif %}
 </section>
 
+{% if plan.advice.kinds %}
+<section class="trip-sec" aria-labelledby="trip-photo-h">
+    <h2 class="heading" id="trip-photo-h">How to photograph them</h2>
+    <p class="trip-note">Start with {{ plan.advice.start }} Each day below says where to stand and what light to expect.</p>
+    {% include "partials/photo_advice_birds.html" with kinds=plan.advice.kinds more_kinds=plan.advice.more_kinds %}
+    {% if plan.advice.bring %}
+    <h3 class="subheading trip-sub">Worth bringing</h3>
+    <ul class="tips">{% for thing in plan.advice.bring %}<li>{{ thing }}</li>{% endfor %}</ul>
+    {% endif %}
+</section>
+{% endif %}
+
 <section class="trip-sec" aria-labelledby="trip-days-h">
     <h2 class="heading" id="trip-days-h">{% if plan.days|length == 1 %}Your day{% else %}Day by day{% endif %}</h2>
     <ol class="trip-days">
@@ -67,16 +79,21 @@ js/trip.js marks the found birds and, on the trip, puts the days first with toda
                 <p class="trip-weather">The forecast for this day starts on {{ d.forecast_from }}.</p>
                 {% endif %}
                 {% if d.light %}<p class="trip-weather">{{ d.light }}.</p>{% endif %}
+                {% if d.weather.insights %}<p class="trip-weather">{{ d.weather.insights|join:" " }}</p>{% endif %}
+                {% if d.advice.all_day %}<p class="trip-weather">{{ d.advice.all_day }}</p>{% endif %}
+                {% if d.advice.iso %}<p class="trip-weather">{{ d.advice.iso }}</p>{% endif %}
             </div>
             <div class="trip-outings">
                 <div class="trip-outing">
                     <h4>Morning{% if d.morning %} at {{ d.morning.place.name }}{% endif %}</h4>
                     {% if d.morning.birds %}<p>Look for {% include "users/_bird_names.html" with names=d.morning.birds %}.</p>{% endif %}
+                    {% if d.advice.morning %}<p>{{ d.advice.morning }}</p>{% endif %}
                     {% if d.sun.sunrise %}<dl class="trip-light"><dt>First light</dt><dd>{{ d.sun.civil_dawn|default:"—" }}</dd><dt>Sunrise</dt><dd>{{ d.sun.sunrise }}</dd><dt>Golden until</dt><dd>{{ d.sun.golden_morning_end|default:"—" }}</dd></dl>{% endif %}
                 </div>
                 <div class="trip-outing">
                     <h4>Evening{% if d.evening %} at {{ d.evening.place.name }}{% endif %}</h4>
                     {% if d.evening.birds %}<p>Look for {% include "users/_bird_names.html" with names=d.evening.birds %}.</p>{% endif %}
+                    {% if d.advice.evening %}<p>{{ d.advice.evening }}</p>{% endif %}
                     {% if d.sun.sunset %}<dl class="trip-light"><dt>Golden from</dt><dd>{{ d.sun.golden_evening_start|default:"—" }}</dd><dt>Sunset</dt><dd>{{ d.sun.sunset }}</dd><dt>Dark by</dt><dd>{{ d.sun.civil_dusk|default:"—" }}</dd></dl>{% endif %}
                 </div>
             </div>

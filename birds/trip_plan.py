@@ -7,7 +7,8 @@ oystercatcher, not its cardinals. The places are the eBird hotspots that
 together give the best chance of seeing those birds: each one added is the one
 that does most for the birds the others are likely to miss. Each day then has a
 place for its morning and one for its evening, matched to when the birds there
-are reported.
+are reported, and how to photograph them in that day's light and wind
+(photo_advice.py).
 
 users.views.trip_plan_view shows it. Nothing is stored: opening a trip works it
 out again.
@@ -17,7 +18,7 @@ from collections import Counter
 from datetime import date, timedelta
 from urllib.parse import quote
 
-from birds import views
+from birds import photo_advice, views
 from birds.field_guide import get_field_notes, percent, time_of_day_headline, time_of_day_reported
 from birds.services.solar import get_sun_times
 from birds.services.weather import FORECAST_DAYS, get_shoot_suggestions, get_weather
@@ -77,6 +78,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
     _add_times(birds, lat, lon, middle)
     places = [_place(h, birds, shares[h["loc_id"]], lat, lon) for h in hotspots]
     likely = {b["sci"] for b in birds}
+    plan_days = _days(days, places, birds, lat, lon)
 
     return {
         "wanted": [b for b in birds if b["wanted"]][:WANTED_SHOWN],
@@ -87,7 +89,12 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
         "owls": any(b["owl"] for b in birds),
         "places": places,
         "looked_miles": looked if looked > radius else None,
-        "days": _days(days, places, birds, lat, lon),
+        "days": plan_days,
+        "advice": {
+            "start": photo_advice.START,
+            **photo_advice.for_birds(birds),
+            "bring": photo_advice.to_bring(birds, [d["weather"] for d in plan_days]),
+        },
         "total_species": len(cards),
         "data_note": views._data_note(lat, lon, data),
     }
@@ -274,6 +281,7 @@ def _days(days: list, places: list[dict], birds: list[dict], lat: float, lon: fl
             "sun": {name: clock(mins[name]) for name in mins if mins[name] is not None},
             "weather": weather,
             "light": _light(sun, weather),
+            "advice": photo_advice.for_day(lat, day, weather),
             # Too far off for a forecast: the day it starts to have one
             "forecast_from": month_day(day - timedelta(days=FORECAST_DAYS - 1))
                              if day > date.today() + timedelta(days=FORECAST_DAYS - 1) else "",

@@ -4,7 +4,7 @@ from datetime import date
 from django.test import SimpleTestCase
 
 from core.dates import date_range
-from core.geo import compass_words
+from core.geo import compass_name, compass_words
 
 
 class DateRangeTests(SimpleTestCase):
@@ -25,3 +25,7 @@ class CompassWordsTests(SimpleTestCase):
                                 (46, -122, "south"), (46, -123.5, "southwest"), (47, -123, "west")):
             with self.subTest(words):
                 self.assertEqual(compass_words(47, -122, lat, lon), words)
+
+    def test_degrees_in_words(self):
+        self.assertEqual([compass_name(d) for d in (0, 22, 23, 180, 338, 360, 495)],
+                         ["north", "north", "northeast", "south", "north", "north", "southeast"])

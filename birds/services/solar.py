@@ -55,6 +55,25 @@ def _ha_for_elevation(lat_r: float, decl: float, elev_deg: float) -> float | Non
     return math.degrees(math.acos(cos_ha))
 
 
+def _declination(day: date) -> float:
+    """The sun's declination in radians, by a simple cosine approximation."""
+    return math.radians(-23.45 * math.cos(math.radians(360 / 365 * (day.timetuple().tm_yday + 10))))
+
+
+def get_sun_directions(lat: float, day: date) -> tuple[float, float] | None:
+    """Which way the low sun is halfway through the morning's golden hour and
+    the evening's, in degrees clockwise from north. None where it never is:
+    in a polar night, or a summer with no sunset."""
+    lat_r, decl = math.radians(lat), _declination(day)
+    for degrees_up in (3.0, -0.833):   # in an Alaskan winter it hardly gets above the horizon
+        up = math.radians(degrees_up)
+        cos_direction = (math.sin(decl) - math.sin(lat_r) * math.sin(up)) / (math.cos(lat_r) * math.cos(up))
+        if abs(cos_direction) <= 1:
+            morning = math.degrees(math.acos(cos_direction))
+            return morning, 360 - morning
+    return None
+
+
 def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
     """
     Returns photographer-oriented sun times for the given location and date,
@@ -68,8 +87,7 @@ def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
         # True when the offset came from the real time zone, so it includes DST
         tz_known = _local_timezone(lat, lon) is not None
 
-        # Solar declination (degrees) — simple cosine approximation
-        decl = math.radians(-23.45 * math.cos(math.radians(360 / 365 * (doy + 10))))
+        decl = _declination(target_date)
 
         # Equation of time (Spencer formula, minutes)
         B = math.radians(360 / 365 * (doy - 81))

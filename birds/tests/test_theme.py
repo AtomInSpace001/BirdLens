@@ -58,6 +58,15 @@ class FontTests(TestCase):
                 self.assertIn("SIL OPEN FONT LICENSE", licence.read_text(encoding="utf-8").upper())
 
 
+class FoldTests(SimpleTestCase):
+    def test_a_fold_changes_only_its_own_label(self):
+        # An open fold once made the closed ones inside it say "Show less"
+        rules = re.findall(r"[^{},]*\.more-birds[^{},]*\.when-(?:open|closed)", stylesheet())
+        self.assertEqual(len(rules), 3)
+        for rule in rules:
+            self.assertRegex(rule, r"\.more-birds(\[open\])? > summary \.when-")
+
+
 class ColourTokenTests(SimpleTestCase):
     def test_every_token_a_page_uses_is_defined(self):
         sources = {"birdlens.css": stylesheet()}

@@ -1,0 +1,11 @@
+{% comment %}One kind of bird. Needs: k (birds.photo_advice.for_birds).{% endcomment %}
+<li class="advice-kind">
+    <p class="advice-about">{{ k.about }}</p>
+    {% if k.birds %}<p class="muted small">{{ k.birds|join:", " }}{% if k.more > 0 %} and {{ k.more }} more{% endif %}</p>{% endif %}
+    <p class="advice-settings">{{ k.settings }}</p>
+    <details class="more-birds">
+        <summary><span class="when-closed">How to approach them</span><span class="when-open">Show less</span></summary>
+        <p>{{ k.approach }}</p>
+        <p><b>Bird first:</b> {{ k.ethics }}</p>
+    </details>
+</li>

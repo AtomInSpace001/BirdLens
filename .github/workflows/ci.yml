@@ -65,7 +65,7 @@ jobs:
           - feature: Best places (where to go)
             tests: sightings.tests.test_best_places sightings.tests.test_build_hotspot_names
           - feature: Trip plan
-            tests: birds.tests.test_trip_plan
+            tests: birds.tests.test_trip_plan birds.tests.test_photo_advice
           - feature: Sun and weather
             tests: birds.tests.test_conditions
           - feature: Scoring and ranking

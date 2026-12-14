@@ -8,7 +8,7 @@ Pick a place and a day, and LeBird ranks the birds you're likely to see, shows w
 
 Photo ID names the bird in a photo, and can sort a whole folder of photos into a folder for each bird.
 
-Save a search as a trip, of up to 14 days, and LeBird plans it: the birds on your Want to see list that are likely there, the best ones you haven't found yet, up to three hotspots to see them at, and each day's light, weather, and places for the morning and evening. The browser keeps a copy, so the plan opens without a signal, and birds you mark as found there are saved when the signal's back. LeBird can also find the birds in the trip's photos. The plan needs the hotspot files below to choose places, and the copy needs the site to be on https (or localhost).
+Save a search as a trip, of up to 14 days, and LeBird plans it: the birds on your Want to see list that are likely there, the best ones you haven't found yet, up to three hotspots to see them at, and each day's light, weather, and places for the morning and evening. Both a search and a trip say how to photograph the birds: which way to face for the sun and the wind, what ISO to expect, and settings and approach for the kinds of birds likely there. The browser keeps a copy, so the plan opens without a signal, and birds you mark as found there are saved when the signal's back. LeBird can also find the birds in the trip's photos. The plan needs the hotspot files below to choose places, and the copy needs the site to be on https (or localhost).
 
 Signing in is optional. An account keeps the birds you've found and want to see, your saved trips, and your searched places on every device. Mark a bird from its page, or from its card in the results: rest the pointer on the card and it opens to show the buttons.
 

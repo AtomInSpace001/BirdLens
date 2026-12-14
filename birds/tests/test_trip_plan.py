@@ -118,6 +118,14 @@ class PlacesTests(PlanMixin, SimpleTestCase):
                ("L3", "American Robin"): 90, ("L4", "Red Knot"): 900, ("L5", "Red Knot"): 250}
     times = {"Willet": "late", "Red Knot": "early"}
 
+    def test_each_day_says_where_to_stand_and_the_plan_how_to_photograph_its_birds(self):
+        plan = self.plan(wanted=[KNOT], days=2)
+        for day in plan["days"]:
+            self.assertIn("keep it behind you", day["advice"]["morning"])
+            self.assertIn("ISO", day["advice"]["iso"])
+        self.assertEqual({name for kind in plan["advice"]["kinds"] for name in kind["birds"]}, {"Willet", "Red Knot", "American Robin"})
+        self.assertIn("kneel", plan["advice"]["bring"][0])
+
     def test_each_place_is_there_for_birds_the_others_miss(self):
         plan = self.plan(wanted=[KNOT])
         self.assertEqual([p["name"] for p in plan["places"]], ["Marsh Road", "The Jetty", "Town Park"])
@@ -161,7 +169,7 @@ class PlacesTests(PlanMixin, SimpleTestCase):
 class NoPlacesTests(PlanMixin, SimpleTestCase):
     cards = [card(WILLET)]
     rates = {WILLET: 0.2}
-    weather = {"cloud_cover": 85, "weather_code": 3, "wind_mph": 5, "rain_prob": 10}
+    weather = {"cloud_cover": 85, "weather_code": 3, "wind_mph": 5, "wind_degrees": 0, "rain_prob": 10, "temperature_f": 60}
 
     def test_no_hotspots_with_checklists_still_plans_the_days(self):
         self.hotspots = {"L1": spot("Marsh Road")}
@@ -178,6 +186,13 @@ class NoPlacesTests(PlanMixin, SimpleTestCase):
 
     def test_the_weather_says_what_it_does_to_the_light(self):
         self.assertTrue(self.plan()["days"][0]["light"].startswith("All day: "))
+
+    def test_a_thunderstorm_says_stay_indoors_not_where_to_stand(self):
+        self.weather = {**self.weather, "weather_code": 95}
+        with mock.patch("birds.trip_plan.get_weather", return_value=self.weather):
+            day = self.plan()["days"][0]
+        self.assertIn("stay indoors", day["light"])
+        self.assertEqual(day["advice"], {})
 
 
 class ForecastTests(PlanMixin, SimpleTestCase):

@@ -50,6 +50,21 @@ class SunTimesTests(SimpleTestCase):
         self.assertRegex(times["golden_morning"], r"^\d{1,2}:\d{2} AM – \d{1,2}:\d{2} AM$")
         self.assertRegex(times["golden_evening"], r"^\d{1,2}:\d{2} PM – \d{1,2}:\d{2} PM$")
 
+    def test_the_low_suns_direction(self):
+        # On a flat horizon it rises where cos(direction) = sin(declination) / cos(latitude), and by the middle of
+        # golden hour it has moved a few degrees south
+        for day, declination in ((date(2026, 12, 21), -23.44), (date(2026, 6, 21), 23.44)):
+            rises = math.degrees(math.acos(math.sin(math.radians(declination)) / math.cos(math.radians(47.6))))
+            morning, evening = solar.get_sun_directions(47.6, day)
+            self.assertTrue(rises < morning < rises + 8, (day, morning))
+            self.assertAlmostEqual(morning + evening, 360)
+        # At an equinox it rises due east everywhere
+        self.assertAlmostEqual(solar.get_sun_directions(0, date(2026, 3, 22))[0], 90, delta=1)
+        self.assertAlmostEqual(solar.get_sun_directions(38.9, date(2026, 3, 22))[0], 92.4, delta=1)
+        # Polar night, and a sun that never gets low
+        for day in (date(2026, 12, 21), date(2026, 6, 21)):
+            self.assertIsNone(solar.get_sun_directions(SVALBARD[0], day))
+
     def test_winter_days_are_shorter(self):
         winter = sun(CAPE_MAY, date(2026, 12, 21), offset=-5)["_mins"]
         summer = sun(CAPE_MAY, date(2026, 6, 21), offset=-5)["_mins"]

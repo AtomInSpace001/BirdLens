@@ -67,6 +67,7 @@ WEATHER = {
     "cloud_cover": 50,
     "wind_mph": 6,
     "wind_direction": "NE",
+    "wind_degrees": 45,
     "temperature_f": 48,
     "feels_like_f": 45,
     "humidity": 70,

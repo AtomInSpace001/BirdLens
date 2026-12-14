@@ -122,6 +122,23 @@
 </section>
 {% endif %}
 
+{# ── Photography advice: where to stand now, the birds' part once they've loaded ── #}
+<section class="card shoot-advice" aria-labelledby="advice-h">
+    <h2 class="heading" id="advice-h">How to photograph it</h2>
+    <dl class="photo-notes">
+        {% if advice.all_day %}<dt>All day</dt><dd>{{ advice.all_day }}</dd>{% endif %}
+        {% if advice.morning %}<dt>Morning</dt><dd>{{ advice.morning }}</dd>{% endif %}
+        {% if advice.evening %}<dt>Evening</dt><dd>{{ advice.evening }}</dd>{% endif %}
+        {% if advice.iso %}<dt>Start with</dt><dd>{{ advice.start }} {{ advice.iso }}</dd>
+        {% else %}<dt>All day</dt><dd>Thunderstorms are forecast, so stay indoors or in your car until they've passed.</dd>{% endif %}
+    </dl>
+    {# Open to begin with, except on a phone, where it would push the birds far down #}
+    <details class="more-birds" id="advice-birds" hidden>
+        <summary><span class="when-closed">Settings for the birds likely here</span><span class="when-open">Hide the settings for birds here</span></summary>
+        <div id="advice-kinds"></div>
+    </details>
+</section>
+
 {# ── About this place: filled from /results/place/ without holding up the birds ── #}
 <section class="place-section card" id="place-profile" aria-labelledby="place-h" aria-busy="true">
     <div class="place-head">
@@ -629,6 +646,12 @@ document.addEventListener("DOMContentLoaded", function() {
                 dataNotice.hidden = false;
             }
             if (data.rare_visitors && data.rare_visitors.length) renderUnusual(data.rare_visitors);
+            if (data.photo_advice) {
+                var adviceBox = document.getElementById("advice-birds");
+                document.getElementById("advice-kinds").innerHTML = data.photo_advice;
+                adviceBox.open = window.matchMedia("(min-width: 761px)").matches;
+                adviceBox.hidden = false;
+            }
 
             if (!pool.length) {
                 noMore.textContent = "No species records here yet. Try a wider radius.";

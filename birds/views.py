@@ -10,6 +10,7 @@ from urllib.parse import quote, urlencode
 from django.core.cache import cache
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.cache import patch_cache_control
 from django.views.decorators.cache import cache_control
@@ -42,6 +43,7 @@ from birds.field_guide import (
     time_of_day_summary,
     time_of_day_where,
 )
+from birds.photo_advice import START, for_birds, for_day, shoot_subjects
 from birds.services.news import get_headlines
 from birds.services.solar import get_sun_times
 from birds.services.sounds import get_sounds
@@ -592,6 +594,7 @@ def results_view(request):
         "weather": weather,
         "weather_note": "" if weather.get("photo_quality") else _weather_note(target_date),
         "shoot_suggestions": shoot_suggestions,
+        "advice": {"start": START, **for_day(lat, target_date, weather)},
         "filter_categories": [("all", "All"), *GROUPS],
         "ear_training_url": reverse("birds:ear_training") + "?" + _search_query({
             "lat": lat, "lon": lon, "display_name": display_name, "radius": radius, "target_date": target_date,
@@ -645,6 +648,9 @@ def birds_data_view(request):
         "cards":         cards,
         "total_species": len(cards),
         "rare_visitors": rare_visitors[:5],
+        # How to photograph the kinds of birds likely here, as HTML
+        "photo_advice": render_to_string("partials/photo_advice_birds.html", for_birds(shoot_subjects(cards)))
+                        if cards else "",
         # False for trips far from today: ranks then come from past years only
         "uses_recent_sightings": data.uses_recent,
         # Warns when the ranking rests on little data, or the place is outside the lower 48

@@ -229,7 +229,7 @@ def get_shoot_suggestions(sun_times: dict, cloud_cover: int, weather_code: int,
             "label": "All day",
             "time_range": f"{clock(sr)} – {clock(ss)}",
             "priority": 2,
-            "note": "Flat even light — raise ISO (3200+) to keep 1/1000s+ shutter for flight shots",
+            "note": "Flat, even light, with no harsh shadows to wait out",
         })
 
     if wind_mph >= WINDY_MPH or rain_prob >= RAIN_LIKELY_PCT:
@@ -355,6 +355,7 @@ def _described(weather_code: int, cloud_cover: int, wind_kmh: float, wind_dir: i
         "cloud_cover":    cloud_cover,
         "wind_mph":       wind_mph,
         "wind_direction": _wind_compass(wind_dir),
+        "wind_degrees":   wind_dir,
         "temperature_f":  temp_f,
         "feels_like_f":   feels_f,
         "humidity":       humidity,
