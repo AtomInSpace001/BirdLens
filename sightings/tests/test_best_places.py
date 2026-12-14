@@ -134,9 +134,12 @@ class GetBestPlacesTests(FilesMixin, SimpleTestCase):
 
     def test_closed_names(self):
         for name in ("Fort Hood--West Range Central (Limited access)", "Lake X (restricted access)",
-                     "Smith Farm (private property)", "Refuge (access by permit only)", "No Access Rd. (no public access)"):
+                     "Smith Farm (private property)", "Refuge (access by permit only)", "No Access Rd. (no public access)",
+                     "Water Gardens (permanently closed)", "Woods (TEMPORARILY CLOSED)", "Old Power Plant (closed)",
+                     "Sewage Ponds (closed for construction)"):
             self.assertTrue(bp.CLOSED.search(name), name)
-        for name in ("Conowingo Dam", "Access Point Park", "Jasper-Pulaski FWA--Sandhill Crane Viewing Area"):
+        for name in ("Conowingo Dam", "Access Point Park", "Jasper-Pulaski FWA--Sandhill Crane Viewing Area",
+                     "ChesLen Preserve (closed Thursdays)"):
             self.assertFalse(bp.CLOSED.search(name), name)
 
     def test_without_the_names_file_there_are_no_places(self):

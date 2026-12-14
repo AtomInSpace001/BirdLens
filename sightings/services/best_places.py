@@ -32,10 +32,12 @@ SHOWN = 6
 MIN_APART_KM = 60      # a hotspot this close to a better one is the same trip
 WINDOW_SHARE = 0.75    # a hotspot's best weeks: those around its peak at this share of it or more
 # eBird's names mark hotspots the public can't simply visit: "(Limited access)",
-# "(restricted access)", "Private property", "access by permit only"
+# "(restricted access)", "Private property", "access by permit only", "(permanently closed)".
+# Not those closed on some days of the week: their names say which
 CLOSED = re.compile(
     r"\b(limited|restricted|no public|no)\s+access\b|\baccess\s+(is\s+)?(limited|restricted|by permit)"
-    r"|\bpermit\s+(only|required)\b|\bprivate\b|\bclosed to (the )?public\b",
+    r"|\bpermit\s+(only|required)\b|\bprivate\b|\bclosed to (the )?public\b"
+    r"|\b(permanently|temporarily|access)\s+closed\b|\bclosed\s+(indefinitely|for construction)\b|\(closed\)",
     re.IGNORECASE,
 )
 # Each bird's answer, not its whole ranking: a common bird's runs to 10,000 hotspots
