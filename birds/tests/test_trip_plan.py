@@ -50,6 +50,7 @@ class PlanMixin:
         for target, stub in {
             "birds.views._score_species": {"return_value": data},
             "birds.views._ranked_cards": {"return_value": self.cards},
+            "birds.views.get_taxonomy": {"return_value": {}},
             "birds.trip_plan.hotspot_names": {"return_value": self.hotspots},
             "birds.trip_plan.get_rates_at": {"new": self.rates_at},
             "birds.trip_plan.get_national_shares": {"return_value": self.national},
