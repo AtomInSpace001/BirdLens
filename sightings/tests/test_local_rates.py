@@ -8,6 +8,7 @@ from core.dates import iso_week
 from core.testing import DataFolderMixin, write_parquet
 from sightings.services import local_rates
 from sightings.services.local_rates import (
+    get_area_rates,
     get_local_rates,
     get_local_squares,
     get_local_year,
@@ -59,7 +60,8 @@ class LocalDataTestCase(DataFolderMixin, SimpleTestCase):
 
     def setUp(self):
         super().setUp()
-        self.start_clean(local_rates, _cache={}, _year_cache={}, _species=None, _national=None, _wide_cache={})
+        self.start_clean(local_rates, _cache={}, _year_cache={}, _species=None, _national=None, _wide_cache={},
+                         _area_cache={})
         # Every search here is from the middle of cell (5, 7)
         patcher = mock.patch.object(local_rates, "_to_albers", return_value=CENTRE)
         patcher.start()
@@ -375,3 +377,64 @@ class LocalSquaresTests(LocalDataTestCase):
             self.assertIs(get_local_squares(*WEST_LAFAYETTE, ["American Robin"], self.wk), first)
         reopen.assert_not_called()
 
+
+class AreaRatesTests(LocalDataTestCase):
+    """A place with few checklists that week uses the area around it. Cells 1 to 2
+    steps from (5, 7) are within 30 miles; 5 steps away is 90 km, within 75."""
+
+    def write(self, checklists, reports):
+        self.write_parquet("denom20.parquet", "cx INTEGER, cy INTEGER, wk BIGINT, checklists BIGINT", checklists)
+        self.write_parquet(
+            "rates20.parquet",
+            "species VARCHAR, cx INTEGER, cy INTEGER, wk INTEGER, detections INTEGER, checklists INTEGER", reports)
+
+    def area(self):
+        return get_area_rates(*WEST_LAFAYETTE, 3, DAY)
+
+    def test_stops_at_the_first_area_with_enough(self):
+        wk = self.wk
+        self.write(
+            [(5, 7, wk, 6), (7, 7, wk, 54), (10, 7, wk, 5000)],
+            [("Rough-legged Hawk", 5, 7, wk, 3, 6), ("Rough-legged Hawk", 7, 7, wk, 15, 54),
+             ("Mallard", 10, 7, wk, 4000, 5000)])
+        miles, rates, here = self.area()
+        self.assertEqual(miles, 30)
+        hawk = rates["Rough-legged Hawk"]
+        self.assertEqual((hawk["area_rate"], hawk["checklists"]), (18 / 60, 60))
+        self.assertEqual((hawk["own_detections"], hawk["own_checklists"]), (3, 6))
+        # 3 of its own 6, and the area's 30% as 10 more
+        self.assertAlmostEqual(hawk["rate"], (3 + 10 * 0.3) / 16)
+        self.assertEqual(rates["Mallard"]["rate"], 0.0)  # only further out
+        self.assertEqual(here, {"Rough-legged Hawk"})
+
+    def test_looks_further_where_the_first_area_has_too_few(self):
+        wk = self.wk
+        self.write([(5, 7, wk, 6), (10, 7, wk, 94)], [("Mallard", 10, 7, wk, 50, 94)])
+        miles, rates, _ = self.area()
+        self.assertEqual((miles, rates["Mallard"]["area_rate"]), (75, 0.5))
+
+    def test_the_more_checklists_a_place_has_the_more_its_own_count(self):
+        wk = self.wk
+        self.write([(5, 7, wk, 40), (6, 7, wk, 160)], [("Sage Thrasher", 5, 7, wk, 20, 40)])
+        _, rates, _ = self.area()
+        self.assertEqual(rates["Sage Thrasher"]["area_rate"], 0.1)
+        self.assertAlmostEqual(rates["Sage Thrasher"]["rate"], (20 + 1) / 50)
+
+    def test_birds_of_the_place_come_from_any_week(self):
+        wk = self.wk
+        self.write(
+            [(5, 7, wk + 20, 9), (6, 7, wk, 100)],
+            [("Sharp-tailed Grouse", 5, 7, wk + 20, 2, 9), ("Sharp-tailed Grouse", 6, 7, wk, 12, 100),
+             ("Canvasback", 6, 7, wk, 30, 100)])
+        _, rates, here = self.area()
+        self.assertEqual(here, {"Sharp-tailed Grouse"})
+        self.assertAlmostEqual(rates["Canvasback"]["rate"], 0.3)  # about then, but not known to live here
+
+    def test_undercounted_birds_are_left_out(self):
+        self.write([(6, 7, self.wk, 100)], [("Rock Pigeon", 6, 7, self.wk, 1, 100), ("Mallard", 6, 7, self.wk, 1, 100)])
+        self.assertEqual(set(self.area()[1]), {"Mallard"})
+
+    def test_no_answer_without_enough_anywhere_or_without_the_files(self):
+        self.assertIsNone(self.area())
+        self.write([(6, 7, self.wk, 49)], [("Mallard", 6, 7, self.wk, 1, 49)])
+        self.assertIsNone(self.area())

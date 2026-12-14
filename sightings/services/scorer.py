@@ -38,6 +38,10 @@ def compute_expected_scores(
                           Weight shifts from iNat (at 10 ck) to local (at 50 ck).
       < 10 / no data   → iNat percentile rank only (observer-bias-corrected,
                           same as original behavior).
+      Callers give a thin place rates that also count the area around it,
+      marked "borrowed" (local_rates.get_area_rates), so the last two tiers
+      are mostly for places outside the lower 48. Borrowed rates score like
+      local ones, but don't make a score's confidence High by themselves.
 
       iNat keeps at least INAT_MIN_WEIGHT (10 of the 75 points) wherever local
       data is used, as a small boost for birds people photograph, unless no
@@ -152,7 +156,7 @@ def compute_expected_scores(
         expected = weights["local"] * local_rate + weights["inat"] * inat_signal + weights["recent"] * r
 
         # ── Confidence ───────────────────────────────────────────────────────
-        has_strong_local = local and local_ck >= 50
+        has_strong_local = local and local_ck >= 50 and not local.get("borrowed")
         has_any_baseline = orig_b > 0 or local_rate > 0
         if has_strong_local or (has_any_baseline and orig_r > 0):
             confidence = "High"

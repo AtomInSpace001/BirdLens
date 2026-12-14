@@ -108,6 +108,7 @@ class StubbedSourcesMixin:
     inat_season: list = []
     local_rates: dict = {}
     local_checklists: int | None = None   # None: no local data files
+    area_rates: tuple | None = None       # get_area_rates' answer, for places with few checklists
     taxonomy: dict = {}
     sounds: dict | None = None        # get_sounds' answer
     wiki_sections: dict | None = None  # get_wiki_sections' answer
@@ -139,6 +140,8 @@ class StubbedSourcesMixin:
             "fetch_species_counts": {"return_value": (list(self.inat_all), list(self.inat_season))},
             "get_local_rates": {"return_value": dict(self.local_rates)},
             "get_local_checklists": {"return_value": self.local_checklists},
+            "get_area_rates": {"return_value": self.area_rates},
+            "species_counts": {"return_value": []},
             "get_taxonomy": {"return_value": dict(self.taxonomy)},
             "get_sun_times": {"return_value": SUN_TIMES},
             "get_weather": {"return_value": WEATHER},

@@ -81,7 +81,10 @@ from core.geo import KM_PER_MILE, on_map
 from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
 from sightings.services.local_rates import (
+    MIN_WEEK_CHECKLISTS,
     RENAMED,
+    WIDE_MILES,
+    get_area_rates,
     get_local_checklists,
     get_local_rates,
     get_local_squares,
@@ -220,7 +223,7 @@ SHORT_PART_LABELS = {
 }
 
 
-def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: float,
+def _score_parts(scores: dict, card: dict, inat_info: dict, data: "_ScoredSpecies", lat: float, lon: float,
                  radius_km: int, target_date: date) -> dict:
     """How a bird's score adds up, one row per source, for its page.
 
@@ -237,8 +240,14 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
     local_ck = scores["local_checklists"]
     if local_ck:
         if weights["local"] > 0:
-            add("eBird checklists, past years", _local_share(scores["local_rate"], local_ck),
-                scores["local_rate"], weights["local"])
+            local = data.local_rates.get(card["scientific_name"], {})
+            if local.get("borrowed"):
+                share = f"{_local_share(local['area_rate'], local_ck)} within {data.area_miles} miles"
+                if local["own_checklists"]:
+                    share += f", and {local['own_detections'] or 'none'} of the {local['own_checklists']} here"
+            else:
+                share = _local_share(scores["local_rate"], local_ck)
+            add("eBird checklists, past years", share, scores["local_rate"], weights["local"])
         else:
             add("eBird checklists, past years",
                 f"Only {local_ck} checklists near here, too few to count")
@@ -286,7 +295,9 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, lat: float, lon: flo
         row["weight"] = f"{row['weight'] * 100:.0f}%" if row["counted"] else "not counted"
 
     local_note = ""
-    if local_ck:
+    if local_ck and data.area_miles:
+        local_note = _borrowed_note(data, local_ck)
+    elif local_ck:
         start, end = week_window(target_date)
         n = len(searched_cells(lat, lon, radius_km))
         where = ("the 12-mile grid square your search falls in" if n == 1
@@ -324,11 +335,15 @@ class _ScoredSpecies:
     uses_recent: bool
     local_checklists: int | None = None   # past years' checklists here; None without the data
     inat_records: int = 0                 # iNaturalist records within the radius, all time
+    # Too few checklists here at this time of year: how far around it also counted, and how many
+    area_miles: int | None = None
+    area_checklists: int = 0
 
 
-# Below both, a place has too few records to rank birds with any confidence
-THIN_CHECKLISTS = 50
+# Below this and MIN_WEEK_CHECKLISTS, a place has too few records to rank birds with any confidence
 THIN_INAT_RECORDS = 200
+# About the first three screens of a search's birds: none should lack a photo that exists
+FIRST_SHOWN = 24
 
 
 def _in_lower_48(lat: float, lon: float) -> bool:
@@ -339,6 +354,14 @@ def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
+def _borrowed_note(data: _ScoredSpecies, checklists: int) -> str:
+    """Says that a thin place's shares also count the area around it."""
+    n = data.local_checklists
+    own = f"only {_plural(n, 'eBird checklist')}" if n else "no eBird checklists"
+    return (f"There {'is' if n == 1 else 'are'} {own} near here for this time of year, so LeBird also "
+            f"counts the {checklists:,} within {data.area_miles} miles to judge which birds are around.")
+
+
 def _data_note(lat: float, lon: float, data: _ScoredSpecies) -> str:
     """A warning for places where the ranking rests on little data, else ""."""
     if data.local_checklists is None:
@@ -347,7 +370,9 @@ def _data_note(lat: float, lon: float, data: _ScoredSpecies) -> str:
         return ("The eBird checklists LeBird uses for past years cover the lower 48 states only, "
                 "so scores here come from iNaturalist and recent sightings. Compare birds within "
                 "this search, not with scores for other places.")
-    if data.local_checklists < THIN_CHECKLISTS and data.inat_records < THIN_INAT_RECORDS:
+    if data.area_miles:
+        return _borrowed_note(data, data.area_checklists)
+    if data.local_checklists < MIN_WEEK_CHECKLISTS and data.inat_records < THIN_INAT_RECORDS:
         return (f"Very little birding data near here ({_plural(data.local_checklists, 'eBird checklist')} "
                 f"for this time of year and {_plural(data.inat_records, 'iNaturalist record')}), "
                 "so this ranking is rough. A wider radius may help.")
@@ -365,17 +390,54 @@ def _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_h
     """
     try:
         raw = get_local_rates(lat, lon, radius_km, target_date)
-        if not raw:
-            return {}
-        taxonomy = get_taxonomy()
-        rates = {}
-        for common_name, local in raw.items():
-            sci_name = taxonomy.get(common_name) or RENAMED.get(common_name)
-            if sci_name and (local["rate"] > 0 or sci_name in expected_here):
-                rates[sci_name] = {**local, "common_name": common_name}
-        return rates
+        return _by_scientific_name(raw, expected_here) if raw else {}
     except Exception:
         return {}
+
+
+def _by_scientific_name(raw: dict, expected_here, here=None) -> dict:
+    """Rates by the dataset's common names as rates by scientific name, for the
+    birds to list: those reported (with here, only those ever reported in it)
+    and those already expected."""
+    taxonomy = get_taxonomy()
+    rates = {}
+    for common_name, local in raw.items():
+        sci_name = taxonomy.get(common_name) or RENAMED.get(common_name)
+        reported = local["rate"] > 0 and (here is None or common_name in here)
+        if sci_name and (reported or sci_name in expected_here):
+            rates[sci_name] = {**local, "common_name": common_name}
+    return rates
+
+
+def _borrowed_rates(lat, lon, radius_km, target_date, expected_here) -> tuple[int | None, int, dict]:
+    """For a place with too few checklists at this time of year: (miles, checklists,
+    rates by scientific name) of the area around it, or (None, 0, {})."""
+    try:
+        area = get_area_rates(lat, lon, radius_km, target_date)
+        if area:
+            miles, raw, here = area
+            rates = _by_scientific_name(raw, expected_here, here)
+            if rates:
+                return (miles, next(iter(rates.values()))["checklists"],
+                        {sci: {**r, "borrowed": True} for sci, r in rates.items()})
+    except Exception:
+        logger.warning("Couldn't read the checklists around a thin place", exc_info=True)
+    return None, 0, {}
+
+
+def _add_area_birds(inat_meta: dict, expected: dict, lat, lon) -> bool:
+    """Where one of the likeliest birds has no iNaturalist record here to take a photo
+    from, give the birds without one their photo and links from its records for
+    miles around, in one request. False if it couldn't be asked."""
+    missing = expected.keys() - inat_meta.keys()
+    if not missing.intersection(sorted(expected, key=lambda sci: expected[sci]["expected"], reverse=True)[:FIRST_SHOWN]):
+        return True
+    try:
+        around = get_inat_metadata(species_counts(lat, lon, round(WIDE_MILES[-1] * KM_PER_MILE)))
+    except Exception:
+        return False
+    inat_meta.update({sci: {**around[sci], "local_count": 0} for sci in missing & around.keys()})
+    return True
 
 
 def _local_checklists(lat, lon, radius_km, target_date) -> int | None:
@@ -413,9 +475,15 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
 
     baseline = compute_baseline_score(inat_all, inat_season)
     recent = compute_recent_score(ebird_records)
-    local_rates = _local_rates_by_scientific_name(
-        lat, lon, radius_km, target_date, expected_here=set(baseline) | set(recent),
-    )
+    expected_here = set(baseline) | set(recent)
+    local_checklists = _local_checklists(lat, lon, radius_km, target_date)
+    area_miles, area_checklists, local_rates = None, 0, {}
+    if _in_lower_48(lat, lon) and local_checklists is not None and local_checklists < MIN_WEEK_CHECKLISTS:
+        # iNaturalist mostly knows the birds of the months people visit: left to it,
+        # a December list for the Montana badlands was led by summer's birds
+        area_miles, area_checklists, local_rates = _borrowed_rates(lat, lon, radius_km, target_date, expected_here)
+    if not local_rates:
+        local_rates = _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_here)
     expected = compute_expected_scores(
         baseline,
         recent,
@@ -423,13 +491,16 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         recency_weight=recency_weight,
     )
     inat_meta = get_inat_metadata(inat_all)
-    has_photos = add_usable_photos(inat_meta)
+    looked_around = _add_area_birds(inat_meta, expected, lat, lon)
+    has_photos = add_usable_photos(inat_meta) and looked_around
     result = _ScoredSpecies(
         expected=expected,
         ebird_meta=get_ebird_metadata(ebird_records),
         inat_meta=inat_meta,
         local_rates=local_rates,
-        local_checklists=_local_checklists(lat, lon, radius_km, target_date),
+        local_checklists=local_checklists,
+        area_miles=area_miles,
+        area_checklists=area_checklists,
         inat_records=sum(r.get("count", 0) for r in inat_all),
         uses_recent=uses_recent,
     )
@@ -620,7 +691,7 @@ def species_detail_view(request, scientific_name):
             **card,
             "taxon_id": inat_info.get("taxon_id"),
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
-            "score_parts": _score_parts(scores, card, inat_info, lat, lon, radius_km, target_date) if scores else None,
+            "score_parts": _score_parts(scores, card, inat_info, data, lat, lon, radius_km, target_date) if scores else None,
         })
         if not inat_info:
             # Not among this place's birds (a place picked on its own page, say

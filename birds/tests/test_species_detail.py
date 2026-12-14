@@ -241,6 +241,22 @@ class SpeciesPageMatchesListTests(StubbedSourcesMixin, TestCase):
         self.assertIn(f"{start.strftime('%B')} {start.day} to {end.strftime('%B')} {end.day}", note)
         self.assertIn("2010 to 2025", note)
 
+    def test_a_thin_place_says_its_shares_come_from_around_it(self):
+        self.mocks["get_local_checklists"].return_value = 6
+        rates = {"Cooper's Hawk": (0.2, 0.12, 1), "American Crow": (0.1, 0.16, 0)}
+        self.mocks["get_area_rates"].return_value = (50, {
+            name: {"rate": rate, "area_rate": area, "own_detections": mine, "own_checklists": 6, "checklists": 119}
+            for name, (rate, area, mine) in rates.items()}, frozenset())
+        response = self.page(HAWK[0])
+        row = self.rows(response)["eBird checklists, past years"]
+        self.assertEqual(row["detail"], "12% of 119 reported it within 50 miles, and 1 of the 6 here")
+        self.assertEqual(row["value"], "0.20")
+        self.assertEqual(self.rows(self.page(CROW))["eBird checklists, past years"]["detail"],
+                         "16% of 119 reported it within 50 miles, and none of the 6 here")
+        note = response.context["score_parts"]["local_note"]
+        self.assertIn("only 6 eBird checklists near here", note)
+        self.assertIn("the 119 within 50 miles", note)
+
     def test_far_off_dates_leave_recent_sightings_out(self):
         far = {**SEARCH, "target_date": (date.today() + timedelta(days=60)).isoformat()}
         recent = self.rows(self.client.get(species_url(HAWK[0]), far))["Recent eBird sightings"]

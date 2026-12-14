@@ -438,3 +438,73 @@ def get_local_rates(
     for species in NOT_COVERED:
         rates.pop(species, None)
     return rates
+
+
+# A place with fewer checklists than this in a week also counts those around it,
+# out to the first radius in WIDE_MILES with enough, as if they were AREA_WEIGHT
+# checklists of its own. Tried on 60 well-covered places cut down to 15 checklists
+# each: 7.5 of the true top 10 birds right in December, against 6.8 from the area
+# alone and 4.2 from blending their own with iNaturalist's records.
+MIN_WEEK_CHECKLISTS = 50
+AREA_WEIGHT = 10
+_area_cache: dict[tuple, tuple] = {}
+
+
+def get_area_rates(
+    lat: float, lon: float, radius_km: float, target_date: date,
+) -> tuple[int, dict[str, dict], frozenset[str]] | None:
+    """Encounter rates for a place with too few checklists of its own in the
+    target week, helped by the smallest area around it with MIN_WEEK_CHECKLISTS.
+
+    Returns (miles, rates, here). rates has get_local_rates' shape, "checklists"
+    being the area's, and adds what each "rate" is made of: "own_detections" and
+    "own_checklists" here, "area_rate" in the area (which holds them). here is the
+    birds ever reported, in any week, in the squares the search itself touches:
+    the wider area says how often a bird is about at this time of year, not that
+    it lives at this place (a reservoir's ducks, 50 miles off). None when even
+    the widest area has too few, or on an error; errors aren't cached.
+    """
+    wk = iso_week(target_date)
+    try:
+        own = searched_cells(lat, lon, radius_km)
+        key = (own[0], round(lat, 3), round(lon, 3), round(radius_km), wk)
+        if key in _area_cache:
+            return _area_cache[key]
+        distance = dict(_cells_within(lat, lon, WIDE_MILES[-1] * KM_PER_MILE))
+        box = "cx BETWEEN ? AND ? AND cy BETWEEN ? AND ?"
+        with duckdb.connect() as con:
+            checklists = {(cx, cy): int(n) for cx, cy, n in con.execute(
+                f"SELECT cx, cy, SUM(checklists)::BIGINT FROM read_parquet(?) WHERE wk = ? AND {box} GROUP BY cx, cy",
+                [_denom_file(), wk, *_bounds(distance)]).fetchall()}
+            for miles in WIDE_MILES:
+                cells = {cell for cell, d in distance.items() if d <= miles * KM_PER_MILE * 1000} | set(own)
+                total = sum(checklists.get(cell, 0) for cell in cells)
+                if total >= MIN_WEEK_CHECKLISTS:
+                    break
+            else:
+                return None
+            detections = con.execute(
+                f"""SELECT cx, cy, species, SUM(detections)::BIGINT FROM read_parquet(?)
+                    WHERE wk = ? AND {box} GROUP BY cx, cy, species""",
+                [_rates_file(), wk, *_bounds(cells)]).fetchall()
+            ever = con.execute(
+                f"SELECT DISTINCT cx, cy, species FROM read_parquet(?) WHERE {box} AND detections > 0",
+                [_rates_file(), *_bounds(own)]).fetchall()
+        found: dict[str, int] = {}
+        found_here: dict[str, int] = {}
+        for cx, cy, species, n in detections:
+            for counts, where in ((found, cells), (found_here, own)):
+                if (cx, cy) in where:
+                    counts[species] = counts.get(species, 0) + int(n or 0)
+        own_total = sum(checklists.get(cell, 0) for cell in own)
+        rates = {}
+        for species in _tracked_species() - NOT_COVERED:
+            area, mine = min(found.get(species, 0) / total, 1.0), found_here.get(species, 0)
+            rates[species] = {
+                "rate": min((mine + AREA_WEIGHT * area) / (own_total + AREA_WEIGHT), 1.0), "checklists": total,
+                "own_detections": mine, "own_checklists": own_total, "area_rate": area,
+            }
+    except Exception:
+        return None
+    here = frozenset(species for cx, cy, species in ever if (cx, cy) in own)
+    return keep(_area_cache, key, (miles, rates, here), 256)

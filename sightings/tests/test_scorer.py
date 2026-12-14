@@ -39,6 +39,12 @@ class ExpectedScoreTests(SimpleTestCase):
         self.assertAlmostEqual(s["expected"], (B - I) * 0.4)
         self.assertEqual(s["confidence"], "High")
 
+    def test_rates_borrowed_from_around_score_the_same_but_are_not_high_confidence(self):
+        own, borrowed = (compute_expected_scores(self.baseline, {}, {"scarce": rate})["scarce"]
+                         for rate in (local(0.4, 60), {**local(0.4, 60), "borrowed": True}))
+        self.assertEqual(borrowed["expected"], own["expected"])
+        self.assertEqual((own["confidence"], borrowed["confidence"]), ("High", "Medium"))
+
     def test_thin_local_data_is_blended_with_inaturalist(self):
         # 30 checklists: halfway between 10 (all iNat) and 50 (all local)
         s = compute_expected_scores(self.baseline, {}, {"middling": local(0.9, 30)})["middling"]

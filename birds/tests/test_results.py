@@ -381,10 +381,88 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertIn("Very little birding data near here (2 eBird checklists", note)
         self.assertIn("and 1 iNaturalist record)", note)
 
+    def thin_place(self):
+        """6 checklists here and 119 within 50 miles, where the robin has gone south."""
+        self.mocks["get_local_checklists"].return_value = 6
+        self.mocks["get_taxonomy"].return_value = {
+            "American Robin": ROBIN[0], "Cooper's Hawk": HAWK[0],
+            "Rough-legged Hawk": "Buteo lagopus", "Canvasback": "Aythya valisineria",
+        }
+        rates = {"American Robin": 0.0, "Cooper's Hawk": 0.2, "Rough-legged Hawk": 0.31, "Canvasback": 0.5}
+        self.mocks["get_area_rates"].return_value = (
+            50, {name: {"rate": rate, "area_rate": rate, "own_detections": 0, "own_checklists": 6, "checklists": 119}
+                 for name, rate in rates.items()},
+            frozenset({"American Robin", "Rough-legged Hawk"}))
+
+    def test_a_thin_place_uses_the_checklists_around_it(self):
+        self.thin_place()
+        self.mocks["fetch_recent_sightings"].return_value = []
+        data = self.get()
+        # iNaturalist's favourite isn't about at this time of year
+        self.assertEqual(self.card(data, ROBIN[0])["expected_score"], 0.0)
+        # Known here from another week, so the area's share counts
+        self.assertAlmostEqual(self.card(data, "Buteo lagopus")["expected_score"], 0.65 * 0.31, places=3)
+        # Nobody has reported a Canvasback at this place
+        self.assertNotIn("Aythya valisineria", [c["scientific_name"] for c in data["cards"]])
+        self.assertEqual(
+            data["data_note"],
+            "There are only 6 eBird checklists near here for this time of year, so LeBird also "
+            "counts the 119 within 50 miles to judge which birds are around.")
+        self.mocks["get_local_rates"].assert_not_called()
+
+    def test_birds_known_only_from_checklists_get_a_photo_from_the_area(self):
+        self.thin_place()
+        self.mocks["species_counts"].return_value = [
+            inat_result("Buteo lagopus", "Rough-legged Hawk", count=300, taxon_id=77), inat_result(*ROBIN, count=900)]
+        hawk = self.card(self.get(), "Buteo lagopus")
+        self.assertTrue(hawk["photo_url"])
+        self.assertEqual(hawk["photo_appeal"], "normal")   # 300 records for miles around, none here
+        # Its records are the area's, not this place's
+        page = self.client.get(reverse("birds:species_detail", args=["Buteo lagopus"]),
+                               {**PLACE, "radius": "5", "target_date": TODAY.isoformat()})
+        self.assertContains(page, "No records nearby")
+
+    def test_photos_are_only_looked_for_further_out_when_one_is_missing(self):
+        self.get()   # the bunting, an unusual visitor, has no iNaturalist record here
+        self.mocks["species_counts"].assert_called_once()
+        cache.clear()
+        self.mocks["species_counts"].reset_mock()
+        self.mocks["fetch_recent_sightings"].return_value = []
+        self.get()
+        self.mocks["species_counts"].assert_not_called()
+
+    def test_the_list_still_shows_when_the_area_cannot_be_asked(self):
+        self.thin_place()
+        self.mocks["species_counts"].side_effect = OSError("iNaturalist down")
+        self.assertEqual(self.card(self.get(), "Buteo lagopus")["photo_url"], "")
+
+    def test_the_wording_for_one_checklist_and_for_none(self):
+        self.thin_place()
+        for n, start in ((1, "There is only 1 eBird checklist near here"), (0, "There are no eBird checklists near here")):
+            with self.subTest(n=n):
+                cache.clear()
+                self.mocks["get_local_checklists"].return_value = n
+                self.assertTrue(self.get()["data_note"].startswith(start))
+
+    def test_a_place_with_enough_checklists_keeps_to_its_own(self):
+        self.thin_place()
+        self.mocks["get_local_checklists"].return_value = 50
+        self.get()
+        self.mocks["get_area_rates"].assert_not_called()
+
+    def test_a_failure_around_a_thin_place_leaves_its_own_list(self):
+        self.thin_place()
+        self.mocks["get_area_rates"].side_effect = OSError("no data file")
+        with self.assertLogs("birds.views", "WARNING"):
+            data = self.get()
+        self.assertGreater(self.card(data, ROBIN[0])["expected_score"], 0)
+        self.assertEqual(data["data_note"], "")
+
     def test_places_outside_the_lower_48_are_explained(self):
         self.mocks["get_local_checklists"].return_value = 0
         data = self.client.get(self.url, {**PLACE, "lat": "61.2181", "lon": "-149.9003"}).json()
         self.assertIn("cover the lower 48 states only", data["data_note"])
+        self.mocks["get_area_rates"].assert_not_called()
 
     def test_upstream_failures_return_an_empty_list(self):
         self.mocks["fetch_recent_sightings"].side_effect = OSError("eBird down")
