@@ -82,7 +82,7 @@
     </ul>
     {% endif %}
     {% else %}
-    <p class="muted">None yet. On a place's results, press <b>Save trip</b> to keep the place, the day and how far around it.</p>
+    <p class="muted">None yet. On a place's results, press <b>Save trip</b>. LeBird plans it for you: which birds to look for, where to stand and when, in a copy that opens without a signal.</p>
     {% endif %}
 </section>
 
@@ -126,5 +126,15 @@
 <script>
 // A bird found today is found on the visitor's own today, not the server's
 document.querySelectorAll("input[data-today]").forEach(function(input) { input.value = LeBird.today(); });
+// The copies of trips this browser keeps: not those deleted, or long over
+if (window.caches) caches.open("lebird-trips").then(function(kept) {
+    var ids = {{ trip_ids }};
+    return kept.keys().then(function(asked) {
+        asked.forEach(function(r) {
+            var trip = /\/trips\/(\d+)\//.exec(new URL(r.url).pathname);
+            if (trip && ids.indexOf(Number(trip[1])) < 0) kept.delete(r);
+        });
+    });
+}).catch(function() { /* storage blocked: nothing is kept */ });
 </script>
 {% endblock %}

@@ -1,0 +1,15 @@
+{% comment %}Birds found on the trip, marked by hand or from its photos. js/trip.js fills the list. Needs: photo_id.{% endcomment %}
+<section class="trip-sec card" aria-labelledby="trip-found-h">
+    <h2 class="heading" id="trip-found-h">Found on this trip <span class="trip-count" id="trip-found-count"></span></h2>
+    <ul class="trip-found" id="trip-found-list"></ul>
+    <p class="muted" id="trip-found-none"></p>
+    {% if photo_id %}
+    <div class="trip-photos" id="trip-photos">
+        <h3 class="subheading">From your photos</h3>
+        <p class="muted" id="trip-photos-about">Choose the photos you took, up to 40 at a time, and LeBird works out which birds are in them. You check its answers before anything is marked. Small copies are used once and not kept.</p>
+        <label class="btn btn-primary trip-photos-pick">Choose photos<input type="file" class="sr-only" id="trip-photos-input" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="trip-photos-about"></label>
+        <p id="trip-photos-status" role="status"></p>
+        <div id="trip-photos-answers"></div>
+    </div>
+    {% endif %}
+</section>

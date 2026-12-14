@@ -578,9 +578,9 @@ def results_view(request):
         "lat": lat,
         "lon": lon,
         "display_name": display_name,
-        # Signed in: whether this search is already one of their trips
-        "trip_saved": request.user.is_authenticated and request.user.trips.filter(
-            lat=lat, lon=lon, radius=radius, date=target_date).exists(),
+        # Signed in: the trip this search is already saved as
+        "trip": request.user.is_authenticated and request.user.trips.filter(
+            lat=lat, lon=lon, radius=radius, date=target_date).first(),
         "radius": radius,
         "radius_options": RADIUS_OPTIONS,
         "target_date": target_date.isoformat(),

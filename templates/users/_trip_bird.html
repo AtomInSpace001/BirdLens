@@ -1,0 +1,14 @@
+{% comment %}One bird of a trip's plan, with its Found button. Needs: b (birds.trip_plan._bird).{% endcomment %}
+<li class="trip-bird">
+    <a class="trip-bird-link" href="{% url 'birds:species_detail' b.sci %}?lat={{ trip.lat }}&amp;lon={{ trip.lon }}&amp;display_name={{ trip.place_name|urlencode }}&amp;radius={{ trip.radius }}&amp;target_date={{ trip.date|date:'Y-m-d' }}">
+        <span class="tile-photo">{% if b.photo_url %}<img src="{{ b.photo_url }}" alt="" loading="lazy">{% if b.photo_credit %}<span class="tile-credit">{{ b.photo_credit }}</span>{% endif %}{% else %}<span class="no-photo">No photo yet</span>{% endif %}</span>
+        <span class="trip-bird-name">{{ b.common }}</span>
+    </a>
+    <ul class="trip-bird-facts">
+        {% if b.place %}<li><b>{{ b.place.share }}</b> of checklists at {{ b.place.name }}</li>{% elif b.share %}<li><b>{{ b.share }}</b> of checklists around here</li>{% endif %}
+        {% if b.time %}<li>Best: {{ b.time }}</li>{% endif %}
+        {% if b.special %}<li>{{ b.special }}</li>{% endif %}
+        {% if b.seen %}<li>Last seen {{ b.seen }}{% if b.unusual %}, unusual here{% endif %}</li>{% endif %}
+    </ul>
+    <button type="button" class="list-btn trip-mark" data-sci="{{ b.sci }}" data-common="{{ b.common }}" aria-pressed="false">{% icon "check" %}<span class="trip-mark-words">Mark as found</span><span class="sr-only">: {{ b.common }}</span></button>
+</li>

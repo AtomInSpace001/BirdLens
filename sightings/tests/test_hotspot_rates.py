@@ -54,6 +54,21 @@ class HotspotRatesTests(DataFolderMixin, SimpleTestCase):
         self.write_files()
         self.assertEqual(hr.get_hotspot_rates(["Willet"], 20)["L1"]["detections"], 30)
 
+    def test_several_birds_at_chosen_hotspots(self):
+        self.write_files()
+        names = ["Willet", "Western Willet", "Red Knot", "Rock Pigeon"]
+        # L3 has too few checklists to go by, and Rock Pigeon is undercounted
+        self.assertEqual(hr.get_rates_at(["L1", "L2", "L3"], names, 20),
+                         ({"L1": 120, "L2": 60},
+                          {("L1", "Willet"): 30, ("L1", "Western Willet"): 6, ("L2", "Red Knot"): 12}))
+        self.assertEqual(hr.get_rates_at(["L2"], names, 20), ({"L2": 60}, {("L2", "Red Knot"): 12}))
+
+    def test_chosen_hotspots_without_hotspots_birds_or_files(self):
+        self.assertIsNone(hr.get_rates_at(["L1"], ["Willet"], 20))
+        self.write_files()
+        self.assertEqual(hr.get_rates_at([], ["Willet"], 20), ({}, {}))
+        self.assertEqual(hr.get_rates_at(["L1"], ["Rock Pigeon"], 20), ({}, {}))
+
     def test_species_of_each_group_at_each_hotspot(self):
         self.write_files()
         groups = {"Willet": ("shorebird", "Tringa semipalmata"), "Western Willet": ("shorebird", "Tringa semipalmata"),

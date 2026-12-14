@@ -55,7 +55,9 @@ class MarkingBirdsTests(TestCase):
                                     content_type="application/json")
         self.assertEqual(response.status_code, 200)
         # The robin is new and the eagle, saved to see, is now found: both added
-        self.assertEqual(response.json(), {"added": 2, "earlier": 1, "kept": 1})
+        self.assertEqual(response.json(), {"added": 2, "earlier": 1, "kept": 1, "found_on": {
+            OWL: "2024-03-02", "Dryobates pubescens": "2026-05-02", "Haliaeetus leucocephalus": "2026-05-03",
+            "Turdus migratorius": "2026-04-30"}})
         found = dict(UserBird.objects.filter(user=self.user).values_list("scientific_name", "found_on"))
         self.assertEqual(found, {OWL: date(2024, 3, 2), "Dryobates pubescens": date(2026, 5, 2),
                                  "Haliaeetus leucocephalus": date(2026, 5, 3),

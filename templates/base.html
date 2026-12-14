@@ -94,7 +94,12 @@ document.addEventListener("error", fxShown, true);
     <p>Past-years bird reports: <a href="https://ebird.org/data/download" target="_blank" rel="noopener">eBird Basic Dataset<span class="sr-only"> (opens in a new tab)</span></a>. Version: EBD_relJun-2026. Cornell Lab of Ornithology, Ithaca, New York. Jun 2026.</p>
     <p>LeBird works out its own figures from these reports. The Cornell Lab doesn't endorse them.</p>
 </footer>
-{% if user.is_authenticated %}
+{% if not user.is_authenticated %}
+<script>
+// The copies of trips kept for when there's no signal (js/trip.js) are for whoever was signed in
+if (window.caches) caches.delete("lebird-trips").catch(function() { /* storage blocked: nothing is kept */ });
+</script>
+{% else %}
 <script>
 // Signing out or deleting the account also forgets this browser's past searches,
 // which came from the account: the next person here shouldn't see them
@@ -103,8 +108,20 @@ document.addEventListener("submit", function(e) {
     try {
         localStorage.removeItem("birdlens_places");
         sessionStorage.removeItem("birdlens_places_synced");
+        if (!e.target.matches("[action='{% url 'users:places_clear' %}']")) localStorage.removeItem("lebird_trip_marks_{{ user.pk }}");
     } catch (err) { /* storage blocked */ }
 });
+// Birds marked on a trip without a signal: the first page opened with one sends them.
+// The trip's own page does it itself.
+(function() {
+    var waiting = null;
+    try { waiting = localStorage.getItem("lebird_trip_marks_{{ user.pk }}"); } catch (err) { /* storage blocked */ }
+    if (!waiting || document.getElementById("trip-config")) return;
+    var script = document.createElement("script");
+    script.src = "{% static 'js/trip-marks.js' %}";
+    script.onload = function() { LeBirdMarks.waiting("{{ user.pk }}", "{% url 'users:bird_update' 'SCI' %}").send(); };
+    document.head.append(script);
+}());
 </script>
 {% endif %}
 {% block body_end %}{% endblock %}

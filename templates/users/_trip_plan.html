@@ -1,0 +1,86 @@
+{% comment %}
+A trip's plan, loaded into users/trip.html. Needs: trip, plan (birds.trip_plan.build_plan).
+js/trip.js marks the found birds and, on the trip, puts the days first with today's marked.
+{% endcomment %}
+<section class="trip-sec" aria-labelledby="trip-birds-h">
+    <h2 class="heading" id="trip-birds-h">Birds to go for</h2>
+    {% if plan.data_note %}<p class="trip-note">{{ plan.data_note }}</p>{% endif %}
+    {% if plan.wanted %}
+    <h3 class="subheading trip-sub">On your Want to see list</h3>
+    <ul class="trip-birds">{% for b in plan.wanted %}{% include "users/_trip_bird.html" %}{% endfor %}</ul>
+    {% if plan.more_wanted %}
+    <details class="more-birds">
+        <summary><span class="when-closed">Show {{ plan.more_wanted|length }} more on your list</span><span class="when-open">Show fewer</span></summary>
+        <ul class="trip-birds">{% for b in plan.more_wanted %}{% include "users/_trip_bird.html" %}{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% endif %}
+    {% if plan.unlikely %}
+    <details class="more-birds trip-unlikely">
+        <summary><span class="when-closed">{{ plan.unlikely|length }} {% if plan.unlikely|length == 1 %}bird{% else %}birds{% endif %} on your Want to see list {% if plan.unlikely|length == 1 %}isn't{% else %}aren't{% endif %} likely here then</span><span class="when-open">Hide the birds that aren't likely here then</span></summary>
+        <ul class="trip-unlikely-list">{% for b in plan.unlikely %}<li><a href="{% url 'birds:species_detail' b.sci %}">{{ b.common }}</a></li>{% endfor %}</ul>
+        <p class="muted small">Each bird's page says when and where to find it.</p>
+    </details>
+    {% endif %}
+    {% if plan.others %}
+    {% if plan.wanted %}<h3 class="subheading trip-sub">Also worth looking for</h3>{% endif %}
+    <p class="trip-note">Birds you haven't found yet that you've a good chance of here, and that are harder to see in most other places.</p>
+    <ul class="trip-birds">{% for b in plan.others %}{% include "users/_trip_bird.html" %}{% endfor %}</ul>
+    {% elif not plan.wanted %}
+    <p class="trip-note">LeBird doesn't know of any birds here that you haven't found.</p>
+    {% endif %}
+    {% if plan.owls %}
+    <p class="playback-note">Owls are easily disturbed at their roosts: keep roost sites to yourself, keep your distance, and don't use playback or flash. <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first: ethics in the field</a></p>
+    {% endif %}
+    <p class="trip-all"><a href="{{ trip.results_url }}">All {{ plan.total_species }} birds here</a></p>
+</section>
+
+<section class="trip-sec" aria-labelledby="trip-places-h">
+    <h2 class="heading" id="trip-places-h">Where to go</h2>
+    {% if plan.places %}
+    <p class="trip-note">Together, these eBird hotspots give you the best chance of the birds above. The percentages are how many of each one's checklists reported the bird at this time of year, 2010 to 2025.{% if plan.looked_miles %} Few hotspots within {{ trip.radius }} miles have enough checklists to compare, so LeBird looked up to {{ plan.looked_miles }} miles out.{% endif %}</p>
+    <ol class="trip-places">
+        {% for p in plan.places %}
+        <li class="card trip-spot">
+            <h3 class="subheading">{{ p.name }}</h3>
+            <p class="muted small">{{ p.where }} · {{ p.checklists|floatformat:"0g" }} checklists</p>
+            <ul class="trip-spot-birds">{% for b in p.birds %}<li><span>{% if b.wanted %}<span class="trip-star" title="On your Want to see list">{% icon "bookmark-filled" %}<span class="sr-only">You want to see: </span></span>{% endif %}{{ b.common }}</span><span class="num">{{ b.share }}</span></li>{% endfor %}</ul>
+            <p class="trip-spot-links"><a href="{{ p.maps_url }}" target="_blank" rel="noopener">Directions<span class="sr-only"> to {{ p.name }} (opens in a new tab)</span></a> <a href="{{ p.ebird_url }}" target="_blank" rel="noopener">Open in eBird<span class="sr-only">: {{ p.name }} (opens in a new tab)</span></a></p>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="trip-note">No eBird hotspot {% if plan.looked_miles %}within {{ plan.looked_miles }} miles {% endif %}has enough checklists at this time of year for LeBird to choose between them. The <a href="{% url 'birds:map' %}">Hotspot map</a> shows the places birders go nearby.</p>
+    {% endif %}
+</section>
+
+<section class="trip-sec" aria-labelledby="trip-days-h">
+    <h2 class="heading" id="trip-days-h">{% if plan.days|length == 1 %}Your day{% else %}Day by day{% endif %}</h2>
+    <ol class="trip-days">
+        {% for d in plan.days %}
+        <li class="card trip-day" data-day="{{ d.date|date:'Y-m-d' }}">
+            <div class="trip-day-head">
+                <h3 class="subheading"><span class="trip-day-name">{{ d.date|date:"l" }}</span> <span class="trip-day-date">{{ d.date|date:"F j" }}</span></h3>
+                {% if d.weather %}
+                <p class="trip-weather">{{ d.weather.condition }}{% if d.weather.temperature_f is not None %}, {{ d.weather.temperature_f }}&nbsp;°F{% endif %}, {{ d.weather.wind_direction }} wind {{ d.weather.wind_mph }}&nbsp;mph, {{ d.weather.rain_prob }}% chance of rain. {{ d.weather.photo_quality }} for photos.</p>
+                {% elif d.forecast_from %}
+                <p class="trip-weather">The forecast for this day starts on {{ d.forecast_from }}.</p>
+                {% endif %}
+                {% if d.light %}<p class="trip-weather">{{ d.light }}.</p>{% endif %}
+            </div>
+            <div class="trip-outings">
+                <div class="trip-outing">
+                    <h4>Morning{% if d.morning %} at {{ d.morning.place.name }}{% endif %}</h4>
+                    {% if d.morning.birds %}<p>Look for {% include "users/_bird_names.html" with names=d.morning.birds %}.</p>{% endif %}
+                    {% if d.sun.sunrise %}<dl class="trip-light"><dt>First light</dt><dd>{{ d.sun.civil_dawn|default:"—" }}</dd><dt>Sunrise</dt><dd>{{ d.sun.sunrise }}</dd><dt>Golden until</dt><dd>{{ d.sun.golden_morning_end|default:"—" }}</dd></dl>{% endif %}
+                </div>
+                <div class="trip-outing">
+                    <h4>Evening{% if d.evening %} at {{ d.evening.place.name }}{% endif %}</h4>
+                    {% if d.evening.birds %}<p>Look for {% include "users/_bird_names.html" with names=d.evening.birds %}.</p>{% endif %}
+                    {% if d.sun.sunset %}<dl class="trip-light"><dt>Golden from</dt><dd>{{ d.sun.golden_evening_start|default:"—" }}</dd><dt>Sunset</dt><dd>{{ d.sun.sunset }}</dd><dt>Dark by</dt><dd>{{ d.sun.civil_dusk|default:"—" }}</dd></dl>{% endif %}
+                </div>
+            </div>
+        </li>
+        {% endfor %}
+    </ol>
+</section>

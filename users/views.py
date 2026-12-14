@@ -3,14 +3,18 @@ someone is signed in: their birds, trips and place history."""
 import json
 import re
 from datetime import date, timedelta
+from pathlib import Path
 
 from allauth.account.decorators import reauthentication_required
 from allauth.socialaccount.models import SocialAccount
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, HttpResponseBadRequest, JsonResponse
-from django.shortcuts import redirect, render
+from django.contrib.staticfiles import finders
+from django.db import IntegrityError, transaction
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -19,8 +23,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from birds.directory import by_scientific_name
+from birds.trip_plan import build_plan
 from core.dates import long_date
 from core.geo import on_map
+from photo_id.services.model import available as photo_id_available
 
 from . import places
 from .lists import bird_state
@@ -75,8 +81,10 @@ def account_view(request):
         "found_first": found[:FOUND_SHOWN],
         "found_rest": found[FOUND_SHOWN:],
         "saved": saved,
-        "upcoming_trips": [t for t in trips if t.date >= today],
-        "past_trips": sorted((t for t in trips if t.date < today), key=lambda t: t.date, reverse=True),
+        "upcoming_trips": [t for t in trips if t.last_day >= today],
+        "past_trips": sorted((t for t in trips if t.last_day < today), key=lambda t: t.date, reverse=True),
+        # The trips this browser may keep a copy of: a week after one ends, it can go
+        "trip_ids": [t.pk for t in trips if t.last_day >= today - timedelta(days=7)],
         "places": user.place_searches.order_by("-last_used")[:10],
         "place_count": user.place_searches.count(),
         "has_password": user.has_usable_password(),
@@ -170,7 +178,8 @@ def birds_found_view(request):
     """Mark many birds found at once, each on its own day: Photo ID's folder
     sort sends {"birds": [{"sci", "common", "found_on"}]} for the birds in the
     photos it sorted. A bird already found keeps the earlier of its two days,
-    and a name that isn't a bird is skipped."""
+    and a name that isn't a bird is skipped. Answers with how many were new, got
+    an earlier day or kept the one they had, and each bird's day now."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Sign in to keep lists."}, status=401)
     try:
@@ -193,6 +202,7 @@ def birds_found_view(request):
             days[sci] = (common, day)
 
     added = earlier = kept = 0
+    found_on = {}
     existing = {b.scientific_name: b for b in UserBird.objects.filter(user=request.user, scientific_name__in=days)}
     for sci, (common, day) in days.items():
         entry = existing.get(sci)
@@ -209,7 +219,9 @@ def birds_found_view(request):
             earlier += 1
         else:
             kept += 1
-    return _no_store(JsonResponse({"added": added, "earlier": earlier, "kept": kept}))
+            day = entry.found_on
+        found_on[sci] = day.isoformat()
+    return _no_store(JsonResponse({"added": added, "earlier": earlier, "kept": kept, "found_on": found_on}))
 
 
 @require_GET
@@ -250,7 +262,7 @@ def trip_save_view(request):
         defaults={"place_name": place_name},
     )
     if _wants_json(request):
-        return _no_store(JsonResponse({"saved": True, "id": trip.pk}))
+        return _no_store(JsonResponse({"saved": True, "id": trip.pk, "url": trip.url}))
     if created:
         messages.success(request, f"Trip saved: {place_name.split(',')[0]}, {long_date(day)}.")
     return redirect(back)
@@ -263,6 +275,90 @@ def trip_delete_view(request, trip_id):
     if _wants_json(request):
         return _no_store(JsonResponse({"deleted": bool(deleted)}))
     return redirect(_next_url(request, reverse("users:account") + "#trips"))
+
+
+@login_required
+@never_cache
+def trip_view(request, trip_id):
+    """One trip: the plan (loaded after the page, as it takes a few seconds),
+    and what was found on it. The browser keeps a copy to open without a signal."""
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+    photo_id = photo_id_available()
+    config = {
+        "user": request.user.pk,
+        "first": trip.date.isoformat(),
+        "last": trip.last_day.isoformat(),
+        "lat": round(trip.lat, 1),   # as near as Photo ID asks: about 10 km
+        "lon": round(trip.lon, 1),
+        "staticUrl": settings.STATIC_URL,
+        "planUrl": reverse("users:trip_plan", args=[trip.pk]),
+        "workerUrl": reverse("users:trip_worker"),
+        "birdUrl": reverse("birds:species_detail", args=["SCI"]),
+        "markUrl": reverse("users:bird_update", args=["SCI"]),
+        "signInUrl": f"{reverse('account_login')}?{urlencode({'next': trip.url})}",
+        "found": {b.scientific_name: {"common": b.common_name, "day": b.found_on.isoformat()}
+                  for b in request.user.birds.filter(found_on__range=(trip.date, trip.last_day))},
+    }
+    if photo_id:
+        config |= {"findUrl": reverse("photo_id:find"), "identifyUrl": reverse("photo_id:identify_photo"),
+                   "foundUrl": reverse("users:birds_found")}
+    return render(request, "users/trip.html", {
+        "trip": trip,
+        "over": trip.last_day < timezone.localdate(),
+        "max_days": Trip.MAX_DAYS,
+        "photo_id": photo_id,
+        "config": config,
+    })
+
+
+@login_required
+@never_cache
+def trip_plan_view(request, trip_id):
+    """The trip's birds, places and days, as a piece of HTML for its page."""
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+    wanted, found = {}, set()
+    for bird in request.user.birds.all():
+        # Birds found on this trip stay in its plan, marked
+        if bird.found_on and not trip.date <= bird.found_on <= trip.last_day:
+            found.add(bird.scientific_name)
+        elif bird.saved:
+            wanted[bird.scientific_name] = bird.common_name
+    plan = build_plan(trip.lat, trip.lon, trip.radius, trip.days, wanted, found)
+    return render(request, "users/_trip_plan.html", {"trip": trip, "plan": plan})
+
+
+@require_POST
+@login_required
+def trip_days_view(request, trip_id):
+    """Change a trip's first and last day."""
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+    try:
+        first = date.fromisoformat(request.POST.get("first", ""))
+        last = date.fromisoformat(request.POST.get("last") or first.isoformat())
+    except ValueError:
+        messages.error(request, "Pick the trip's first and last day.")
+        return redirect(trip.url)
+    if last < first:
+        messages.error(request, "The last day comes before the first. Nothing was changed.")
+    elif (last - first).days >= Trip.MAX_DAYS:
+        messages.error(request, f"A trip can be up to {Trip.MAX_DAYS} days, as its birds are for one time of year. "
+                                "Save a longer one as two trips.")
+    else:
+        trip.date, trip.end_date = first, last if last > first else None
+        try:
+            with transaction.atomic():
+                trip.save(update_fields=["date", "end_date"])
+        except IntegrityError:
+            messages.error(request, "You already have a trip here starting that day. Nothing was changed.")
+    return redirect(trip.url)
+
+
+@require_GET
+def trip_worker_view(request):
+    """The script that shows a trip's kept copy when there's no signal (static/js/trip-worker.js)."""
+    response = HttpResponse(Path(finders.find("js/trip-worker.js")).read_bytes(), content_type="text/javascript")
+    response["Cache-Control"] = "no-cache"   # browsers check it for changes
+    return response
 
 
 # ---------------------------------------------------------------------------

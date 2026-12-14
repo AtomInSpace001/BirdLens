@@ -53,6 +53,32 @@ def get_hotspot_rates(names, wk: int) -> dict[str, dict] | None:
     return keep(_cache, key, result, CACHE_SIZE)
 
 
+def get_rates_at(loc_ids, names, wk: int) -> tuple[dict[str, int], dict[tuple[str, str], int]] | None:
+    """Several birds at chosen hotspots in week wk, in one go: ({loc_id:
+    checklists}, {(loc_id, name): how many of them reported it}), for the
+    hotspots with at least MIN_CHECKLISTS. names: the birds' names in the
+    dataset; those it can't measure are left out. None without the files or on
+    a read error."""
+    loc_ids, names = sorted({loc for loc in loc_ids if loc}), covered_names(names)
+    if not loc_ids or not names:
+        return {}, {}
+    here = '"LOCALITY ID" IN (' + ", ".join("?" * len(loc_ids)) + ")"
+    try:
+        with duckdb.connect() as con:
+            lists = dict(con.execute(
+                f"""SELECT "LOCALITY ID", checklists::BIGINT FROM read_parquet(?)
+                    WHERE wk = ? AND {here} AND checklists >= ?""",
+                [data_file(DENOM_FILE), wk, *loc_ids, MIN_CHECKLISTS]).fetchall())
+            rows = con.execute(
+                f"""SELECT "LOCALITY ID", species, SUM(detections)::BIGINT FROM read_parquet(?)
+                    WHERE wk = ? AND {here} AND species IN ({", ".join("?" * len(names))}) GROUP BY 1, 2""",
+                [data_file(RATES_FILE), wk, *loc_ids, *names]).fetchall()
+    except duckdb.Error as exc:
+        logger.warning("Couldn't read the birds at a trip's hotspots: %s", exc)
+        return None
+    return lists, {(loc, name): n for loc, name, n in rows if loc in lists}
+
+
 def get_group_counts(loc_ids, group_of: dict[str, tuple[str, str]], wk: int) -> dict[str, dict] | None:
     """How many species of each group were reported at these hotspots:
     {loc_id: {group: {"per_list": how many an average checklist of week wk

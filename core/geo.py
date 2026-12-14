@@ -21,6 +21,14 @@ def on_map(lat: float, lon: float) -> bool:
     return -90 <= lat <= 90 and -180 <= lon <= 180
 
 
+def compass_words(lat1: float, lon1: float, lat2: float, lon2: float) -> str:
+    """Which way the second place is from the first: "northeast"."""
+    p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+    angle = math.degrees(math.atan2(math.sin(dl) * math.cos(p2),
+                                    math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)))
+    return ("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")[round(angle / 45) % 8]
+
+
 def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Kilometres between two places, over the Earth's surface."""
     p1, p2 = math.radians(lat1), math.radians(lat2)

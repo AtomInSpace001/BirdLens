@@ -43,8 +43,8 @@
             <input type="hidden" name="radius" value="{{ radius }}">
             <input type="hidden" name="date" value="{{ target_date }}">
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            {% if trip_saved %}
-            <a class="btn btn-quiet save-trip is-saved" href="{% url 'users:account' %}#trips">{% icon "bookmark-filled" %}Trip saved</a>
+            {% if trip %}
+            <a class="btn btn-quiet save-trip is-saved" href="{{ trip.url }}">{% icon "bookmark-filled" %}Open your trip plan</a>
             {% else %}
             <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Save trip</button>
             {% endif %}
@@ -648,7 +648,7 @@ document.addEventListener("DOMContentLoaded", function() {
         });
 }());
 
-// ── Save trip: kept without reloading; the button becomes a link to the trips ─
+// ── Save trip: kept without reloading; the button becomes a link to its plan ──
 (function() {
     var form = document.getElementById("save-trip");
     var button = form && form.querySelector("button");
@@ -659,12 +659,12 @@ document.addEventListener("DOMContentLoaded", function() {
         fetch(form.getAttribute("action"), {method: "POST", body: new FormData(form), credentials: "same-origin",
                             headers: {"Accept": "application/json"}})
             .then(LeBird.json)
-            .then(function() {
+            .then(function(saved) {
                 var link = document.createElement("a");
                 link.className = "btn btn-quiet save-trip is-saved";
-                link.href = "{% url 'users:account' %}#trips";
+                link.href = saved.url;
                 link.innerHTML = button.innerHTML.replace('fill="none"', 'fill="currentColor"');
-                link.lastChild.textContent = "Trip saved";
+                link.lastChild.textContent = "Open your trip plan";
                 button.replaceWith(link);
                 link.focus();
             })

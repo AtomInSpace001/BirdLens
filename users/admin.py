@@ -21,7 +21,7 @@ class UserBirdAdmin(admin.ModelAdmin):
 
 @admin.register(Trip)
 class TripAdmin(admin.ModelAdmin):
-    list_display = ("place_name", "user", "date", "radius")
+    list_display = ("place_name", "user", "date", "end_date", "radius")
     search_fields = ("place_name", "user__email")
     raw_id_fields = ("user",)
 

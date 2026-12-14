@@ -280,57 +280,72 @@ def get_weather(lat: float, lon: float, target_date: date) -> dict:
     Fetch photographer-focused weather from Open-Meteo for the given location/date.
     {} for days outside the forecast, or when it can't be reached.
     """
-    days_out = (target_date - date.today()).days
+    today = date.today()
+    days_out = (target_date - today).days
     if not 0 <= days_out < FORECAST_DAYS:
         return {}
-    key = (round(lat, 3), round(lon, 3), target_date)
-    return _lookups.lookup(key, _fetch_weather, lat, lon, days_out) or {}
-
-
-def _fetch_weather(lat: float, lon: float, days_out: int) -> dict:
+    place = (round(lat, 3), round(lon, 3), today)
     if days_out == 0:
-        data = _forecast(
-            lat, lon, 1,
-            current=("temperature_2m,apparent_temperature,relative_humidity_2m,"
-                     "cloud_cover,precipitation,wind_speed_10m,wind_direction_10m,"
-                     "weather_code,visibility"),
-            daily="precipitation_probability_max",
-        )
-        cur = data.get("current", {})
+        return _lookups.lookup((*place, "now"), _fetch_now, lat, lon) or {}
+    daily = _lookups.lookup((*place, "daily"), _fetch_daily, lat, lon)
+    return _on_day(daily, days_out) if daily else {}
 
-        cloud_cover  = round(cur.get("cloud_cover", 0) or 0)
-        wind_mph     = round((cur.get("wind_speed_10m", 0) or 0) / KM_PER_MILE)
-        wind_dir     = int(cur.get("wind_direction_10m", 0) or 0)
-        weather_code = int(cur.get("weather_code", 0) or 0)
-        temp_c       = cur.get("temperature_2m")
-        feels_c      = cur.get("apparent_temperature")
-        humidity     = round(cur.get("relative_humidity_2m", 0) or 0)
-        visibility_m = cur.get("visibility")
 
-        daily     = data.get("daily", {})
-        rain_prob = int(((daily.get("precipitation_probability_max") or [0])[0] or 0))
+def _fetch_now(lat: float, lon: float) -> dict:
+    data = _forecast(
+        lat, lon, 1,
+        current=("temperature_2m,apparent_temperature,relative_humidity_2m,"
+                 "cloud_cover,precipitation,wind_speed_10m,wind_direction_10m,"
+                 "weather_code,visibility"),
+        daily="precipitation_probability_max",
+    )
+    cur = data.get("current", {})
+    return _described(
+        weather_code=int(cur.get("weather_code", 0) or 0),
+        cloud_cover=round(cur.get("cloud_cover", 0) or 0),
+        wind_kmh=cur.get("wind_speed_10m", 0) or 0,
+        wind_dir=int(cur.get("wind_direction_10m", 0) or 0),
+        temp_c=cur.get("temperature_2m"),
+        feels_c=cur.get("apparent_temperature"),
+        humidity=round(cur.get("relative_humidity_2m", 0) or 0),
+        rain_prob=int((data.get("daily", {}).get("precipitation_probability_max") or [0])[0] or 0),
+        visibility_m=cur.get("visibility"),
+        is_live=True,
+    )
 
-    else:
-        data = _forecast(
-            lat, lon, days_out + 1,
-            daily=("weather_code,temperature_2m_max,temperature_2m_min,"
-                   "wind_speed_10m_max,wind_direction_10m_dominant,"
-                   "precipitation_probability_max"),
-        )
-        daily = data.get("daily", {})
 
-        weather_code = int((daily.get("weather_code") or [0])[days_out] or 0)
-        wind_mph     = round(((daily.get("wind_speed_10m_max") or [0])[days_out] or 0) / KM_PER_MILE)
-        wind_dir     = int((daily.get("wind_direction_10m_dominant") or [0])[days_out] or 0)
-        tmax         = (daily.get("temperature_2m_max") or [None])[days_out]
-        tmin         = (daily.get("temperature_2m_min") or [None])[days_out]
-        temp_c       = round((tmax + tmin) / 2) if tmax is not None and tmin is not None else None
-        feels_c      = None
-        humidity     = None
-        cloud_cover  = _WMO_CLOUD.get(weather_code, 60)
-        rain_prob    = int((daily.get("precipitation_probability_max") or [0])[days_out] or 0)
-        visibility_m = None
+def _fetch_daily(lat: float, lon: float) -> dict:
+    """Every day Open-Meteo forecasts, asked for once however many of them are wanted."""
+    return _forecast(
+        lat, lon, FORECAST_DAYS,
+        daily=("weather_code,temperature_2m_max,temperature_2m_min,"
+               "wind_speed_10m_max,wind_direction_10m_dominant,"
+               "precipitation_probability_max"),
+    ).get("daily", {})
 
+
+def _on_day(daily: dict, days_out: int) -> dict:
+    def value(name):
+        values = daily.get(name) or []
+        return values[days_out] if days_out < len(values) else None
+
+    weather_code = int(value("weather_code") or 0)
+    tmax, tmin = value("temperature_2m_max"), value("temperature_2m_min")
+    return _described(
+        weather_code=weather_code,
+        cloud_cover=_WMO_CLOUD.get(weather_code, 60),
+        wind_kmh=value("wind_speed_10m_max") or 0,
+        wind_dir=int(value("wind_direction_10m_dominant") or 0),
+        temp_c=round((tmax + tmin) / 2) if tmax is not None and tmin is not None else None,
+        rain_prob=int(value("precipitation_probability_max") or 0),
+    )
+
+
+def _described(weather_code: int, cloud_cover: int, wind_kmh: float, wind_dir: int, temp_c: float | None,
+               rain_prob: int, feels_c: float | None = None, humidity: int | None = None,
+               visibility_m: float | None = None, is_live: bool = False) -> dict:
+    """The weather as the pages show it, from Open-Meteo's numbers."""
+    wind_mph = round(wind_kmh / KM_PER_MILE)
     temp_f  = round(temp_c  * 9 / 5 + 32) if temp_c  is not None else None
     feels_f = round(feels_c * 9 / 5 + 32) if feels_c is not None else None
     vis_mi  = round(visibility_m / (KM_PER_MILE * 1000), 1) if visibility_m is not None else None
@@ -347,6 +362,6 @@ def _fetch_weather(lat: float, lon: float, days_out: int) -> dict:
         "visibility_mi":  vis_mi,
         "weather_code":   weather_code,
         "photo_quality":  _photo_quality(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m),
-        "is_live":        days_out == 0,
+        "is_live":        is_live,
         "insights":       generate_insights(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m, temp_f),
     }

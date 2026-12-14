@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Trip to {{ trip.short_name }} — LeBird{% endblock %}
+{% block head %}{% if photo_id %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endif %}{% endblock %}
+
+{% block content %}
+<header class="trip-hero">
+    <a class="back-link" href="{% url 'users:account' %}#trips">Your trips</a>
+    <p class="kicker">{% if over %}Your past trip{% else %}Your trip{% endif %}</p>
+    <h1 class="display">{{ trip.short_name }}</h1>
+    <p class="lede">{{ trip.when }}, within {{ trip.radius }} miles.</p>
+    <details class="trip-change">
+        <summary class="btn btn-quiet"><span class="when-closed">Change the days</span><span class="when-open">Close</span></summary>
+        <form method="post" action="{% url 'users:trip_days' trip.pk %}" class="trip-dates">
+            {% csrf_token %}
+            <label>First day <input type="date" name="first" value="{{ trip.date|date:'Y-m-d' }}" required></label>
+            <label>Last day <input type="date" name="last" value="{{ trip.last_day|date:'Y-m-d' }}" required></label>
+            <button type="submit" class="btn btn-primary">Save days</button>
+            <p class="muted small">Up to {{ max_days }} days, the first and last included.</p>
+        </form>
+    </details>
+    <p class="trip-copy" id="trip-copy" role="status" hidden></p>
+    <p class="trip-copy trip-waiting" id="trip-waiting" role="status" hidden></p>
+</header>
+<p class="sr-only" id="trip-said" role="status"></p>
+
+{% if over %}{% include "users/_trip_found.html" %}{% endif %}
+<div id="trip-plan" aria-busy="true">
+    <p class="trip-loading" role="status">Choosing your birds, places and times…</p>
+    <div class="trip-birds" aria-hidden="true">{% for i in "123456" %}<div class="sk-tile"><div class="sk sk-photo"></div></div>{% endfor %}</div>
+</div>
+{% if not over %}{% include "users/_trip_found.html" %}{% endif %}
+
+{{ config|json_script:"trip-config" }}
+<script src="{% static 'js/trip-marks.js' %}"></script>
+<script src="{% static 'js/trip.js' %}"></script>
+{% if photo_id %}
+{% include "partials/photo_id_core.html" %}
+<script src="{% static 'js/trip-photos.js' %}"></script>
+{% endif %}
+{% endblock %}

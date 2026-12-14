@@ -246,7 +246,13 @@ class GetWeatherTests(SimpleTestCase):
         self.assertEqual(result["rain_prob"], 80)
         self.assertEqual(result["photo_quality"], "Poor")
         self.assertFalse(result["is_live"])
-        self.assertEqual(self.get.call_args.kwargs["params"]["forecast_days"], 3)
+
+    def test_a_trips_days_share_one_request(self):
+        self.respond({"daily": {"weather_code": [0, 1, 2, 3, 61, 0, 1], "temperature_2m_max": [10] * 7,
+                                "temperature_2m_min": [10] * 7}})
+        days = [get_weather(*CAPE_MAY, date.today() + timedelta(days=n)) for n in (1, 2, 4)]
+        self.assertEqual([d["condition"] for d in days], ["Mainly clear", "Partly cloudy", "Light rain"])
+        self.assertEqual(self.get.call_count, 1)
 
     def test_results_are_cached(self):
         self.respond({"current": {"cloud_cover": 50, "weather_code": 2}, "daily": {}})

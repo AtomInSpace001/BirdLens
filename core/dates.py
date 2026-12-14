@@ -29,6 +29,16 @@ def long_date(day: date) -> str:
     return f"{month_day(day)}, {day.year}"
 
 
+def date_range(first: date, last: date) -> str:
+    """ "December 19 to 21, 2026", "December 30, 2026 to January 2, 2027", or one day."""
+    if first == last:
+        return long_date(first)
+    if first.year != last.year:
+        return f"{long_date(first)} to {long_date(last)}"
+    end = str(last.day) if first.month == last.month else month_day(last)
+    return f"{month_day(first)} to {end}, {last.year}"
+
+
 def part_of_month(day: date) -> str:
     """"early December", "mid-December" or "late December"."""
     month = day.strftime("%B")

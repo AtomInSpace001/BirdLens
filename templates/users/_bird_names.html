@@ -1,0 +1,1 @@
+{% comment %}"A, B and C". Needs: names.{% endcomment %}{% for name in names %}{% if not forloop.first %}{% if forloop.last %} and {% else %}, {% endif %}{% endif %}{{ name }}{% endfor %}

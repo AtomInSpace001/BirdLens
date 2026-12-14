@@ -36,6 +36,7 @@ class SaveTripTests(TestCase):
     def test_fetch_gets_an_answer_not_a_page(self):
         response = self.client.post(SAVE, CAPE_MAY, HTTP_ACCEPT="application/json")
         self.assertEqual(response.json()["saved"], True)
+        self.assertEqual(response.json()["url"], Trip.objects.get().url)
 
     def test_a_trip_needs_a_real_place_radius_and_day(self):
         for field, value in (("lat", "95"), ("radius", "0"), ("radius", "five"), ("date", "soon"), ("place_name", " ")):
@@ -71,10 +72,11 @@ class ResultsSaveButtonTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, f'action="{SAVE}" id="save-trip"')
         self.assertContains(response, ">Save trip</button>")
 
-    def test_a_saved_trip_says_so(self):
+    def test_a_saved_trip_leads_to_its_plan(self):
         user = make_user()
-        Trip.objects.create(user=user, place_name="Cape May", lat=38.93, lon=-74.92, radius=5, date="2026-12-10")
+        trip = Trip.objects.create(user=user, place_name="Cape May", lat=38.93, lon=-74.92, radius=5, date="2026-12-10")
         self.client.force_login(user)
         response = self.client.get(RESULTS)
-        self.assertContains(response, "Trip saved</a>")
+        self.assertContains(response, f'href="{trip.url}"')
+        self.assertContains(response, "Open your trip plan</a>")
         self.assertNotContains(response, ">Save trip</button>")

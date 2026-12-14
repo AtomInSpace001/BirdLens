@@ -1380,6 +1380,115 @@ input[type=range] { accent-color: var(--accent); }
 .account-facts dd { color: var(--ink-2); overflow-wrap: anywhere; }
 .account-buttons { display: flex; flex-wrap: wrap; gap: 12px; }
 
+/* --------------------------------------------------------------------------
+   A trip's page: its birds, places and days, and what was found
+   -------------------------------------------------------------------------- */
+.trip-hero { padding: 28px 0 8px; }
+.trip-hero .back-link { margin-bottom: 22px; }
+.trip-hero .lede { margin-top: 14px; }
+.trip-change { margin-top: 18px; }
+.trip-change > summary { display: inline-flex; list-style: none; cursor: pointer; }
+.trip-change > summary::-webkit-details-marker { display: none; }
+.trip-change .when-open, .trip-change[open] .when-closed { display: none; }
+.trip-change[open] .when-open { display: inline; }
+.trip-dates { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin-top: 16px; }
+.trip-dates label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.trip-dates input {
+    min-height: 48px; padding: 0 14px; border: 1px solid var(--field-line); border-radius: var(--r-control);
+    background: var(--surface); color: var(--ink); font-weight: 400; font-size: 16px;
+}
+.trip-dates p { flex-basis: 100%; }
+.trip-copy { margin-top: 16px; font-size: 14px; color: var(--ink-2); max-width: 60em; }
+.trip-waiting { color: var(--accent); }
+.trip-sec { margin-top: 44px; }
+.trip-sub { margin-top: 24px; }
+.trip-note { margin-top: 10px; max-width: 65ch; color: var(--ink-2); font-size: 15px; }
+.trip-loading { margin-top: 36px; color: var(--ink-2); }
+.trip-all { margin-top: 18px; }
+
+.trip-birds { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin-top: 18px; }
+.trip-bird { display: flex; flex-direction: column; padding: 10px; background: var(--surface); border: 1px solid transparent; border-radius: 24px; }
+.trip-bird.is-found { border-color: rgba(181, 214, 143, .45); }
+.trip-bird-link { display: block; color: var(--ink); text-decoration: none; border-radius: 16px; }
+.trip-bird-link .tile-photo { display: block; }
+.trip-bird-name { display: block; margin: 12px 8px 0; font-family: var(--serif); font-size: 24px; line-height: 1.1; }
+.trip-bird-link:hover { color: var(--ink); }
+.trip-bird-link:hover .trip-bird-name { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
+.trip-bird-facts { list-style: none; display: grid; gap: 3px; margin: 8px 8px 14px; font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+.trip-bird-facts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.trip-mark { align-self: start; margin: auto 8px 8px; min-height: 40px; font-size: 14px; }
+.trip-mark:not(.is-found) svg { display: none; }
+.trip-mark:not(.is-found, :hover) { border-color: color-mix(in srgb, var(--ink-2) 45%, transparent); }
+.is-before .trip-mark { display: none; }   /* nothing to mark before the trip */
+.trip-unlikely { margin-top: 8px; }
+.trip-unlikely-list { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 4px 0 8px; list-style: none; }
+
+.trip-places { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; margin-top: 20px; }
+.trip-spot { display: flex; flex-direction: column; }
+.trip-spot .small { margin-top: 4px; }
+.trip-spot-birds { list-style: none; margin: 14px 0 18px; }
+.trip-spot-birds li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.trip-spot-birds li:last-child { border-bottom: none; }
+.trip-star { color: var(--accent); }
+.trip-star svg { width: 13px; height: 13px; margin-right: 6px; vertical-align: -1px; }
+.trip-spot-links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: auto; font-size: 15px; font-weight: 600; }
+
+.trip-days { list-style: none; display: grid; gap: 18px; margin-top: 20px; }
+.trip-day { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 18px 32px; }
+.trip-day.is-today { box-shadow: inset 0 0 0 1px var(--accent); }
+.trip-day-date { color: var(--ink-2); }
+.trip-weather { margin-top: 8px; font-size: 15px; color: var(--ink-2); }
+.trip-outings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px; }
+.trip-outing h4 { font-size: 16px; font-weight: 600; line-height: 1.4; }
+.trip-outing p { margin-top: 6px; font-size: 15px; color: var(--ink-2); }
+.trip-light { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin-top: 12px; font-size: 14px; }
+.trip-light dt { color: var(--ink-2); }
+.trip-light dd { font-family: var(--mono); font-size: 13px; line-height: 1.6; }
+
+.trip-count { color: var(--moss); }
+.trip-found { list-style: none; columns: 280px; column-gap: 40px; margin-top: 12px; }
+.trip-found:empty { display: none; }
+.trip-found-bird { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
+.trip-found-bird a { font-family: var(--serif); font-size: 20px; color: var(--ink); text-decoration: none; }
+.trip-found-bird a:hover { color: var(--accent-hover); text-decoration: underline; }
+.trip-found-day { font-family: var(--mono); font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+#trip-found-none { margin-top: 10px; }
+.trip-photos { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); }
+.trip-photos > .muted { margin: 8px 0 16px; max-width: 65ch; font-size: 15px; }
+.trip-photos-pick { position: relative; cursor: pointer; }
+.trip-photos-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.trip-photos-pick.is-busy { opacity: .65; cursor: progress; }
+#trip-photos-status { margin-top: 14px; font-size: 15px; color: var(--ink-2); }
+#trip-photos-status:empty { display: none; }
+.trip-checks-ask { margin-top: 16px; font-weight: 600; }
+.trip-checks { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin: 14px 0 18px; }
+.trip-check { display: grid; grid-template-columns: auto 84px minmax(0, 1fr); gap: 14px; align-items: center; padding: 10px 14px; background: var(--surface-2); border-radius: var(--r-tile); }
+.trip-check > input { width: 20px; height: 20px; accent-color: var(--moss); }
+.trip-check label { cursor: pointer; }
+.trip-check img { width: 84px; height: 84px; object-fit: cover; border-radius: 14px; }
+.trip-check select {
+    width: 100%; min-height: 40px; margin-bottom: 6px; padding: 0 8px; font-size: 16px; font-weight: 600;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+}
+
+@media (max-width: 760px) {
+    .trip-day { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+    /* A bird is a row, with its photo at the side: the plan stays short enough to thumb through */
+    .trip-birds { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .trip-birds .sk-tile { padding: 8px; }
+    .trip-birds .sk-photo { aspect-ratio: 3 / 1; }
+    .trip-bird { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 0 12px; padding: 8px; border-radius: 22px; }
+    .trip-bird-link { display: contents; }
+    .trip-bird-link .tile-photo { grid-row: 1 / 4; aspect-ratio: 1; align-self: start; }
+    .trip-bird-name { margin: 6px 4px 0 0; font-size: 22px; }
+    .trip-bird-facts { margin: 6px 4px 10px 0; }
+    .trip-mark { margin: 0 0 6px; justify-self: start; }
+    .trip-bird .tile-credit { font-size: 10px; padding: 16px 7px 6px; }
+    .trip-outings { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* A bird's page: Mark as found, Want to see */
 .bird-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 18px; }
 .bird-lists-form { display: contents; }

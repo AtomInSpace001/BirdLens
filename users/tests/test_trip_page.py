@@ -1,0 +1,349 @@
+"""A trip's page: its plan, its days, the birds found on it, and the copy the
+browser keeps for when there's no signal."""
+import json
+from datetime import date, timedelta
+from pathlib import Path
+from unittest import mock
+
+from django.contrib.staticfiles import finders
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from birds.tests.helpers import assert_inline_scripts_parse, run_node
+from users.models import Trip, UserBird
+from users.tests.test_accounts import make_user
+
+EAGLE, WILLET, KNOT = "Haliaeetus leucocephalus", "Tringa semipalmata", "Calidris canutus"
+
+
+def bird(sci, common, **more):
+    return {"sci": sci, "common": common, "photo_url": "", "photo_credit": "", "place": None, "share": "40%",
+            "time": "Midday", "special": "20 times the US average", "seen": "", "unusual": False, **more}
+
+
+def plan(**more):
+    place = {"name": "Marsh Road", "where": "2 miles north", "checklists": 1234, "share": "40%",
+             "ebird_url": "https://ebird.org/hotspot/L1", "maps_url": "https://www.google.com/maps/dir/?api=1&destination=1,2",
+             "birds": [{"sci": WILLET, "common": "Willet", "wanted": True, "share": "40%"}]}
+    return {
+        "wanted": [bird(WILLET, "Willet", place=place)], "more_wanted": [], "others": [bird(EAGLE, "Bald Eagle")],
+        "unlikely": [], "owls": False, "places": [place], "looked_miles": None, "total_species": 120, "data_note": "",
+        "days": [{"date": date(2027, 5, 14), "sun": {"civil_dawn": "5:19 AM", "sunrise": "5:49 AM", "sunset": "8:03 PM"},
+                  "weather": {}, "light": "", "forecast_from": "May 8",
+                  "morning": {"place": place, "birds": ["Willet", "Red Knot", "Bald Eagle"]},
+                  "evening": {"place": place, "birds": ["Willet"]}}],
+        **more,
+    }
+
+
+class TripPageMixin:
+    def setUp(self):
+        super().setUp()
+        self.user = make_user()
+        self.client.force_login(self.user)
+        self.trip = self.make_trip(self.user)
+
+    def make_trip(self, user, first=date(2027, 5, 14), last=date(2027, 5, 16)):
+        return Trip.objects.create(user=user, place_name="Cape May, New Jersey, United States", lat=38.9372, lon=-74.9651,
+                                   radius=10, date=first, end_date=last if last > first else None)
+
+
+class TripPageTests(TripPageMixin, TestCase):
+    def config(self, response):
+        return response.context["config"]
+
+    def test_the_page_names_the_place_and_the_days(self):
+        response = self.client.get(self.trip.url)
+        self.assertContains(response, "Cape May, New Jersey</h1>")
+        self.assertContains(response, "May 14 to 16, 2027, within 10 miles.")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual((self.config(response)["lat"], self.config(response)["lon"]), (38.9, -75.0))
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_only_its_owner_can_open_it(self):
+        theirs = self.make_trip(make_user("bo@example.com"))
+        for name in ("trip", "trip_plan"):
+            self.assertEqual(self.client.get(reverse(f"users:{name}", args=[theirs.pk])).status_code, 404)
+        response = self.client.post(reverse("users:trip_days", args=[theirs.pk]), {"first": "2027-06-01"})
+        self.assertEqual(response.status_code, 404)
+        theirs.refresh_from_db()
+        self.assertEqual(theirs.date, date(2027, 5, 14))
+        self.client.logout()
+        self.assertRedirects(self.client.get(self.trip.url), f"/accounts/login/?next={self.trip.url}")
+
+    def test_lists_the_birds_found_on_its_days(self):
+        for sci, day in ((EAGLE, "2027-05-13"), (WILLET, "2027-05-14"), (KNOT, "2027-05-16")):
+            UserBird.objects.create(user=self.user, scientific_name=sci, common_name=sci, found_on=day)
+        self.assertEqual(self.config(self.client.get(self.trip.url))["found"],
+                         {WILLET: {"common": WILLET, "day": "2027-05-14"}, KNOT: {"common": KNOT, "day": "2027-05-16"}})
+
+    def test_a_trip_thats_over_starts_with_what_was_found(self):
+        today = timezone.localdate()
+        html = self.client.get(self.make_trip(self.user, today - timedelta(days=3), today - timedelta(days=2)).url).content.decode()
+        self.assertIn("Your past trip", html)
+        self.assertLess(html.index('id="trip-found-h"'), html.index('id="trip-plan"'))
+        html = self.client.get(self.trip.url).content.decode()
+        self.assertGreater(html.index('id="trip-found-h"'), html.index('id="trip-plan"'))
+
+    def test_photos_are_offered_only_where_photo_id_is_set_up(self):
+        for there in (True, False):
+            with self.subTest(there), mock.patch("users.views.photo_id_available", return_value=there):
+                response = self.client.get(self.trip.url)
+                self.assertEqual("js/trip-photos.js" in response.content.decode(), there)
+                self.assertEqual("findUrl" in self.config(response), there)
+
+
+class TripPlanTests(TripPageMixin, TestCase):
+    def get(self, **more):
+        with mock.patch("users.views.build_plan", return_value=plan(**more)) as build:
+            response = self.client.get(reverse("users:trip_plan", args=[self.trip.pk]))
+        self.asked = build.call_args.args
+        return response
+
+    def test_shows_the_birds_the_places_and_the_days(self):
+        response = self.get()
+        self.assertContains(response, "<b>40%</b> of checklists at Marsh Road")
+        self.assertContains(response, 'data-sci="Tringa semipalmata" data-common="Willet"')
+        self.assertContains(response, "1,234 checklists")
+        self.assertContains(response, "Morning at Marsh Road")
+        self.assertContains(response, "Look for Willet, Red Knot and Bald Eagle.")
+        self.assertContains(response, "The forecast for this day starts on May 8.")
+        self.assertContains(response, "All 120 birds here")
+
+    def test_plans_for_wanted_birds_and_leaves_out_those_found_before(self):
+        UserBird.objects.create(user=self.user, scientific_name=WILLET, common_name="Willet", saved=True)
+        UserBird.objects.create(user=self.user, scientific_name=EAGLE, common_name="Bald Eagle", found_on="2026-01-01")
+        # Found on the trip itself: still in its plan, marked
+        UserBird.objects.create(user=self.user, scientific_name=KNOT, common_name="Red Knot", saved=True, found_on="2027-05-15")
+        self.get()
+        lat, lon, radius, days, wanted, found = self.asked
+        self.assertEqual(days, [date(2027, 5, 14), date(2027, 5, 15), date(2027, 5, 16)])
+        self.assertEqual(wanted, {WILLET: "Willet", KNOT: "Red Knot"})
+        self.assertEqual(found, {EAGLE})
+
+    def test_folds_the_rest_of_a_long_list_and_names_the_unlikely(self):
+        response = self.get(more_wanted=[bird(KNOT, "Red Knot")], unlikely=[{"sci": EAGLE, "common": "Bald Eagle"}])
+        self.assertContains(response, "Show 1 more on your list")
+        self.assertContains(response, "1 bird on your Want to see list isn't likely here then")
+
+    def test_says_so_without_hotspots(self):
+        response = self.get(places=[], looked_miles=50)
+        self.assertContains(response, "No eBird hotspot within 50 miles has enough checklists")
+        self.assertNotContains(response, "Directions")
+
+
+class TripDaysTests(TripPageMixin, TestCase):
+    def post(self, first, last):
+        response = self.client.post(reverse("users:trip_days", args=[self.trip.pk]), {"first": first, "last": last}, follow=True)
+        self.trip.refresh_from_db()
+        return response, (str(self.trip.date), str(self.trip.last_day))
+
+    def test_changes_the_days(self):
+        self.assertEqual(self.post("2027-05-20", "2027-05-21")[1], ("2027-05-20", "2027-05-21"))
+        self.assertEqual(self.post("2027-05-20", "2027-05-20")[1], ("2027-05-20", "2027-05-20"))
+        self.assertIsNone(self.trip.end_date)
+
+    def test_days_that_cannot_be_change_nothing_and_say_why(self):
+        for first, last, why in (("2027-05-20", "2027-05-19", "The last day comes before the first."),
+                                 ("2027-05-20", "2027-06-03", "A trip can be up to 14 days"),
+                                 ("", "", "first and last day"), ("soon", "later", "first and last day")):
+            with self.subTest(first=first, last=last):
+                response, days = self.post(first, last)
+                self.assertContains(response, why)
+                self.assertEqual(days, ("2027-05-14", "2027-05-16"))
+
+    def test_two_trips_to_a_place_cannot_start_the_same_day(self):
+        self.make_trip(self.user, date(2027, 6, 1), date(2027, 6, 1))
+        response, days = self.post("2027-06-01", "2027-06-02")
+        self.assertContains(response, "You already have a trip here starting that day.")
+        self.assertEqual(days, ("2027-05-14", "2027-05-16"))
+
+
+class AccountPageTests(TripPageMixin, TestCase):
+    def test_a_trip_is_upcoming_until_its_last_day(self):
+        today = timezone.localdate()
+        now = self.make_trip(self.user, today - timedelta(days=1), today)
+        lately = self.make_trip(self.user, today - timedelta(days=5), today - timedelta(days=2))
+        long_ago = self.make_trip(self.user, today - timedelta(days=40), today - timedelta(days=39))
+        context = self.client.get(reverse("users:account")).context
+        self.assertEqual(context["upcoming_trips"], [now, self.trip])
+        self.assertEqual(context["past_trips"], [lately, long_ago])
+        self.assertCountEqual(context["trip_ids"], [self.trip.pk, now.pk, lately.pk])   # whose copies a browser keeps
+
+    def test_any_page_sends_the_birds_marked_without_a_signal(self):
+        page = self.client.get(reverse("birds:learn"))
+        self.assertContains(page, f'localStorage.getItem("lebird_trip_marks_{self.user.pk}")')
+        self.assertContains(page, "js/trip-marks.js")
+        assert_inline_scripts_parse(self, page.content.decode())
+
+    def test_signed_out_pages_delete_the_kept_copies(self):
+        self.assertNotContains(self.client.get(reverse("birds:learn")), 'caches.delete("lebird-trips")')
+        self.client.logout()
+        self.assertContains(self.client.get(reverse("birds:learn")), 'caches.delete("lebird-trips")')
+
+
+def script(name):
+    return Path(finders.find(f"js/{name}")).read_text(encoding="utf-8")
+
+
+class WorkerTests(TestCase):
+    def test_is_served_where_it_can_look_after_trips(self):
+        response = self.client.get(reverse("users:trip_worker"))
+        self.assertEqual(response["Content-Type"], "text/javascript")
+        self.assertEqual(response["Cache-Control"], "no-cache")
+        self.assertIn(b"lebird-trips", response.content)
+        self.assertTrue(reverse("users:trip", args=[1]).startswith(reverse("users:trip_worker").rsplit("/", 1)[0] + "/"))
+
+    def run_worker(self, steps):
+        """Run the worker with a page and a photo kept, then steps. net: what LeBird answers ("down", "slow", or a status)."""
+        return run_node(self, """
+            const on = {}, stored = {"https://lebird.test/accounts/trips/1/": "kept page", "https://photos.test/1.jpg": "kept photo"};
+            let net = 200, waits = [], asked = 0;
+            globalThis.self = { location: { origin: "https://lebird.test" }, addEventListener: (type, f) => { on[type] = f; },
+                                skipWaiting() {}, clients: { claim() {} } };
+            globalThis.caches = { open: async () => ({ match: async r => stored[r.url] && { body: stored[r.url] } }) };
+            globalThis.fetch = r => { asked++; return net === "down" ? Promise.reject(new TypeError("Failed to fetch")) :
+                net === "slow" ? new Promise(() => {}) : Promise.resolve({ status: net, body: "fresh" }); };
+            globalThis.setTimeout = (f, ms) => { waits.push(ms); if (net === "slow") Promise.resolve().then(f); return 1; };
+            globalThis.clearTimeout = () => {};
+            """ + script("trip-worker.js") + """
+            const get = async (url, method = "GET") => {
+                let answer = null;
+                on.fetch({ request: { url, method }, respondWith: p => { answer = p; } });
+                if (!answer) return "left alone";
+                return answer.then(r => r.body, () => "failed");
+            };
+            const PAGE = "https://lebird.test/accounts/trips/1/", OTHER = "https://lebird.test/accounts/trips/2/";
+            (async () => { const out = []; """ + steps + """ console.log(JSON.stringify(out)); })();
+        """)
+
+    def test_fresh_with_a_signal_and_the_kept_copy_without_one(self):
+        self.assertEqual(self.run_worker("""
+            out.push(await get(PAGE)); net = "down"; out.push(await get(PAGE), await get(OTHER));
+            net = 503; out.push(await get(PAGE)); net = 404; out.push(await get(PAGE));
+        """), ["fresh", "kept page", "failed", "kept page", "fresh"])
+
+    def test_a_weak_signal_gets_four_seconds_then_kept_copies_come_straight_away(self):
+        self.assertEqual(self.run_worker("""
+            net = "slow"; out.push(await get(PAGE), waits.slice()); net = 200; asked = 0;
+            out.push(await get(PAGE), asked);
+            on.message({ data: "signal" }); out.push(await get(PAGE));
+        """), ["kept page", [4000], "kept page", 0, "fresh"])
+
+    def test_a_plan_that_takes_a_while_isnt_a_weak_signal(self):
+        self.assertEqual(self.run_worker("""
+            stored[PAGE + "plan/"] = "kept plan"; net = "slow"; out.push(await get(PAGE + "plan/"), waits.slice());
+            net = 200; out.push(await get(PAGE));
+        """), ["kept plan", [20000], "fresh"])
+
+    def test_the_page_after_a_form_is_the_new_one(self):
+        self.assertEqual(self.run_worker("""
+            net = "slow"; await get(PAGE); net = 200; out.push(await get(PAGE), await get(PAGE + "days/", "POST"), await get(PAGE));
+        """), ["kept page", "left alone", "fresh"])
+
+    def test_photos_come_from_the_copy_and_marks_are_left_alone(self):
+        self.assertEqual(self.run_worker("""
+            out.push(await get("https://photos.test/1.jpg"), asked, await get("https://photos.test/2.jpg"), await get(PAGE, "POST"));
+        """), ["kept photo", 0, "fresh", "left alone"])
+
+
+class MarksTests(SimpleTestCase):
+    """The birds marked without a signal (js/trip-marks.js), waiting to be sent."""
+
+    def run_marks(self, steps):
+        return run_node(self, """
+            globalThis.window = globalThis;
+            """ + script("trip-marks.js") + """
+            const store = {}, storage = { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } };
+            const sent = []; let answer = "sent", release = null;
+            const post = m => { sent.push(m.sci + " " + m.action);
+                return release ? new Promise(r => { release.push(r); }) : Promise.resolve(answer); };
+            const mark = (sci, action) => ({ sci, action });
+            const queue = () => LeBirdMarks.list(storage, "marks", post);
+            const left = q => q.waiting().map(m => m.sci + " " + m.action);
+            (async () => { const out = []; let q = queue(); """ + steps + """ console.log(JSON.stringify(out)); })();
+        """)
+
+    def test_marks_wait_for_a_signal_and_outlive_the_page(self):
+        self.assertEqual(self.run_marks("""
+            answer = "later"; q.add(mark("owl", "found")); q.add(mark("knot", "found")); out.push(await q.send(), sent.slice());
+            q = queue(); out.push(left(q)); answer = "sent"; out.push(await q.send(), sent.slice(1), left(q), store);
+        """), ["later", ["owl found"], ["owl found", "knot found"], "sent", ["owl found", "knot found"], [], {}])
+
+    def test_only_a_birds_latest_mark_is_sent(self):
+        self.assertEqual(self.run_marks("""
+            q.add(mark("owl", "found")); q.add(mark("knot", "found")); q.add(mark("owl", "not-found")); await q.send(); out.push(sent);
+        """), [["knot found", "owl not-found"]])
+
+    def test_a_bird_pressed_again_while_its_mark_is_on_its_way(self):
+        self.assertEqual(self.run_marks("""
+            release = []; q.add(mark("owl", "found")); const done = q.send(); q.add(mark("owl", "not-found"));
+            out.push(left(q)); const first = release.shift(); release = null; first("sent"); await done; out.push(sent, left(q));
+        """), [["owl found", "owl not-found"], ["owl found", "owl not-found"], []])
+
+    def test_marks_that_can_never_be_sent_are_dropped_and_signed_out_ones_kept(self):
+        self.assertEqual(self.run_marks("""
+            answer = "refused"; q.add(mark("owl", "found")); out.push(await q.send(), left(q));
+            answer = "sign in"; q.add(mark("owl", "found")); out.push(await q.send(), left(q));
+        """), ["sent", [], "sign in", ["owl found"]])
+
+    def test_storage_that_is_blocked_or_broken_is_no_reason_to_fail(self):
+        self.assertEqual(self.run_marks("""
+            store.marks = "{not json"; q = queue(); out.push(left(q));
+            storage.setItem = () => { throw new Error("blocked"); }; q.add(mark("owl", "found")); out.push(left(q), await q.send());
+        """), [[], ["owl found"], "sent"])
+
+    def test_what_lebirds_answers_mean(self):
+        self.assertEqual(run_node(self, """
+            globalThis.window = globalThis;
+            globalThis.document = { cookie: "a=1; csrftoken=tok%3D", querySelector: () => null };
+            """ + script("trip-marks.js") + """
+            const out = []; let answer = null, heard = 0;
+            globalThis.fetch = (url, how) => { out.push(url, how.body.get("action"), how.body.get("found_on"), how.headers["X-CSRFToken"]);
+                return answer ? Promise.resolve({ ok: answer < 300, status: answer }) : Promise.reject(new TypeError("no signal")); };
+            (async () => {
+                const said = [];
+                for (answer of [null, 503, 429, 403, 404, 200]) {
+                    const q = LeBirdMarks.waiting(7, "/birds/SCI/", () => { heard++; });   // no localStorage here: this page only
+                    q.add({ sci: "Asio flammeus", common: "Short-eared Owl", action: "found", day: "2027-05-14" });
+                    said.push([await q.send(), q.waiting().length]);
+                }
+                console.log(JSON.stringify([out.slice(0, 4), said, heard]));
+            })();
+        """), [["/birds/Asio%20flammeus/", "found", "2027-05-14", "tok="],
+               [["later", 1], ["later", 1], ["later", 1], ["sign in", 1], ["sent", 0], ["sent", 0]], 5])
+
+    def test_the_kept_page_knows_the_birds_marked_since(self):
+        html = '<p>Trip</p><script id="trip-config" type="application/json">{"found": {}}</script><script>run()</script>'
+        found = {"found": {"a": {"common": "</script>$& O'Brien & Co", "day": "2027-05-14"}}}
+        kept = run_node(self, f"""
+            globalThis.window = globalThis; globalThis.document = {{ getElementById: () => null }};
+            {script("trip.js")}
+            console.log(JSON.stringify(LeBirdTripCopy({json.dumps(html)}, {json.dumps(found)})));
+        """)
+        start, _, rest = kept.partition('application/json">')
+        config, _, end = rest.partition("</script>")
+        self.assertEqual(json.loads(config), found)
+        self.assertEqual((start, end), (html.partition('application/json">')[0], "<script>run()</script>"))
+
+
+class TripPhotosTests(SimpleTestCase):
+    def run_photos(self, source):
+        return run_node(self, "globalThis.window = globalThis; globalThis.document = { getElementById: () => null };"
+                        + script("trip-photos.js") + f"const P = LeBirdTripPhotos; console.log(JSON.stringify({source}));")
+
+    def test_photos_from_other_days_are_left_out(self):
+        self.assertEqual(self.run_photos("""
+            ["2027-02-26", "2027-02-27", "2027-03-01", "2027-03-03", "2027-03-04", undefined].map(d => P.onTrip(d, "2027-02-28", "2027-03-02"))
+        """), [False, True, True, True, False, True])   # a day either way, for a camera on another time zone
+        self.assertEqual(self.run_photos("""["2027-02-27", "2027-03-01", "2027-03-03"].map(d => P.within(d, "2027-02-28", "2027-03-02"))"""),
+                         ["2027-02-28", "2027-03-01", "2027-03-02"])
+
+    def test_one_row_for_each_bird_the_sure_ones_first(self):
+        rows = self.run_photos("""P.rows([
+            { day: "2027-05-15", thumb: "a", sure: false, guesses: [{ sci: "x", common: "Owl", score: .9 }] },
+            { day: "2027-05-16", thumb: "b", sure: false, guesses: [{ sci: "y", common: "Knot", score: .6 }, { sci: "z", common: "Dunlin", score: .3 }] },
+            { day: "2027-05-15", thumb: "c", sure: true, guesses: [{ sci: "y", common: "Knot", score: .8 }] },
+        ]).map(r => [r.common, r.sure, r.photos, r.day, r.thumb, r.guesses.length])""")
+        self.assertEqual(rows, [["Knot", True, 2, "2027-05-15", "c", 1], ["Owl", False, 1, "2027-05-15", "a", 1]])

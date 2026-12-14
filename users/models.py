@@ -4,12 +4,16 @@ Signing in is optional: every page works without an account. An account keeps
 a person's searched places, saved trips, and the birds they've found or want
 to see, so these follow them between devices.
 """
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.db.models.functions import Lower
 from django.urls import reverse
 from django.utils.http import urlencode
+
+from core.dates import date_range
 
 
 def results_url(place_name: str, lat: float, lon: float, radius: int | None = None, day=None) -> str:
@@ -74,8 +78,10 @@ class PlaceSearch(models.Model):
 
 
 class Trip(models.Model):
-    """A saved search: a place, how far around it, and the day of the visit.
-    The bird list itself isn't stored; opening the trip runs the search again."""
+    """A saved search: a place, how far around it, and the day or days of the visit.
+    The plan itself isn't stored; opening the trip works it out again (birds.trip_plan)."""
+
+    MAX_DAYS = 14   # a trip is one time of year: its birds are looked up for its middle day
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trips")
     place_name = models.CharField(max_length=300)
@@ -83,6 +89,7 @@ class Trip(models.Model):
     lon = models.FloatField()
     radius = models.PositiveSmallIntegerField()
     date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)   # the last day, when there's more than one
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -99,6 +106,24 @@ class Trip(models.Model):
     @property
     def results_url(self) -> str:
         return results_url(self.place_name, self.lat, self.lon, self.radius, self.date)
+
+    @property
+    def url(self) -> str:
+        return reverse("users:trip", args=[self.pk])
+
+    @property
+    def last_day(self):
+        return self.end_date or self.date
+
+    @property
+    def days(self) -> list:
+        return [self.date + timedelta(days=n) for n in range((self.last_day - self.date).days + 1)]
+
+    @property
+    def when(self) -> str:
+        """ "Saturday, December 19, 2026", or "December 19 to 21, 2026"."""
+        words = date_range(self.date, self.last_day)
+        return words if self.end_date else f"{self.date:%A}, {words}"
 
     @property
     def short_name(self) -> str:

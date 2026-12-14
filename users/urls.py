@@ -12,6 +12,11 @@ urlpatterns = [
     path("birds/found/", views.birds_found_view, name="birds_found"),
     path("birds/<str:scientific_name>/", views.bird_update_view, name="bird_update"),
     path("trips/", views.trip_save_view, name="trip_save"),
+    # Here, not in static/: a service worker only looks after pages below its own address
+    path("trips/worker.js", views.trip_worker_view, name="trip_worker"),
+    path("trips/<int:trip_id>/", views.trip_view, name="trip"),
+    path("trips/<int:trip_id>/plan/", views.trip_plan_view, name="trip_plan"),
+    path("trips/<int:trip_id>/days/", views.trip_days_view, name="trip_days"),
     path("trips/<int:trip_id>/delete/", views.trip_delete_view, name="trip_delete"),
     path("places/", views.places_view, name="places"),
     path("places/clear/", views.places_clear_view, name="places_clear"),

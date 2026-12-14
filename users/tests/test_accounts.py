@@ -211,16 +211,16 @@ class AccountPageTests(TestCase):
         self.assertEqual(html.count('class="my-bird"'), 15)
 
     def test_lists_trips_coming_up_and_past(self):
-        Trip.objects.create(user=self.user, place_name="Cape May, New Jersey, United States",
-                            lat=38.9, lon=-74.9, radius=5, date="2099-09-20")
+        trip = Trip.objects.create(user=self.user, place_name="Cape May, New Jersey, United States",
+                                   lat=38.9, lon=-74.9, radius=5, date="2099-09-20")
         Trip.objects.create(user=self.user, place_name="Magee Marsh, Ohio, United States",
                             lat=41.6, lon=-83.2, radius=2, date="2020-05-10")
         self.client.force_login(self.user)
         html = self.client.get(reverse("users:account")).content.decode()
         self.assertLess(html.index("Coming up"), html.index("Cape May, New Jersey"))
         self.assertLess(html.index("Past"), html.index("Magee Marsh, Ohio"))
-        self.assertIn("/results/?lat=38.9&amp;lon=-74.9&amp;display_name=Cape+May", html)
-        self.assertIn("target_date=2099-09-20", html)
+        self.assertIn(f'href="{trip.url}"', html)
+        self.assertIn("Sunday, September 20, 2099 · within 5 miles", html)
 
     def test_lists_places_with_links_to_their_birds(self):
         PlaceSearch.objects.create(user=self.user, name="Purdue University", lat=40.42, lon=-86.92,
