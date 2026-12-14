@@ -295,6 +295,12 @@ html:has(.nav-menu[open]) { overflow: hidden; }
     max-width: var(--page-max); margin: 0 auto;
     padding: 44px var(--gutter) 80px;
 }
+.site-foot {
+    max-width: var(--page-max); margin: 0 auto; padding: 0 var(--gutter) 32px;
+    font-size: 13px; line-height: 1.55; color: var(--ink-2);
+}
+.site-foot p { padding-right: 60px; }   /* clear of the back-to-top button */
+.site-foot a { color: inherit; }
 
 /* --------------------------------------------------------------------------
    Controls

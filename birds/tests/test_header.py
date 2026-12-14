@@ -55,6 +55,16 @@ class HeaderMarkupTests(TestCase):
         self.assertLess(html.index("</dialog>"), html.index('<script src="/static/js/header.js"></script>'))
 
 
+class FooterTests(TestCase):
+    def test_every_page_cites_the_ebird_dataset(self):
+        for name in ("birds:home", "birds:map", "birds:learn", "photo_id:identify", "account_login"):
+            with self.subTest(name):
+                html = self.client.get(reverse(name)).content.decode()
+                foot = re.search(r'<footer class="site-foot">.*?</footer>', html, re.S).group(0)
+                self.assertIn("eBird Basic Dataset", foot)
+                self.assertIn("Version: EBD_relJun-2026. Cornell Lab of Ornithology, Ithaca, New York. Jun 2026.", foot)
+
+
 # Just enough of a browser for the script: the header's elements, which remember their
 # classes and listeners, and a page 5000 px long in a 900 px window.
 HARNESS = """
