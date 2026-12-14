@@ -111,7 +111,7 @@
             {% for insight in weather.insights %}<li>{{ insight }}</li>{% endfor %}
         </ul>
         {% endif %}
-        <p class="w-credit">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></p>
+        <p class="w-credit">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>
     </aside>
     {% elif weather_note %}
     <aside class="weather" aria-labelledby="weather-h">
@@ -601,6 +601,7 @@ document.addEventListener("DOMContentLoaded", function() {
             if (v.photo_url) html += '<img src="' + esc(v.photo_url) + '" alt="" loading="lazy">';
             html += '<span><span class="u-name">' + esc(v.common_name) + '</span>';
             if (v.last_seen_date) html += '<span class="u-date">Seen ' + esc(v.last_seen_date) + '</span>';
+            if (v.photo_url && v.photo_credit) html += '<span class="photo-by">Photo ' + esc(v.photo_credit) + '</span>';
             html += '</span></a></li>';
         });
         box.innerHTML = html + '</ul>';
@@ -643,7 +644,7 @@ document.addEventListener("DOMContentLoaded", function() {
             console.error("LeBird fetch error:", e);
             grid.querySelectorAll(".sk-tile").forEach(function(el) { el.remove(); });
             heading.textContent = "Species";
-            errBox.textContent = "Couldn't load birds for this place. Check your connection, then reload the page.";
+            errBox.textContent = LeBird.why(e, "Couldn't load birds for this place. Check your connection, then reload the page.");
             errBox.hidden = false;
         });
 }());
@@ -712,7 +713,7 @@ document.addEventListener("DOMContentLoaded", function() {
         if (p.overview) {
             html += '<p class="place-overview">' + esc(p.overview.text) +
                 ' <a href="' + esc(p.overview.url) + '" target="_blank" rel="noopener">Read more on Wikipedia</a></p>';
-            credits.push("Summary: Wikipedia");
+            credits.push("Summary: Wikipedia (CC BY-SA 4.0)");
         }
         var facts = "";
         if (p.region) {

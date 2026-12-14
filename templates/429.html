@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Slow down a little — LeBird{% endblock %}
+{% block page_class %} error-page{% endblock %}
+{% block content %}
+<h1 class="title">That's a lot of searches</h1>
+<p class="lede">LeBird limits how much each person can look up at once, so it stays quick for everyone. Try again in {{ minutes }} minute{{ minutes|pluralize }}.</p>
+<p class="error-links"><a class="btn btn-primary" href="{% url 'birds:learn' %}">Read a guide meanwhile</a></p>
+{% endblock %}

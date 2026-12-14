@@ -24,5 +24,6 @@
             {% endslot %}
         {% endelement %}
     {% endif %}
+    <p class="auth-terms">By creating an account, you agree to the <a href="{% url 'terms' %}">terms</a> and confirm you're 13 or older. <a href="{% url 'privacy' %}">Privacy</a> says what LeBird keeps.</p>
     <p class="auth-links"><span>Already have an account? <a href="{{ login_url }}">Sign in</a></span></p>
 {% endblock content %}

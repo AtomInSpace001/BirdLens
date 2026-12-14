@@ -36,19 +36,33 @@ class DeployCheckTests(TestCase):
     def warnings(self):
         return [m.id for m in run_checks(include_deployment_checks=True) if m.id.startswith("users.")]
 
-    @override_settings(EMAIL_BACKEND=CONSOLE_EMAIL)
+    @override_settings(EMAIL_BACKEND=CONSOLE_EMAIL, CONTACT_EMAIL="hello@example.com")
     def test_warns_when_emails_would_only_reach_the_log(self):
         self.assertEqual(self.warnings(), ["users.W001"])
 
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend", CONTACT_EMAIL="hello@example.com")
     def test_quiet_when_emails_are_sent(self):
         self.assertEqual(self.warnings(), [])
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend", CONTACT_EMAIL="")
+    def test_warns_when_questions_about_privacy_would_be_public(self):
+        self.assertEqual(self.warnings(), ["users.W002"])
+
 
 class SettingsTests(TestCase):
-    def allowed_hosts(self, **env):
+    def settings_with(self, **env):
         with mock.patch.dict(os.environ, {"DJANGO_SECRET_KEY": "for-this-test", **env}):
-            return runpy.run_path(str(settings.BASE_DIR / "config" / "settings.py"))["ALLOWED_HOSTS"]
+            return runpy.run_path(str(settings.BASE_DIR / "config" / "settings.py"))
+
+    def allowed_hosts(self, **env):
+        return self.settings_with(**env)["ALLOWED_HOSTS"]
+
+    def test_a_deployed_sqlite_database_takes_several_visitors_at_once(self):
+        deployed = self.settings_with(DJANGO_DEBUG="0", DATABASE_URL="sqlite:////data/db.sqlite3")["DATABASES"]["default"]
+        self.assertIn("journal_mode=WAL", deployed["OPTIONS"]["init_command"])
+        self.assertEqual(deployed["OPTIONS"]["transaction_mode"], "IMMEDIATE")
+        postgres = self.settings_with(DJANGO_DEBUG="0", DATABASE_URL="postgres://a:b@db/lebird")["DATABASES"]["default"]
+        self.assertNotIn("init_command", postgres.get("OPTIONS", {}))
 
     def test_this_computer_always_works_in_debug_mode(self):
         local = [".localhost", "127.0.0.1", "[::1]"]

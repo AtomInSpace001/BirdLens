@@ -174,6 +174,14 @@ def _inat_licence(code: str) -> str:
     return code.upper()
 
 
+def _inat_licence_url(code: str) -> str:
+    """'cc-by-nc' -> its page. iNaturalist's licences are all version 4.0."""
+    code = (code or "").lower()
+    if code == "cc0":
+        return "https://creativecommons.org/publicdomain/zero/1.0/"
+    return f"https://creativecommons.org/licenses/{code[3:]}/4.0/" if code.startswith("cc-") else ""
+
+
 def _pick_inaturalist(observations: list[dict]) -> list[dict]:
     sounds = []
     for obs in observations:
@@ -193,7 +201,7 @@ def _pick_inaturalist(observations: list[dict]) -> list[dict]:
             "place": obs.get("place_guess") or "",
             "catalogue": f"iNaturalist {obs.get('id')}",
             "licence": _inat_licence(sound.get("license_code", "")),
-            "licence_url": "",
+            "licence_url": _inat_licence_url(sound.get("license_code", "")),
             "length": "",
         })
         if len(sounds) == MAX_SOUNDS:

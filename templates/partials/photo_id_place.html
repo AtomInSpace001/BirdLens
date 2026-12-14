@@ -68,8 +68,8 @@ window.BirdLensPhotoPlace = function (id, onChange, words) {
         Places.lookUp(q).then(function (place) {
             status.textContent = place ? "" : "No US place matches “" + q + "”. Try a city, park or street address.";
             if (place) { search.fill(place); use(place); }
-        }, function () {
-            status.textContent = "Couldn't reach the place search. Check your connection and try again.";
+        }, function (e) {
+            status.textContent = LeBird.why(e, "Couldn't reach the place search. Check your connection and try again.");
         }).then(function () {
             button.disabled = false;
             button.textContent = "Use";

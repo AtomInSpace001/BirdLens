@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Photo ID — LeBird{% endblock %}
 
@@ -69,7 +70,7 @@
             <p>Your photo: the browser sends two small copies, one at most 640 pixels across for finding the bird and the framed bird at 224 pixels. They're used once and not kept. The place goes rounded to about 10 km.</p>
         </div>
     </details>
-    <p class="pid-credit muted small">Identification by <a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> (Imageomics Institute, MIT licence) and <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> (Megvii, Apache 2.0). Reference photos from iNaturalist.</p>
+    <p class="pid-credit muted small">Identification by <a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> (Imageomics Institute, <a href="{% static 'licences/bioclip-2.txt' %}">MIT licence</a>) and <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> (Megvii, <a href="{% static 'licences/yolox.txt' %}">Apache 2.0</a>). Reference photos from iNaturalist.</p>
 </section>
 {% if available %}
 {% include "partials/place_search.html" %}
@@ -398,6 +399,7 @@
         name.appendChild(a);
         body.appendChild(name);
         body.appendChild(el("p", "sci pid-guess-sci", g.sci));
+        if (g.photo && g.photo_credit) body.appendChild(el("p", "photo-by", "Photo " + g.photo_credit));
         body.appendChild(el("p", "pid-score", g.words + " · " + percentText(g.score)));
         if (g.local) body.appendChild(el("p", "pid-local is-" + g.local.kind, g.local.text));
         body.appendChild(ebirdLink(g.ebird));

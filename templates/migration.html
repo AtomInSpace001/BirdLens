@@ -324,24 +324,21 @@
         status.textContent = "Working out which birds are on the move. The first time takes up to 20 seconds…";
     }, 3000);
     fetch(PAGE.dataUrl)
-        .then(function(r) {
-            return r.json().then(function(data) { return { ok: r.ok, code: r.status, data: data }; });
-        })
-        .then(function(res) {
+        .then(function(r) { return r.status === 503 ? null : LeBird.json(r); })
+        .then(function(data) {
             clearTimeout(slow);
-            if (res.code === 503) {
+            if (!data) {
                 status.textContent = "This page needs LeBird's local eBird data, which isn't installed here.";
                 return;
             }
-            if (!res.ok) throw new Error("HTTP " + res.code);
-            birds = res.data.birds;
+            birds = data.birds;
             status.hidden = true;
             el("moving-body").hidden = false;
             render();
         })
-        .catch(function() {
+        .catch(function(e) {
             clearTimeout(slow);
-            status.textContent = "Couldn't work out which birds are on the move. Reload the page to try again.";
+            status.textContent = LeBird.why(e, "Couldn't work out which birds are on the move. Reload the page to try again.");
         });
 
     // ── Search for a bird's map, as you type ──

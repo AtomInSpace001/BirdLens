@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{# Layout shared by the privacy, terms and credits pages; each fills "about". #}
+{% block content %}
+<article class="article" aria-labelledby="about-h">
+    <header class="article-head">
+        <h1 class="title" id="about-h">{% block heading %}{% endblock %}</h1>
+        <p class="lede">{% block lede %}{% endblock %}</p>
+        {% block updated %}{% endblock %}
+    </header>
+    <div class="article-body">
+        {% block about %}{% endblock %}
+    </div>
+</article>
+{% endblock %}

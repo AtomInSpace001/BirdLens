@@ -4,8 +4,8 @@ Every external service LeBird uses (eBird, iNaturalist, Open-Meteo,
 Nominatim, ArcGIS, Wikipedia) must be mocked in tests. If a test forgets, the request
 is blocked instead of reaching a real server, and the run fails with the URL
 that slipped through. Mocked services aren't paced: core/tests/test_lookups.py
-checks the pacing with its own limits. CI therefore never needs API keys and never depends on
-a third party being up.
+checks the pacing with its own limits, and core/tests/test_limits.py each visitor's.
+CI therefore never needs API keys and never depends on a third party being up.
 
 Tests also never read the developer's local eBird data files or Photo ID
 models: the data folders point at an empty directory, so results don't
@@ -40,13 +40,15 @@ class HermeticTestRunner(DiscoverRunner):
         _blocked_calls.clear()
         self._network_patch = mock.patch.object(requests.Session, "send", _block_send)
         self._network_patch.start()
-        self._pacing_patch = mock.patch.multiple(lookups, PER_MINUTE={}, SECONDS_APART={})
+        self._pacing_patch = mock.patch.multiple(lookups, MOST={}, SECONDS_APART={})
         self._pacing_patch.start()
         cache.clear()
         self._empty_data_dir = tempfile.TemporaryDirectory()
         self._data_patch = override_settings(
             BIRDLENS_DATA_DIR=self._empty_data_dir.name,
             PHOTO_ID_DIR=os.path.join(self._empty_data_dir.name, "photo_id"),
+            VISITOR_MINUTE_LIMIT=10**9,   # every test is the same visitor
+            VISITOR_HOUR_LIMIT=10**9,
         )
         self._data_patch.enable()
 

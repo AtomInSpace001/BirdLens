@@ -18,6 +18,7 @@ from django.urls import reverse
 from PIL import Image
 
 from birds.tests.helpers import assert_inline_scripts_parse
+from core.limits import store, visitor
 from photo_id import views
 from photo_id.services import ranking
 
@@ -52,7 +53,9 @@ class ViewTestCase(PhotoIdFolder, TestCase):
     def setUp(self):
         super().setUp()
         cache.clear()
-        self._photos = mock.patch.object(views, "get_taxon_profile", return_value={"photo_url": "https://example.org/b.jpg"})
+        store.clear()
+        self._photos = mock.patch.object(views, "get_taxon_profile", return_value={
+            "photo_url": "https://example.org/b.jpg", "photo_credit": "© Ann Lee (CC BY)"})
         self._photos.start()
         self._rates = mock.patch.object(ranking, "get_local_rates", return_value={})
         self.rates = self._rates.start()
@@ -167,6 +170,7 @@ class IdentifyTests(ViewTestCase):
         self.assertEqual(first["url"], reverse("birds:species_detail", args=["Dryobates pubescens"]))
         self.assertEqual(first["ebird"], reverse("birds:species_ebird", args=["Dryobates pubescens"]))
         self.assertEqual(first["photo"], "https://example.org/b.jpg")
+        self.assertEqual(first["photo_credit"], "© Ann Lee (CC BY)")
         self.assertEqual(self.vision.fed[0]["pixels"].shape, (1, 3, 224, 224))
 
     def test_the_sort_page_leaves_out_the_reference_photos(self):
@@ -226,30 +230,30 @@ class ClientAddressTests(TestCase):
 
     def test_with_no_proxy_the_forwarded_header_is_ignored(self):
         with self.settings(TRUSTED_PROXY_HOPS=0):
-            self.assertEqual(views._client(self.request("6.6.6.6")), "ip10.0.0.9")
+            self.assertEqual(visitor(self.request("6.6.6.6")), "ip10.0.0.9")
 
     def test_behind_one_proxy_the_address_it_added_counts(self):
         with self.settings(TRUSTED_PROXY_HOPS=1):
             # Whatever the visitor sent comes first; the proxy adds the real address last
-            self.assertEqual(views._client(self.request("6.6.6.6, 203.0.113.7")), "ip203.0.113.7")
-            self.assertEqual(views._client(self.request()), "ip10.0.0.9")
+            self.assertEqual(visitor(self.request("6.6.6.6, 203.0.113.7")), "ip203.0.113.7")
+            self.assertEqual(visitor(self.request()), "ip10.0.0.9")
 
     def test_fewer_addresses_than_proxies_falls_back_to_the_connection(self):
         with self.settings(TRUSTED_PROXY_HOPS=2):
-            self.assertEqual(views._client(self.request("203.0.113.7")), "ip10.0.0.9")
+            self.assertEqual(visitor(self.request("203.0.113.7")), "ip10.0.0.9")
 
     def test_a_port_the_proxy_adds_is_dropped(self):
         # Azure App Service adds the visitor's port, a new one on each connection;
         # with it kept, every connection would get a fresh hourly limit
         with self.settings(TRUSTED_PROXY_HOPS=1):
-            self.assertEqual(views._client(self.request("203.0.113.7:54321")), "ip203.0.113.7")
-            self.assertEqual(views._client(self.request("203.0.113.7:61000")), "ip203.0.113.7")
-            self.assertEqual(views._client(self.request("[2001:db8::1]:443")), "ip2001:db8::1")
-            self.assertEqual(views._client(self.request("2001:db8::1")), "ip2001:db8::1")
+            self.assertEqual(visitor(self.request("203.0.113.7:54321")), "ip203.0.113.7")
+            self.assertEqual(visitor(self.request("203.0.113.7:61000")), "ip203.0.113.7")
+            self.assertEqual(visitor(self.request("[2001:db8::1]:443")), "ip2001:db8::")
+            self.assertEqual(visitor(self.request("2001:db8::1")), "ip2001:db8::")
 
     def test_an_entry_that_isnt_an_address_counts_as_the_connection(self):
         with self.settings(TRUSTED_PROXY_HOPS=1):
-            self.assertEqual(views._client(self.request("6.6.6.6, not-an-address")), "ip10.0.0.9")
+            self.assertEqual(visitor(self.request("6.6.6.6, not-an-address")), "ip10.0.0.9")
 
     def test_sign_in_limits_also_drop_the_port(self):
         # allauth reads the same header (ALLAUTH_TRUSTED_PROXY_COUNT follows

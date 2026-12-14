@@ -42,7 +42,7 @@ function answer(request) {
             }, isPlan ? PLAN_PATIENCE : PATIENCE);
             fetch(request).then(function(fresh) {
                 clearTimeout(timer);
-                resolve(fresh.status >= 500 ? copy : fresh);
+                resolve(fresh.status >= 500 || fresh.status === 429 ? copy : fresh);
             }, function() {
                 clearTimeout(timer);
                 resolve(copy);

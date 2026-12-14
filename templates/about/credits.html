@@ -1,0 +1,39 @@
+{% extends "about/page.html" %}
+{% load static %}
+{% block title %}Credits — LeBird{% endblock %}
+{% block heading %}Credits{% endblock %}
+{% block lede %}LeBird is built on the work of birders, photographers, sound recordists and scientists who share what they make. Thank you.{% endblock %}
+{% block about %}
+<h2>Birds</h2>
+<ul>
+    <li><strong>Past years' reports:</strong> eBird Basic Dataset. Version: EBD_relJun-2026. Cornell Lab of Ornithology, Ithaca, New York. Jun 2026.</li>
+    <li><strong>Recent sightings, hotspots and bird names:</strong> <a href="https://ebird.org/">eBird</a>, a project of the Cornell Lab of Ornithology.</li>
+    <li><strong>Photos, some sounds and monthly sightings:</strong> <a href="https://www.inaturalist.org/">iNaturalist</a> and the people who post there. Each photo names its photographer and licence, and is cropped to fit. A bird's own page links to its photo.</li>
+    <li><strong>Other sounds:</strong> recordists on <a href="https://xeno-canto.org/">xeno-canto</a>, named beside each recording with its licence.</li>
+    <li><strong>Summaries and passages:</strong> <a href="https://en.wikipedia.org/">Wikipedia</a>'s authors, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, shortened.</li>
+</ul>
+<p>The licences on photos and sounds: <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>, <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA</a> and <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>. Sounds are played whole, so some are also <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/">CC BY-NC-ND</a>.</p>
+
+<h2>Places and weather</h2>
+<ul>
+    <li><strong>Weather and elevation:</strong> <a href="https://open-meteo.com/">Open-Meteo.com</a>, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. LeBird works out its own photo tips from it.</li>
+    <li><strong>Maps:</strong> © <a href="https://stadiamaps.com/">Stadia Maps</a>, © <a href="https://openmaptiles.org/">OpenMapTiles</a>, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</li>
+    <li><strong>Address search and time zones:</strong> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</li>
+    <li><strong>Town names:</strong> US Census Bureau and US Geological Survey.</li>
+    <li><strong>About a place:</strong> land cover by Impact Observatory, Microsoft and Esri (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), public lands from the USGS PAD-US database, and ecoregions from the US EPA.</li>
+</ul>
+
+<h2>Photo ID</h2>
+<ul>
+    <li><a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> by the Imageomics Institute names the bird (<a href="{% static 'licences/bioclip-2.txt' %}">MIT licence</a>).</li>
+    <li><a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> by Megvii finds it in the photo (<a href="{% static 'licences/yolox.txt' %}">Apache License 2.0</a>).</li>
+    <li><a href="https://onnxruntime.ai/">ONNX Runtime</a> by Microsoft runs them (<a href="{% static 'vendor/onnxruntime-web-1.31.1/LICENSE' %}">MIT licence</a>).</li>
+</ul>
+<p>LeBird converted both models to smaller files of its own.</p>
+
+<h2>Software and type</h2>
+<p><a href="https://www.djangoproject.com/">Django</a>, <a href="https://duckdb.org/">DuckDB</a>, <a href="https://leafletjs.com/">Leaflet</a>, <a href="https://maplibre.org/">MapLibre</a> and other open-source software. Set in Inter, Instrument Serif and DM Mono, under the SIL Open Font License.</p>
+
+<h2>Independent</h2>
+<p>LeBird isn't connected to or endorsed by the Cornell Lab of Ornithology, eBird, iNaturalist, or anyone else named here. Their names belong to them.</p>
+{% endblock %}

@@ -306,6 +306,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertTrue(bunting["rarity_event"])
         self.assertEqual(bunting["photo_appeal"], "high")
         self.assertEqual([v["scientific_name"] for v in data["rare_visitors"]], [BUNTING[0]])
+        self.assertEqual(data["rare_visitors"][0]["photo_credit"], bunting["photo_credit"])
 
     def test_historical_only_species_is_not_recent(self):
         hawk = self.card(self.get(), HAWK[0])

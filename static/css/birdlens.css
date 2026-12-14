@@ -301,6 +301,13 @@ html:has(.nav-menu[open]) { overflow: hidden; }
 }
 .site-foot p { padding-right: 60px; }   /* clear of the back-to-top button */
 .site-foot a { color: inherit; }
+.site-foot-links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; font-size: 14px; }
+.site-foot-links a { padding: 4px 0; }
+/* A photo's photographer and licence, where there's no room on the photo */
+.photo-by { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.error-page { padding-top: 72px; }
+.error-page .lede { margin-top: 16px; }
+.error-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 
 /* --------------------------------------------------------------------------
    Controls
@@ -552,7 +559,7 @@ input[type=range] { accent-color: var(--accent); }
 .weather .w-now { font-size: 18px; font-weight: 600; margin-top: 8px; }
 .weather .w-src { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); margin-top: 6px; }
 .weather .status { margin-top: 12px; }
-.weather .w-credit { margin-top: 18px; font-size: 13px; color: var(--ink-2); }
+.weather .w-credit, .trip-credit { margin-top: 18px; font-size: 13px; color: var(--ink-2); }
 .weather .w-pending { margin-top: 8px; color: var(--ink-2); max-width: 32ch; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin-top: 18px; font-size: 15px; }
 .facts dt { color: var(--ink-2); }
@@ -943,7 +950,7 @@ input[type=range] { accent-color: var(--accent); }
 }
 .wiki-passage p { font-size: 16px; line-height: 1.65; }
 .wiki-passage .passage-title { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 6px; }
-.wiki-passage .passage-credit { font-size: 13px; color: var(--ink-2); margin-top: 8px; }
+.wiki-passage .passage-credit, #wiki-bio .passage-credit { font-size: 13px; color: var(--ink-2); margin-top: 8px; }
 .photo-notes {
     display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px 24px;
     margin-top: 18px; font-size: 16px; line-height: 1.6; max-width: 900px;
@@ -1299,6 +1306,7 @@ input[type=range] { accent-color: var(--accent); }
 .auth-page form .btn-primary { justify-self: start; min-width: 160px; }
 .auth-buttons, .auth-page form.auth-buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .auth-rule { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
+.auth-terms { margin-top: 18px; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
 .auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 22px; font-size: 15px; color: var(--ink-2); }
 
 /* "Continue with Google", above the email form, and the rule between them */

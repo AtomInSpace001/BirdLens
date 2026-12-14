@@ -93,6 +93,7 @@ document.addEventListener("error", fxShown, true);
 <footer class="site-foot">
     <p>Past-years bird reports: <a href="https://ebird.org/data/download" target="_blank" rel="noopener">eBird Basic Dataset<span class="sr-only"> (opens in a new tab)</span></a>. Version: EBD_relJun-2026. Cornell Lab of Ornithology, Ithaca, New York. Jun 2026.</p>
     <p>LeBird works out its own figures from these reports. The Cornell Lab doesn't endorse them.</p>
+    <p class="site-foot-links"><a href="{% url 'credits' %}">Credits</a> <a href="{% url 'privacy' %}">Privacy</a> <a href="{% url 'terms' %}">Terms</a></p>
 </footer>
 {% if not user.is_authenticated %}
 <script>

@@ -651,9 +651,9 @@ searchBtn.addEventListener("click", function() {
             addrInput.value = place.name;
             doSearch(parseFloat(place.lat), parseFloat(place.lon), place.name);
         })
-        .catch(function() {
+        .catch(function(e) {
             resetBtn(searchBtn, "Search");
-            setStatus("Couldn't reach the place search. Check your connection and try again.");
+            setStatus(LeBird.why(e, "Couldn't reach the place search. Check your connection and try again."));
         });
 });
 addrInput.addEventListener("keydown", function(e) {
@@ -746,7 +746,7 @@ function loadHotspots() {
             if (data && !data.hotspots.length) setStatus("No eBird hotspots within " + miles + " miles. Try a wider radius.");
             if (data && month !== currentMonth) updateHotspots();   // the slider moved meanwhile
         })
-        .catch(function() { setStatus("Couldn't load the hotspots from eBird. Try again in a few minutes."); })
+        .catch(function(e) { setStatus(LeBird.why(e, "Couldn't load the hotspots from eBird. Try again in a few minutes.")); })
         .then(function() {
             resetBtn(searchBtn, "Search");
             resetBtn(locateBtn, "Use my location");
@@ -772,8 +772,8 @@ function updateHotspots() {
     if (hotspotsIn[currentMonth]) found = hotspotsIn[currentMonth];
     else if (chosenGroup() && found.has_groups) {
         var month = currentMonth;
-        askForHotspots(month).then(function() { setStatus(""); }, function() {
-            if (month === currentMonth) setStatus("Couldn't load the hotspots for " + LeBird.MONTHS[month - 1] + ". Move the slider to try again.");
+        askForHotspots(month).then(function() { setStatus(""); }, function(e) {
+            if (month === currentMonth) setStatus(LeBird.why(e, "Couldn't load the hotspots for " + LeBird.MONTHS[month - 1] + ". Move the slider to try again."));
         });
     }
     drawHotspots();
@@ -889,12 +889,7 @@ function loadSeasonalData(month) {
     var search = searchedLat + "," + searchedLon;
     setDot(month, "loading");
     fetch("{% url 'birds:seasonal_api' %}?lat=" + searchedLat + "&lon=" + searchedLon + "&dist=" + Math.round(selectedRadius * KM_PER_MILE) + "&month=" + month)
-        .then(function(r) {
-            return r.json().then(function(data) {
-                if (!r.ok || data.error) throw new Error(data.error || "HTTP " + r.status);
-                return data;
-            });
-        })
+        .then(LeBird.json)
         .then(function(data) {
             if (search !== searchedLat + "," + searchedLon) return;   // a newer search took over
             delete loadingMonths[month];
@@ -903,20 +898,20 @@ function loadSeasonalData(month) {
             setDot(month, "loaded");
             if (currentMonth === month) renderSeasonalPanel(data, month);
         })
-        .catch(function() {
+        .catch(function(e) {
             if (search !== searchedLat + "," + searchedLon) return;
             delete loadingMonths[month];
             showLoading();
             setDot(month, "");
             // Not remembered, so the month is asked for again next time
-            if (currentMonth === month) renderSeasonalError(month);
+            if (currentMonth === month) renderSeasonalError(month, e);
         });
 }
 
-function renderSeasonalError(month) {
+function renderSeasonalError(month, e) {
     document.getElementById("panel-count").textContent = "";
     document.getElementById("panel-body").innerHTML =
-        "<p class=\"muted\">Couldn't load the birds for " + LeBird.MONTHS[month - 1] + " from iNaturalist. " +
+        '<p class="muted">' + LeBird.why(e, "Couldn't load the birds for " + LeBird.MONTHS[month - 1] + " from iNaturalist.") + " " +
         '<button type="button" class="link-btn" id="seasonal-retry" data-month="' + month + '">Try again</button></p>';
 }
 

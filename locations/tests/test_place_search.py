@@ -1,10 +1,12 @@
 """Place search: turn what someone searched for into US coordinates, with a database cache."""
+from datetime import timedelta
 from unittest import mock
 
 import requests
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from core.testing import fake_response
 from locations.models import GeocodeCache
@@ -82,6 +84,15 @@ class PlaceSearchTests(TestCase):
         results = response.json()["results"]
         self.assertEqual([r["display_name"] for r in results], [NOMINATIM_MATCHES[0]["display_name"]])
         self.assertEqual(results[0]["kind"], "city")
+
+    def test_an_address_nobody_has_searched_for_in_90_days_is_forgotten(self):
+        self.search("Cape May")
+        GeocodeCache.objects.update(last_used_at=timezone.now() - timedelta(days=89))
+        self.search("Higbee Beach")
+        self.assertEqual(GeocodeCache.objects.count(), 2)
+        GeocodeCache.objects.filter(query_normalized="cape may").update(last_used_at=timezone.now() - timedelta(days=91))
+        self.search("Reeds Beach")
+        self.assertFalse(GeocodeCache.objects.filter(query_normalized="cape may").exists())
 
     def test_no_match_is_not_found(self):
         self.respond([])

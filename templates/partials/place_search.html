@@ -155,8 +155,7 @@ window.BirdLensPlaces = (function () {
     function ask(url, q) {
         return fetch(url + "?q=" + encodeURIComponent(q))
             .then(function (r) {
-                if (!r.ok && r.status !== 404) throw new Error("The place search answered " + r.status);
-                return r.json();
+                return r.status === 404 ? r.json() : LeBird.json(r);
             })
             .then(function (data) {
                 return (data.results || []).map(function (r) {

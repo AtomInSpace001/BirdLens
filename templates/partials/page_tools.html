@@ -22,8 +22,16 @@ window.LeBird = (function() {
     }
     // For fetch: the answer's JSON, or an error if the request failed
     function json(r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
+        if (r.ok) return r.json();
+        var failed = new Error("HTTP " + r.status);
+        // Over the limit for one visitor (core/limits.py): how long to wait
+        if (r.status === 429) failed.minutes = Math.max(1, Math.round(r.headers.get("Retry-After") / 60));
+        throw failed;
+    }
+    // What to say when that failed: the limit's message, or else these words
+    function why(failed, words) {
+        if (!failed || !failed.minutes) return words;
+        return "That's a lot of searches at once. Try again in " + failed.minutes + (failed.minutes === 1 ? " minute." : " minutes.");
     }
     function el(tag, cls, text) {
         var e = document.createElement(tag);
@@ -55,7 +63,7 @@ window.LeBird = (function() {
     return {
         MONTHS: ["January", "February", "March", "April", "May", "June", "July",
                  "August", "September", "October", "November", "December"],
-        esc: esc, day: day, today: today, two: two, press: press, json: json, el: el,
+        esc: esc, day: day, today: today, two: two, press: press, json: json, why: why, el: el,
         checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl
     };
 }());

@@ -135,24 +135,44 @@ else:
         }
     }
 
-# Cache: species scores, seasonal sightings, and allauth's limits on sign-in
-# attempts. Production shares one cache across every worker and server, kept
-# in the database (`manage.py createcachetable` makes its table). Local runs
-# keep it in memory.
+if not DEBUG and DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
+    # Several visitors at once: pages read while another is writing, and writes
+    # wait their turn instead of failing with "database is locked"
+    DATABASES["default"]["OPTIONS"] = {
+        "timeout": 20,
+        "transaction_mode": "IMMEDIATE",
+        "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+    }
+
+# Two caches: "default" for species scores, seasonal sightings and allauth's
+# limits on sign-in attempts, and "limits" for counting requests, kept apart so
+# a full cache can't drop them (core/limits.py). Production shares both across
+# every worker and server, kept in the database (`manage.py createcachetable`
+# makes their tables). Local runs keep them in memory.
 if _env_bool("DJANGO_DATABASE_CACHE", not DEBUG):
     CACHES = {
         "default": {
-            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "BACKEND": "core.caches.TidyCache",
             "LOCATION": "birdlens_cache",
-            "OPTIONS": {"MAX_ENTRIES": int(os.environ.get("DJANGO_CACHE_MAX_ENTRIES", "5000"))},
-        }
+            "OPTIONS": {"MAX_ENTRIES": int(os.environ.get("DJANGO_CACHE_MAX_ENTRIES", "20000"))},
+        },
+        "limits": {
+            "BACKEND": "core.caches.CountingCache",
+            "LOCATION": "birdlens_limits",
+            "OPTIONS": {"MAX_ENTRIES": 100_000},
+        },
+    }
+else:
+    CACHES = {
+        name: {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": name}
+        for name in ("default", "limits")
     }
 
 
 # Accounts. Signing in is optional; an account keeps places, trips and birds.
 AUTH_USER_MODEL = "users.User"
 AUTHENTICATION_BACKENDS = [
-    # Usernames, for the admin site
+    # Usernames, for accounts made from the command line
     "django.contrib.auth.backends.ModelBackend",
     # Email addresses and Google, for everyone else
     "allauth.account.auth_backends.AuthenticationBackend",
@@ -282,6 +302,11 @@ if not DEBUG:
     }
 
 
+# Shown on the privacy and terms pages, for anyone with a question. Without one,
+# they point to the project's public page on GitHub.
+CONTACT_EMAIL = os.environ.get("LEBIRD_CONTACT_EMAIL", "")
+
+
 # BirdLens data sources
 EBIRD_API_KEY = os.environ.get("EBIRD_API_KEY", "")
 # Bird sounds on species pages (https://xeno-canto.org/account). Without it,
@@ -305,8 +330,14 @@ PHOTO_ID_PARALLEL = int(os.environ.get("PHOTO_ID_PARALLEL", "1"))
 PHOTO_ID_HOURLY_LIMIT = int(os.environ.get("PHOTO_ID_HOURLY_LIMIT", "600"))
 PHOTO_ID_RANK_HOURLY_LIMIT = int(os.environ.get("PHOTO_ID_RANK_HOURLY_LIMIT", "5000"))
 
+# Per person (or address): pages that read the bird data or ask outside
+# services, all of them together (core/limits.py). Someone browsing quickly opens
+# about 20 a minute, and everyone on one wifi can share an address
+VISITOR_MINUTE_LIMIT = int(os.environ.get("VISITOR_MINUTE_LIMIT", "150"))
+VISITOR_HOUR_LIMIT = int(os.environ.get("VISITOR_HOUR_LIMIT", "2000"))
+
 # How many proxies in front of the app add to X-Forwarded-For: the visitor's
-# address, for Photo ID's hourly limits and allauth's sign-in limits, is the
+# address, for the limits above and allauth's sign-in limits, is the
 # one the outermost of them added. Hosts put one proxy in front (the default
 # in production); with none, as in local debug, the header is ignored, since
 # anyone can send it. Without this, every visitor behind the host's proxy

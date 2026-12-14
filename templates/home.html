@@ -178,10 +178,10 @@
                 findBtn.textContent = "Find birds";
                 status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
             })
-            .catch(function () {
+            .catch(function (e) {
                 findBtn.disabled = false;
                 findBtn.textContent = "Find birds";
-                status.textContent = "Couldn't reach the place search. Check your connection and try again.";
+                status.textContent = LeBird.why(e, "Couldn't reach the place search. Check your connection and try again.");
             });
     });
 

@@ -52,13 +52,13 @@ Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, an
 
 ## Outside services
 LeBird uses free services run by small teams, and they ban apps that ask too much or don't say who they are.
-- **Every request** goes through `ask()` in [core/lookups.py](core/lookups.py). It names LeBird, keeps each service under its limit for all visitors together, and stops asking a service that refuses: for an hour at first, longer each time. A refusal is logged as an error, so watch for `won't ask it again` in the log. A test fails if any other code asks a service directly.
+- **Every request** goes through `ask()` in [core/lookups.py](core/lookups.py). It names LeBird, keeps each service under its minute, hour and day limits (`MOST`) for all visitors together, and stops asking a service that refuses: for an hour at first, longer each time. A refusal is logged as an error, so watch for `won't ask it again` in the log. A test fails if any other code asks a service directly.
 - **Place suggestions** come from [locations/data/us_places.tsv](locations/data/us_places.tsv), so nothing is asked while someone types. It lists US states, counties and towns, from the Census Bureau and the USGS (public domain). `python scripts/build_us_places.py <folder>` rebuilds it; the script says which files to download. Only pressing Search asks OpenStreetMap's Nominatim, whose [policy](https://operations.osmfoundation.org/policies/nominatim/) forbids search-as-you-type.
 - **Before going live:** register the site's domain with [Stadia Maps](https://docs.stadiamaps.com/authentication/), or the maps won't load. Stadia's free plan, Open-Meteo's free service and eBird's API are for non-commercial use only.
 
 ## Bird photos
 Bird photos come from iNaturalist, and only ones whose licence allows showing them with a credit: CC0, public domain, CC BY, CC BY-SA, CC BY-NC and CC BY-NC-SA (`USABLE_LICENCES` in [sightings/services/inaturalist.py](sightings/services/inaturalist.py)). When a bird's main photo has no licence ("all rights reserved") or forbids changes, the first of its other photos that does allow it stands in; a bird with none shows no photo. Those answers are kept for a week.
-- **Credits:** results tiles and bird pages name the photographer and the licence. Small thumbnails don't, and link to the bird's page, which does.
+- **Credits:** every photo has its photographer and licence beside it, or shown when you rest the pointer on it. A test fails if a page shows one without.
 - **Earning money:** most of these photos are CC BY-NC, for non-commercial use only. Take the two `nc` licences out of `USABLE_LICENCES` before running ads or charging for anything.
 
 ## News and facts
@@ -98,7 +98,8 @@ Set these in the host's environment:
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://` plus your domain |
 | `DATABASE_URL` | `postgres://user:password@host:5432/birdlens`. Without it, the image uses SQLite in `/var/lib/birdlens`, which is fine for one server with a persistent disk mounted there |
 | `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_DEFAULT_FROM_EMAIL` | An SMTP service, so confirmations and password resets reach people. Without one, `check --deploy` warns and emails only go to the log |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: sign in with Google |
+| `LEBIRD_CONTACT_EMAIL` | An address you read. The privacy, terms and credits pages show it for questions about someone's data. Without one, `check --deploy` warns and they point to the project's GitHub page |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: sign in with Google. Google asks for a home page on a domain you've verified, with a link to its privacy page: LeBird's is `/privacy/` |
 | `EBIRD_API_KEY`, `XENO_CANTO_API_KEY` | As above |
 
 `DJANGO_DEBUG` is already `0` in the image. The rest of the tuning settings are listed in [.env.example](.env.example).
@@ -112,7 +113,7 @@ docker run -p 8000:8000 --env-file .env \
   birdlens
 ```
 
-When the container starts, it brings the database up to date (`migrate`) and makes the shared cache table (`createcachetable`), then starts gunicorn on `$PORT` (default 8000). If your host runs a separate release step, set `DJANGO_MIGRATE_ON_START=0` and run those two commands there.
+When the container starts, it brings the database up to date (`migrate`) and makes the two shared cache tables (`createcachetable`), then starts gunicorn on `$PORT` (default 8000). If your host runs a separate release step, set `DJANGO_MIGRATE_ON_START=0` and run those two commands there.
 
 To run LeBird with Postgres on one machine, copy `.env.example` to `.env`, fill it in, and run `docker compose up --build` ([docker-compose.yml](docker-compose.yml)).
 
@@ -133,8 +134,10 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 1.2 GB, read-only, and must not be put in the image or the repository.
 - **The Photo ID models:** they go in the data folder too (`/data/photo_id`, about 235 MB), under the same rules. Each worker serves the sort page's model download (about 230 MB) to every new browser.
 - **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again. Photo ID adds about 360 MB in use (440 MB committed) to each worker once someone uses it, so with it give two workers about 3 GB.
-- **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of LeBird add to `X-Forwarded-For`. The hourly limits on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
-- **More than one server:** use Postgres. The cache (scores, sightings, sign-in rate limits) is kept in the database, so every server shares it.
+- **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of LeBird add to `X-Forwarded-For`. The limits on visitors, on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
+- **Visitor limits:** each account, or address when signed out, can open 150 searches, bird pages and maps a minute (`VISITOR_MINUTE_LIMIT`) and 2,000 an hour (`VISITOR_HOUR_LIMIT`), so one script can't keep the site busy or use up the free services. Someone browsing quickly opens about 20 a minute, but everyone on one wifi can share an address: raise both before showing LeBird to a class or a club. See [core/limits.py](core/limits.py).
+- **More than one server:** use Postgres. The caches (scores, sightings, and the counts behind every limit) are kept in the database, so every server shares them.
+- **Backups:** the database holds people's accounts. Overwrite each backup within a month, as the privacy page says, so a deleted account is gone from those too. SQLite keeps its newest changes in a second file beside `db.sqlite3`, so don't just copy that one: run `python -m sqlite3 db.sqlite3 "VACUUM INTO 'copy.sqlite3'"` and keep the copy it makes.
 
 ### On Azure
 Azure App Service runs the image as it is. You need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), not Docker: Azure builds the image itself. Pick your own names for the parts in angle brackets.
@@ -241,11 +244,19 @@ fly secrets set DATABASE_URL=sqlite:////data/db/db.sqlite3
 The first deploy starts with a throwaway database inside the Machine: the volume isn't ready for one until the last three commands. Add the email, Google and xeno-canto settings from [Settings](#settings) with `fly secrets set` too. To ship a new version, run `fly deploy` again.
 
 What's particular to Fly.io:
-- **Visitors' addresses:** Fly's docs say its proxy adds the app's own address at the end of `X-Forwarded-For`, after the visitor's, so `TRUSTED_PROXY_HOPS` is 2 here, not 1. This hasn't been tried on Fly yet. If Photo ID tells everyone at once that they've reached the hourly limit, the setting is too low.
+- **Visitors' addresses:** Fly's docs say its proxy adds the app's own address at the end of `X-Forwarded-For`, after the visitor's, so `TRUSTED_PROXY_HOPS` is 2 here, not 1. This hasn't been tried on Fly yet. If it's too high, the log says so. If it's too low, everyone shares one visitor's limit, so check it once: run the line below from your computer, which should end with some `429`s, then open a search on your phone with its wifi off. The phone shouldn't be told to wait.
+  ```sh
+  seq 250 | xargs -P 8 -I{} curl -s -o /dev/null -w '%{http_code}\n' "https://<app>.fly.dev/results/?lat=47.742&lon=-121.985" | sort | uniq -c
+  ```
 - **New data:** `fly ssh sftp put` never overwrites a file, and won't copy into a folder that exists. Remove the old copy first (`fly ssh console -C "rm -rf /data/lebird"`), then copy the new folder with the same `fly ssh sftp put` and run the `chown` command again.
-- **Backups:** Fly keeps a snapshot of the volume from each day, for 5 days. A volume lives on one server and isn't copied anywhere else, so keep your own copy of the database too, or use Postgres (Fly's Managed Postgres, or any other) by setting `DATABASE_URL` to it.
+- **Backups:** Fly keeps a snapshot of the volume from each day, for 5 days. A volume lives on one server and isn't copied anywhere else, so keep your own copy of the database too ([how](#what-the-host-needs-to-know), from `fly ssh console`), or use Postgres (Fly's Managed Postgres, or any other) by setting `DATABASE_URL` to it.
 - **Speed:** shared CPUs are slowed down under steady heavy use. If bird pages and searches are slow, a `performance` Machine size helps.
 - **Cost:** in December 2026, Fly's price list put shared-cpu-2x at $4.39 a month with 512 MB, plus $6 a month for each extra GB of memory. That makes about $19 a month for 3 GB, worked out from those prices rather than quoted by Fly. The 5 GB volume costs $0.75 a month. Check [Fly's pricing](https://fly.io/docs/about/pricing/) for your region.
 
 ### Before a public launch
+- Run `python manage.py check --deploy` with the site's settings. It should find nothing.
+- Read through [the privacy page](templates/about/privacy.html) and [the terms](templates/about/terms.html). They describe LeBird as this code runs it, and aren't legal advice. If you change what it keeps or who it asks, change them too.
+- Register the domain with Stadia Maps ([Outside services](#outside-services)).
+- Turn on Dependabot alerts in the GitHub repository's settings, and install security updates when they come: `requirements.txt` pins every package.
+
 eBird's data and API are free for non-commercial use. A public site should have the Cornell Lab's permission first: see the [eBird API terms](https://www.birds.cornell.edu/home/ebird-api-terms-of-use/) and the [eBird data access terms](https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use).

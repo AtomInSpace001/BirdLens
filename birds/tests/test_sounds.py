@@ -133,6 +133,8 @@ class INaturalistTests(SoundsTestCase):
         self.assertEqual(first["page"], "https://www.inaturalist.org/observations/11")
         self.assertEqual(first["licence"], "CC0")
         self.assertEqual(second["licence"], "CC BY-NC")
+        self.assertEqual(first["licence_url"], "https://creativecommons.org/publicdomain/zero/1.0/")
+        self.assertEqual(second["licence_url"], "https://creativecommons.org/licenses/by-nc/4.0/")
 
     def test_skips_sounds_without_a_file_or_open_licence(self):
         self.inaturalist["us"] = [inat(1, file=False), inat(2, licence=None), inat(3)]

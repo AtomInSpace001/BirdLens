@@ -9,10 +9,10 @@ from unittest import mock
 
 import requests
 from django.conf import settings
-from django.core.cache import cache
 from django.test import SimpleTestCase
 
 from core import lookups
+from core.limits import store
 from core.lookups import DAY, HEADERS, LookupCache, ServiceBusy, ask, get_json
 from core.testing import fake_response
 
@@ -21,8 +21,8 @@ URL = "https://birds.example.org/api"
 
 class AskTestCase(SimpleTestCase):
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
+        store.clear()
+        self.addCleanup(store.clear)
         patcher = mock.patch("core.lookups.requests.get", return_value=fake_response({"ok": True}))
         self.get = patcher.start()
         self.addCleanup(patcher.stop)
@@ -87,7 +87,7 @@ class RefusalTests(AskTestCase):
         waits = []
         for _ in range(7):
             self.ask_refused(406)
-            until = cache.get("left-alone:birds.example.org")["until"]
+            until = store.get("left-alone:birds.example.org")["until"]
             waits.append((until - self.now) / 3600)
             self.now = until + 1
         self.assertEqual(waits, [1, 2, 4, 8, 16, 24, 24])
@@ -125,7 +125,7 @@ class RefusalTests(AskTestCase):
 
 class PacingTests(AskTestCase):
     def test_a_services_limit_is_for_every_visitor_together(self):
-        with mock.patch.object(lookups, "PER_MINUTE", {"birds.example.org": 3}):
+        with mock.patch.object(lookups, "MOST", {"birds.example.org": ((60, 3),)}):
             for _ in range(3):
                 ask(URL)
             with self.assertLogs("core.lookups", "WARNING") as logs:
@@ -139,12 +139,24 @@ class PacingTests(AskTestCase):
             ask(URL)
         self.assertEqual(self.get.call_count, 5)
 
+    def test_a_daily_limit_holds_after_the_minute_has_passed(self):
+        with mock.patch.object(lookups, "MOST", {"birds.example.org": ((60, 2), (DAY, 3))}):
+            for _ in range(3):
+                ask(URL)
+                self.now += 3600
+            with self.assertLogs("core.lookups", "WARNING") as logs, self.assertRaises(ServiceBusy):
+                ask(URL)
+            self.assertIn("3 requests a day", logs.output[0])
+            self.now += DAY
+            ask(URL)
+        self.assertEqual(self.get.call_count, 4)
+
     def test_spaced_requests_wait_their_turn(self):
         slept = []
 
         def sleep(seconds):
             slept.append(seconds)
-            cache.delete("turn:birds.example.org")   # the gap has passed
+            store.delete("turn:birds.example.org")   # the gap has passed
 
         with (mock.patch.object(lookups, "SECONDS_APART", {"birds.example.org": 1}),
               mock.patch("core.lookups.time.sleep", side_effect=sleep)):
@@ -165,9 +177,14 @@ class PacingTests(AskTestCase):
     def test_the_limits_stay_under_what_the_services_ask(self):
         # The test runner turns pacing off, so read the real numbers from the file
         source = Path(lookups.__file__).read_text(encoding="utf-8")
-        limits = dict(re.findall(r'^    "([\w.-]+)": (\d+),$', source, re.M))
-        self.assertLess(int(limits["api.inaturalist.org"]), 60)
-        self.assertLess(int(limits["api.open-meteo.com"]), 600)
+        limits = {host: dict(re.findall(r"\((MINUTE|HOUR|DAY), (\d+)\)", rest))
+                  for host, rest in re.findall(r'^    "([\w.-]+)": \((\(.+)\),$', source, re.M)}
+        inat, weather = limits["api.inaturalist.org"], limits["api.open-meteo.com"]
+        self.assertLess(int(inat["MINUTE"]), 60)
+        self.assertLess(int(inat["DAY"]), 10_000)
+        self.assertLess(int(weather["MINUTE"]), 600)
+        self.assertLess(int(weather["HOUR"]), 5_000)
+        self.assertLess(int(weather["DAY"]) * 31, 300_000)   # its monthly limit, the tightest
         self.assertIn('SECONDS_APART = {"nominatim.openstreetmap.org": 1}', source)
 
 

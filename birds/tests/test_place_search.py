@@ -9,7 +9,7 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
 
-from .helpers import run_node
+from .helpers import inline_scripts, run_node
 
 HARNESS = """
 var store = %(store)s;
@@ -58,8 +58,8 @@ class PlaceHistoryTests(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        html = render_to_string("partials/place_search.html")
-        cls.script = html.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+        tools, search = ("\n".join(inline_scripts(render_to_string(f"partials/{name}.html"))) for name in ("page_tools", "place_search"))
+        cls.script = f"{tools}\nvar LeBird = window.LeBird;\n{search}"
 
     def run_js(self, scenario, store=None, wait=False):
         """Run a scenario against the history code; returns what it returned and the storage after."""

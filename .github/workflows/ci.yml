@@ -164,6 +164,7 @@ jobs:
       DATABASE_URL: postgres://birdlens:birdlens@127.0.0.1:5432/birdlens
       # Sign-up sends a confirmation email; here it goes nowhere
       DJANGO_EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+      LEBIRD_CONTACT_EMAIL: hello@example.com
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

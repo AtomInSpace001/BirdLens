@@ -1,13 +1,16 @@
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
+from core.limits import limited
+
 from .services.geocoder import geocode_address
 from .services.places import suggest
 
 
 @require_GET
+@limited
 def geocode_view(request):
-    query = request.GET.get("q", "").strip()
+    query = request.GET.get("q", "").strip()[:200]
 
     if not query:
         return JsonResponse({"error": "Missing query parameter 'q'"}, status=400)

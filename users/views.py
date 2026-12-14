@@ -26,6 +26,7 @@ from birds.directory import by_scientific_name
 from birds.trip_plan import build_plan
 from core.dates import long_date
 from core.geo import on_map
+from core.limits import limited
 from photo_id.services.model import available as photo_id_available
 
 from . import places
@@ -312,6 +313,7 @@ def trip_view(request, trip_id):
 
 
 @login_required
+@limited
 @never_cache
 def trip_plan_view(request, trip_id):
     """The trip's birds, places and days, as a piece of HTML for its page."""

@@ -367,11 +367,17 @@
         return fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title))
             .then(function(r) { return r.json(); });
     }
+    function showBio(article) {
+        var url = ((article.content_urls || {}).desktop || {}).page || "https://en.wikipedia.org/";
+        bioEl.innerHTML = "<p>" + LeBird.esc(article.extract) + '</p><p class="passage-credit">From Wikipedia\'s article <a href="' +
+            LeBird.esc(url) + '" target="_blank" rel="noopener">' + LeBird.esc(article.title) + '</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>';
+    }
     tryFetch(commonName || sciName)
         .then(function(data) {
-            if (data.extract) { bioEl.textContent = data.extract; return; }
+            if (data.extract) { showBio(data); return; }
             return tryFetch(sciName).then(function(d) {
-                bioEl.textContent = d.extract || "Wikipedia has no summary for this species yet.";
+                if (d.extract) showBio(d);
+                else bioEl.textContent = "Wikipedia has no summary for this species yet.";
             });
         })
         .catch(function() { bioEl.textContent = "Couldn't load the Wikipedia summary. Reload the page to try again."; });
@@ -744,7 +750,7 @@
         }).addTo(map);
         L.circleMarker([PLACE_LAT, PLACE_LON], {
             radius: 5, color: "#ffffff", weight: 2, fillColor: INK_ON_MAP, fillOpacity: 1
-        }).bindTooltip("{{ display_name|escapejs }}").addTo(map);
+        }).bindTooltip(esc("{{ display_name|escapejs }}")).addTo(map);   // the map takes text as HTML
         map.fitBounds(bounds, { padding: [8, 8] });
         LeBirdMap.backButton(map, "{{ display_name|escapejs }}", function() { map.fitBounds(bounds, { padding: [8, 8] }); });
     }
@@ -857,7 +863,7 @@
         el.innerHTML = (title ? '<p class="passage-title">' + esc(title) + "</p>" : "") +
             "<p>" + esc(text) + "</p>" +
             '<p class="passage-credit">From Wikipedia\'s article <a href="' + esc(wiki.url) + '" target="_blank" rel="noopener">' +
-            esc(wiki.title) + "</a>.</p>";
+            esc(wiki.title) + '</a>, shortened, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>';
     }
     function renderWiki(wiki) {
         if (!wiki) return;
@@ -891,12 +897,12 @@
             console.error("LeBird guide error:", e);
             ["best-status", "season-status", "time-status", "nearby-status", "places-status"].forEach(function(id) {
                 var el = document.getElementById(id);
-                if (el) el.textContent = "Couldn't load past years' checklists. Reload the page to try again.";
+                if (el) el.textContent = LeBird.why(e, "Couldn't load past years' checklists. Reload the page to try again.");
             });
             var hotspots = document.getElementById("hotspots-status");
-            if (hotspots) hotspots.textContent = "Couldn't reach eBird for recent sightings. Reload the page to try again.";
+            if (hotspots) hotspots.textContent = LeBird.why(e, "Couldn't reach eBird for recent sightings. Reload the page to try again.");
             show("time-notes", true);
-            document.getElementById("listen-status").textContent = "Couldn't load recordings. Reload the page to try again.";
+            document.getElementById("listen-status").textContent = LeBird.why(e, "Couldn't load recordings. Reload the page to try again.");
         });
 }());
 </script>
@@ -983,10 +989,10 @@
                 goBtn.textContent = "Show";
                 status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
             })
-            .catch(function() {
+            .catch(function(e) {
                 goBtn.disabled = false;
                 goBtn.textContent = "Show";
-                status.textContent = "Couldn't reach the place search. Check your connection and try again.";
+                status.textContent = LeBird.why(e, "Couldn't reach the place search. Check your connection and try again.");
             });
     });
 }());

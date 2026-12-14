@@ -78,6 +78,7 @@ from sightings.services.inaturalist import (
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
 from core.dates import iso_week, long_date, month_day
 from core.geo import KM_PER_MILE, on_map
+from core.limits import limited
 from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
 from sightings.services.local_rates import (
@@ -548,6 +549,7 @@ def home(request):
     return render(request, "home.html", learn.facts_context(shown=3))
 
 
+@limited
 def results_view(request):
     """Fast view: renders the page shell with weather/sun data only.
     Bird data is fetched separately by the browser via birds_data_view."""
@@ -611,6 +613,7 @@ def results_view(request):
     return render(request, "results.html", context)
 
 
+@limited
 def birds_data_view(request):
     """JSON endpoint: does the expensive eBird + iNat computation.
     Called by the results page JS after the shell has rendered."""
@@ -633,7 +636,8 @@ def birds_data_view(request):
         "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
     } for card in _ranked_cards(data)]
     rare_visitors = [
-        {key: card[key] for key in ("common_name", "scientific_name", "photo_url", "last_seen_date", "detail_url")}
+        {key: card[key] for key in ("common_name", "scientific_name", "photo_url", "photo_credit", "last_seen_date",
+                                    "detail_url")}
         for card in cards if card["rarity_event"] and card["has_recent"]
     ]
 
@@ -648,6 +652,7 @@ def birds_data_view(request):
     })
 
 
+@limited
 def place_profile_view(request):
     """JSON endpoint for the results page's "About this place" section:
     land cover, terrain, region, parks and a short overview. Loaded on its
@@ -660,6 +665,7 @@ def place_profile_view(request):
     return JsonResponse({"radius_miles": radius, **profile})
 
 
+@limited
 def species_detail_view(request, scientific_name):
     lat, lon = _place_from(request) or (None, None)
     radius = _radius_from(request)
@@ -743,6 +749,7 @@ def _general_profile(scientific_name: str) -> dict:
     }
 
 
+@limited
 def species_photo_view(request, scientific_name):
     """JSON endpoint for the photo that shows while the pointer rests on a
     link to a bird (static/js/effects.js): {"name", "photo", "credit"}, with
@@ -906,6 +913,7 @@ def species_ebird_view(request, scientific_name):
     return redirect(EBIRD_SPECIES_URL + quote(code, safe=""))
 
 
+@limited
 def species_guide_view(request, scientific_name):
     """JSON for the species page's field guide, loaded after the page:
     the bird's year at the searched place, or across its lower-48 range
@@ -998,6 +1006,7 @@ def _parse_week(raw) -> int | None:
     return week if 1 <= week <= 52 else None
 
 
+@limited
 def species_migration_view(request, scientific_name):
     """A bird's year across the lower 48: where it's reported week by week,
     and which way those reports move in spring and fall. The data loads from
@@ -1034,6 +1043,7 @@ def species_migration_view(request, scientific_name):
     })
 
 
+@limited
 @gzip_page
 @cache_control(max_age=3600)
 def species_migration_data_view(request, scientific_name):
@@ -1204,6 +1214,7 @@ def migration_view(request):
     })
 
 
+@limited
 @gzip_page
 @cache_control(max_age=3600)
 def migration_moving_view(request):
@@ -1280,6 +1291,7 @@ QUIZ_TIMEOUT = 20
 QUIZ_WORKERS = 6
 
 
+@limited
 def ear_training_data_view(request):
     """JSON: the likeliest birds at a search that have recordings, best first,
     each with up to three recordings. The page builds the questions."""
@@ -1305,6 +1317,7 @@ def ear_training_data_view(request):
             "scientific_name": card["scientific_name"],
             "category": card["category"],
             "photo_url": card.get("photo_url") or "",
+            "photo_credit": card.get("photo_credit") or "",
             "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
             "source": result["source"],
             "sounds": result["sounds"],
@@ -1342,6 +1355,7 @@ def _month_from(request) -> int:
     return month
 
 
+@limited
 @gzip_page
 def hotspots_api_view(request):
     """eBird's hotspots around a place, for the map, as eBird describes them.
@@ -1398,6 +1412,7 @@ SEASONAL_CACHE_SECONDS = 6 * 60 * 60
 SEASONAL_RETRY_WAIT = 1.5
 
 
+@limited
 def seasonal_obs_view(request):
     """Return species counts for a specific month — used by the map date slider.
 

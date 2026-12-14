@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Sort photos by bird — LeBird{% endblock %}
 
@@ -138,7 +139,7 @@
             <p>Your photos stay on this computer. Identified here, LeBird's server gets only 768 numbers summing up each photo, with its date and its place rounded to about 10 km. Identified on the server, it gets a 224-pixel square of each bird instead, used once and not kept.</p>
         </div>
     </details>
-    <p class="pid-credit muted small">Identification by <a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> (Imageomics Institute, MIT licence) and <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> (Megvii, Apache 2.0), run in the browser by <a href="https://onnxruntime.ai/">ONNX Runtime Web</a> (Microsoft, MIT licence).</p>
+    <p class="pid-credit muted small">Identification by <a href="https://huggingface.co/imageomics/bioclip-2">BioCLIP 2</a> (Imageomics Institute, <a href="{% static 'licences/bioclip-2.txt' %}">MIT licence</a>) and <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> (Megvii, <a href="{% static 'licences/yolox.txt' %}">Apache 2.0</a>), run in the browser by <a href="https://onnxruntime.ai/">ONNX Runtime Web</a> (Microsoft, MIT licence).</p>
 </section>
 {% if available %}
 {{ config|json_script:"srt-config" }}

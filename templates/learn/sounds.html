@@ -134,6 +134,7 @@
             (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="96" height="96">' : "") +
             '<div><p class="quiz-verdict">' + (ok ? "Right: " : "Not quite. It was ") + esc(b.common_name) + "</p>" +
             '<p class="small muted">' + (kind(q.sound) ? esc(kind(q.sound)) + ". " : "") + LeBird.soundCredit(q.sound, true) + "</p>" +
+            (b.photo_url && b.photo_credit ? '<p class="photo-by">Photo ' + esc(b.photo_credit) + "</p>" : "") +
             '<p class="small"><a href="' + esc(b.detail_url) + '">When and where to find it</a></p></div>';
         answerBox.hidden = false;
         nextBtn.textContent = at + 1 < round.length ? "Next" : "See how you did";
@@ -175,6 +176,7 @@
                 (wasMissed ? ' <span class="tag tag-missed">Missed</span>' : "") + "</p>" +
                 '<p class="study-when"><a href="' + esc(b.detail_url) + '#best">When to see it' +
                 (b.detail_url.indexOf("lat=") >= 0 ? " here" : "") + "</a></p>" +
+                (b.photo_url && b.photo_credit ? '<p class="photo-by">Photo ' + esc(b.photo_credit) + "</p>" : "") +
                 studySound(b.sounds[0]) +
                 (b.sounds.length > 1
                     ? '<details class="study-more"><summary class="small">' + (b.sounds.length - 1) + " more recording" +
@@ -224,7 +226,7 @@
         })
         .catch(function(e) {
             console.error("LeBird ear training error:", e);
-            status.textContent = "Couldn't load the birds. Reload the page to try again.";
+            status.textContent = LeBird.why(e, "Couldn't load the birds. Reload the page to try again.");
         });
 }());
 </script>

@@ -19,8 +19,9 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import requests
-from django.core.cache import cache
 from django.db import connections
+
+from core.limits import DAY, HOUR, MINUTE, count, store
 
 FAILURE_BACKOFF_SECONDS = 10 * 60
 
@@ -28,25 +29,27 @@ FAILURE_BACKOFF_SECONDS = 10 * 60
 # never a person's email
 HEADERS = {"User-Agent": "BirdLens/1.0 (+https://github.com/AtomInSpace001/BirdLens)"}
 
-# The most LeBird asks of a service in a minute, for all its visitors together.
-# Open-Meteo allows 600. iNaturalist turns apps away at about 60. The others
-# publish no number, so these stay modest.
-PER_MINUTE = {
-    "api.inaturalist.org": 50,
-    "api.ebird.org": 60,
-    "api.open-meteo.com": 300,
-    "en.wikipedia.org": 60,
-    "xeno-canto.org": 60,
+# The most LeBird asks of a service in a minute, an hour and a day, for all its
+# visitors together, shortest first. Open-Meteo's free service allows 600, 5,000
+# and 10,000, and 300,000 a month. iNaturalist turns apps away at about 60 a
+# minute and asks for at most 10,000 a day. The others publish no number, so
+# these stay modest.
+MOST = {
+    "api.inaturalist.org": ((MINUTE, 50), (DAY, 9000)),
+    "api.ebird.org": ((MINUTE, 60),),
+    "api.open-meteo.com": ((MINUTE, 300), (HOUR, 4500), (DAY, 9000)),
+    "en.wikipedia.org": ((MINUTE, 60),),
+    "xeno-canto.org": ((MINUTE, 60),),
 }
 # Seconds between requests. Nominatim's policy: one a second at the very most,
 # and an app that goes over is banned.
 SECONDS_APART = {"nominatim.openstreetmap.org": 1}
+_EVERY = {MINUTE: "a minute", HOUR: "an hour", DAY: "a day"}
 MAX_WAIT = 4                        # longest a request waits for its turn
 
 REFUSED = {403, 406, 418, 451}      # "not you": asking again is what gets an app banned
 REFUSED_PAUSE = 3600                # doubled each time it refuses again, up to a day
 BUSY_PAUSE = FAILURE_BACKOFF_SECONDS   # "too many requests", when it doesn't say how long
-DAY = 24 * 3600
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +78,8 @@ def ask(url: str, params: dict | None = None, headers: dict | None = None,
 
 def _wait_turn(host: str) -> None:
     """Returns when the service may be asked; raises ServiceBusy if that's not
-    soon. Counted in the cache, which production shares between workers."""
-    left_alone = cache.get(f"left-alone:{host}")
+    soon. Counted in a cache that production shares between workers."""
+    left_alone = store.get(f"left-alone:{host}")
     if left_alone and time.time() < left_alone["until"]:
         raise ServiceBusy(f"{host} is being left alone after it answered {left_alone['status']}")
 
@@ -84,23 +87,18 @@ def _wait_turn(host: str) -> None:
     if apart:
         give_up = time.monotonic() + MAX_WAIT
         # Whoever adds the key has the turn, and it's gone once the gap has passed
-        while not cache.add(f"turn:{host}", True, timeout=apart):
+        while not store.add(f"turn:{host}", True, timeout=apart):
             if time.monotonic() > give_up:
                 raise ServiceBusy(f"{host} has too many requests waiting")
             time.sleep(0.1)
 
-    limit = PER_MINUTE.get(host)
-    if limit:
-        key = f"asked:{host}:{int(time.time() // 60)}"
-        cache.add(key, 0, timeout=120)
-        try:
-            asked = cache.incr(key)
-        except ValueError:   # the cache dropped it
-            asked = 1
-        if asked > limit:
-            if asked == limit + 1:
-                logger.warning("%s: at LeBird's limit of %s requests a minute", host, limit)
-            raise ServiceBusy(f"{host} is at LeBird's limit of {limit} requests a minute")
+    for seconds, most in MOST.get(host, ()):
+        asked = count(f"asked:{host}", seconds)
+        if asked > most:
+            limit = f"LeBird's limit of {most} requests {_EVERY[seconds]}"
+            if asked == most + 1:
+                logger.warning("%s: at %s", host, limit)
+            raise ServiceBusy(f"{host} is at {limit}")
 
 
 def _heed(host: str, response: requests.Response) -> None:
@@ -108,14 +106,14 @@ def _heed(host: str, response: requests.Response) -> None:
     longer each time it refuses LeBird outright."""
     status = response.status_code
     if status in REFUSED:
-        times = (cache.get(f"left-alone:{host}") or {}).get("times", 0) + 1
+        times = (store.get(f"left-alone:{host}") or {}).get("times", 0) + 1
         pause = min(REFUSED_PAUSE * 2 ** (times - 1), DAY)
     elif status == 429 or (status == 503 and response.headers.get("Retry-After")):
         times = 0
         pause = min(max(_retry_after(response.headers.get("Retry-After")), 60), DAY)
     else:
         return
-    cache.set(f"left-alone:{host}", {"until": time.time() + pause, "status": status, "times": times}, 2 * DAY)
+    store.set(f"left-alone:{host}", {"until": time.time() + pause, "status": status, "times": times}, 2 * DAY)
     logger.error("%s answered %s, so LeBird won't ask it again for %s minutes. It said: %s",
                  host, status, round(pause / 60), " ".join((response.text or "").split())[:300])
 

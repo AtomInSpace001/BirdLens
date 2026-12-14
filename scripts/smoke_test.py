@@ -74,7 +74,7 @@ def main() -> int:
     status, _, body = site.request("GET", "/healthz/")
     check("health check", status == 200 and body.strip() == "ok", f"{status} {body[:80]}")
     for path in ("/", "/map/", "/birds/", "/migration/", "/learn/", "/photo-id/", "/photo-id/sort/", "/accounts/login/",
-                 "/accounts/signup/"):
+                 "/accounts/signup/", "/privacy/", "/terms/", "/credits/", "/robots.txt"):
         status, _, _ = site.request("GET", path)
         check(f"GET {path}", status == 200, str(status))
 

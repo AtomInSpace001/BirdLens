@@ -6,15 +6,18 @@ apps that ask as people type, so this is only for a place someone has
 pressed Search for. The suggestions under the box come from places.suggest.
 """
 import hashlib
+from datetime import timedelta
 
 import requests
 from django.core.cache import cache
+from django.utils import timezone
 
 from core.lookups import DAY, get_json
 
 from .places import named_exactly
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+KEPT = timedelta(days=90)   # an address nobody has searched for since then is forgotten (the privacy page says so)
 
 
 def _normalize_query(query: str) -> str:
@@ -72,4 +75,5 @@ def geocode_address(query: str) -> list[dict] | None:
             "raw_json": best,
         },
     )
+    GeocodeCache.objects.filter(last_used_at__lt=timezone.now() - KEPT).delete()
     return [_answer(item["lat"], item["lon"], item.get("display_name", ""), item) for item in data]

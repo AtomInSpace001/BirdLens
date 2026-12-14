@@ -219,8 +219,8 @@
         }
         data = body.migration;
         build();
-    }).catch(function() {
-        statusEl.textContent = "Couldn't load the map's data. Reload the page to try again.";
+    }).catch(function(e) {
+        statusEl.textContent = LeBird.why(e, "Couldn't load the map's data. Reload the page to try again.");
     });
 
     function build() {
@@ -385,7 +385,7 @@
     function pinPlace(place) {
         L.circleMarker([place.lat, place.lon], { radius: 6, color: "#fff", weight: 2.5, fillColor: "#1c302d", fillOpacity: 1 })
             // East of the Mississippi the label goes on the pin's left, so it stays on the map
-            .bindTooltip(place.name.split(",")[0], {
+            .bindTooltip(LeBird.esc(place.name.split(",")[0]), {   // the map takes text as HTML
                 permanent: true, direction: place.lon > -90 ? "left" : "right",
                 offset: place.lon > -90 ? [-8, 0] : [8, 0], className: "mig-pin-label",
             })

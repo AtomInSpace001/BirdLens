@@ -1,0 +1,31 @@
+{% extends "about/page.html" %}
+{% block title %}Terms — LeBird{% endblock %}
+{% block heading %}Terms{% endblock %}
+{% block lede %}LeBird is a free, non-commercial site that helps people find, photograph and learn about birds. By using it, you agree to these terms.{% endblock %}
+{% block updated %}<p class="muted small">Last changed December 14, 2026</p>{% endblock %}
+{% block about %}
+<h2>Check before you go</h2>
+<ul>
+    <li><strong>Places:</strong> LeBird suggests places from what birders have reported. Some may be private, closed, or unsafe, or may need a permit. Check with whoever runs the place, follow its rules, and never trespass.</li>
+    <li><strong>Safety:</strong> you're responsible for your own safety outdoors. Check an official forecast before you travel, and don't rely on a saved plan in an emergency.</li>
+    <li><strong>Birds:</strong> follow wildlife laws, and don't disturb nests, roosts or tired birds. See <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first</a>.</li>
+</ul>
+
+<h2>What LeBird can get wrong</h2>
+<p>Scores, hotspots, dates, weather and Photo ID's answers are estimates from other people's data, and some will be wrong. A bird on a list may not be there. Don't use LeBird for anything where a mistake could hurt someone or cost money.</p>
+
+<h2>Your account</h2>
+<p>You need to be 13 or older to make an account. Keep your password to yourself. You can delete your account whenever you like.</p>
+
+<h2>Using LeBird fairly</h2>
+<p>Don't try to break in, overload it, copy its data in bulk, or use it to find birds in order to harm or collect them. Accounts that do can be closed.</p>
+
+<h2>Other people's work</h2>
+<p>The bird data, photos, sounds and maps belong to the people and organizations that made them, under their own licences. Please don't reuse them without checking those. They're listed under <a href="{% url 'credits' %}">Credits</a>. If something of yours is shown here and shouldn't be, get in touch and it will be taken down.</p>
+
+<h2>The legal part</h2>
+<p>LeBird is provided as it is, without warranties of any kind. As far as the law allows, the people who make it aren't liable for any loss or harm that comes from using it or from it being unavailable. LeBird may change or close at any time. Nothing here limits rights the law doesn't let you give up.</p>
+
+<h2>Questions</h2>
+<p>Use {% include "about/_contact.html" %}. <a href="{% url 'privacy' %}">Privacy</a> says what LeBird keeps about you.</p>
+{% endblock %}

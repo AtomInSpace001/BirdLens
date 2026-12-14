@@ -122,7 +122,7 @@ MAY = [spot(waterbird=3, shorebird=0.6), spot(waterbird=0.1), spot(songbird=9, s
 GROUP_HARNESS = """
 const CAT_LABELS = {waterbird: "Waterbirds", shorebird: "Shorebirds", raptor: "Raptors"}, KM_PER_MILE = 1.609344;
 const LeBird = {MONTHS: ["January", "February", "March", "April", "May", "June", "July", "August", "September",
-                         "October", "November", "December"], json: (r) => r};
+                         "October", "November", "December"], json: (r) => r, why: (failed, words) => words};
 let group = "", currentMonth = 12, hotspotsIn = {}, searchedLat = 47.7, searchedLon = -122, selectedRadius = 25;
 let searchBtn, locateBtn, said = "", asked = [], server = %(server)s;
 const setStatus = (text) => { said = text; }, resetBtn = () => {}, chosenGroup = () => group;

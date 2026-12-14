@@ -1,0 +1,41 @@
+{% extends "about/page.html" %}
+{% block title %}Privacy — LeBird{% endblock %}
+{% block heading %}Privacy{% endblock %}
+{% block lede %}LeBird has no ads and no trackers, and never sells what it knows about you. You can use nearly all of it without an account.{% endblock %}
+{% block updated %}<p class="muted small">Last changed December 14, 2026</p>{% endblock %}
+{% block about %}
+<h2>Without an account</h2>
+<ul>
+    <li><strong>Your searches</strong> are remembered by your own browser, so you can pick a place again. Clear your browser's data for this site to remove them.</li>
+    <li><strong>Addresses you type</strong> go to OpenStreetMap's place search, without anything about you. LeBird keeps the address and its answer until nobody has searched for it for 90 days, without noting who did.</li>
+    <li><strong>"My location"</strong> is only read when you press the button, after your browser asks you. LeBird uses it for that search.</li>
+    <li><strong>How much you use LeBird</strong> is counted by your internet address, so one person can't slow it down for everyone else. The counts are deleted after an hour or two.</li>
+</ul>
+
+<h2>With an account</h2>
+<p>LeBird keeps your email address, your password in scrambled form (nobody can read it), the birds you've found and want to see, your trips, and up to 30 places you've searched. Signing in with Google also gives LeBird your name, the address of your profile picture, and your Google account's ID, and never your Google password.</p>
+<p>Emails from LeBird are only about your account, such as confirming your address or resetting your password.</p>
+<p>You can clear your place history or <strong>delete your account</strong> on your <a href="{% url 'users:account' %}">account page</a>. Deleting it removes everything above from LeBird straight away. Backups that hold a copy are overwritten within a month.</p>
+
+<h2>Your photos</h2>
+<p>For <a href="{% url 'photo_id:identify' %}">Photo ID</a>, your browser sends LeBird small copies of the photo, the day it was taken, and its place rounded to about 10 km. LeBird uses them once and doesn't keep them. When you sort a folder, your browser can do the work itself, and then the photos never leave your computer.</p>
+
+<h2>Cookies and what your browser keeps</h2>
+<p>LeBird uses cookies only to keep you signed in, to check that forms were sent by you, and to show you a message once, such as that your trip was changed. Your browser also keeps your recent places, copies of your trips so they open without a signal, and Photo ID's files if you sort a folder. Signing out removes the places and trips.</p>
+
+<h2>Other companies</h2>
+<p>Pages load some things straight from other sites, which see your internet address, as any site you visit does:</p>
+<ul>
+    <li>Bird photos and some sounds from <a href="https://www.inaturalist.org/pages/privacy">iNaturalist</a></li>
+    <li>Other bird sounds from <a href="https://xeno-canto.org/">xeno-canto</a></li>
+    <li>Maps from <a href="https://stadiamaps.com/privacy-policy/">Stadia Maps</a></li>
+    <li>Bird summaries from <a href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy">Wikipedia</a></li>
+</ul>
+<p>LeBird's server also asks eBird, iNaturalist, Open-Meteo and US government map services about the place you searched. It sends them the place, and nothing about you. The companies that run LeBird's server and send its emails handle your data only to do that.</p>
+
+<h2>Children</h2>
+<p>Anyone can use LeBird without an account. You need to be 13 or older to make one. If you think a younger child has, get in touch and it will be deleted.</p>
+
+<h2>Questions</h2>
+<p>To ask what LeBird holds about you, or to have it corrected or deleted, use {% include "about/_contact.html" %}. If this page changes in a way that matters, the date at the top changes too.</p>
+{% endblock %}
