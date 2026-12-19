@@ -9,6 +9,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
+from birds.utils import inat_taxa
 from birds.views import RADIUS_OPTIONS, _recency_weight
 from core.dates import long_date
 
@@ -434,30 +435,33 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
             "counts the 119 within 50 miles to judge which birds are around.")
         self.mocks["get_local_rates"].assert_not_called()
 
-    def test_birds_known_only_from_checklists_get_a_photo_from_the_area(self):
+    def test_birds_known_only_from_checklists_get_their_photo_by_their_inaturalist_number(self):
         self.thin_place()
-        self.mocks["species_counts"].return_value = [
-            inat_result("Buteo lagopus", "Rough-legged Hawk", count=300, taxon_id=77), inat_result(*ROBIN, count=900)]
+        hawk_number = inat_taxa()["Buteo lagopus"]
+        asked = []
+
+        def photos(meta):
+            for m in meta.values():
+                if not m["photo_url"]:
+                    asked.append(m["taxon_id"])
+                    m.update(photo_url=f"https://inaturalist-open-data.s3.amazonaws.com/photos/{m['taxon_id']}/medium.jpg",
+                             photo_credit="Ann Lee (CC BY)")
+            return True
+        self.mocks["add_usable_photos"].side_effect = photos
         hawk = self.card(self.get(), "Buteo lagopus")
-        self.assertTrue(hawk["photo_url"])
-        self.assertEqual(hawk["photo_appeal"], "normal")   # 300 records for miles around, none here
-        # Its records are the area's, not this place's
+        self.assertIn(hawk_number, asked)
+        self.assertIn(f"/{hawk_number}/", hawk["photo_url"])
+        self.assertEqual(hawk["photo_appeal"], "normal")   # no records here
+        # Not by searching further out
+        self.mocks["species_counts"].assert_not_called()
+        # Its page says nobody has posted it nearby
         page = self.client.get(reverse("birds:species_detail", args=["Buteo lagopus"]),
                                {**PLACE, "radius": "5", "target_date": TODAY.isoformat()})
         self.assertContains(page, "No records nearby")
 
-    def test_photos_are_only_looked_for_further_out_when_one_is_missing(self):
-        self.get()   # the bunting, an unusual visitor, has no iNaturalist record here
-        self.mocks["species_counts"].assert_called_once()
-        cache.clear()
-        self.mocks["species_counts"].reset_mock()
-        self.mocks["fetch_recent_sightings"].return_value = []
-        self.get()
-        self.mocks["species_counts"].assert_not_called()
-
-    def test_the_list_still_shows_when_the_area_cannot_be_asked(self):
+    def test_the_list_still_shows_when_photos_cannot_be_asked_for(self):
         self.thin_place()
-        self.mocks["species_counts"].side_effect = OSError("iNaturalist down")
+        self.mocks["add_usable_photos"].return_value = False
         self.assertEqual(self.card(self.get(), "Buteo lagopus")["photo_url"], "")
 
     def test_the_wording_for_one_checklist_and_for_none(self):

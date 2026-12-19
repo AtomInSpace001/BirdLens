@@ -120,6 +120,7 @@ HIGHLY_PHOTOGENIC_KEYWORDS = frozenset({
 # aren't on the US list, such as escaped cage birds.
 
 US_BIRDS_PATH = Path(__file__).resolve().parent / "data" / "us_birds.json"
+INAT_TAXA_PATH = Path(__file__).resolve().parent / "data" / "inat_taxa.json"
 
 FAMILY_GROUPS = {
     # Raptors
@@ -159,6 +160,13 @@ def us_families() -> dict[str, dict]:
     """Every US bird by family: {"Accipitridae": {"name": "Hawks, Eagles, and
     Kites", "order", "species": [[common name, scientific name], ...]}}."""
     return json.loads(US_BIRDS_PATH.read_text(encoding="utf-8"))["families"]
+
+
+@lru_cache(maxsize=1)
+def inat_taxa() -> dict[str, int]:
+    """Each US bird's iNaturalist taxon number, by scientific name
+    (data/inat_taxa.json, from scripts/build_inat_taxa.py)."""
+    return json.loads(INAT_TAXA_PATH.read_text(encoding="utf-8"))["taxa"]
 
 
 @lru_cache(maxsize=1)

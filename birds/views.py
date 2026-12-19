@@ -54,7 +54,7 @@ from birds.services.weather import (
     get_weather,
 )
 from birds.services.wiki_sections import get_wiki_sections
-from birds.utils import get_photo_appeal, get_species_category, is_photogenic
+from birds.utils import get_photo_appeal, get_species_category, inat_taxa, is_photogenic
 from locations.services.place_profile import get_place_profile
 from sightings.services.best_places import MIN_APART_KM, get_best_places, places_available
 from sightings.services.ebird import (
@@ -86,7 +86,6 @@ from users.lists import found_and_saved, state_for
 from sightings.services.local_rates import (
     MIN_WEEK_CHECKLISTS,
     RENAMED,
-    WIDE_MILES,
     get_area_rates,
     get_local_checklists,
     get_local_rates,
@@ -428,19 +427,15 @@ def _borrowed_rates(lat, lon, radius_km, target_date, expected_here) -> tuple[in
     return None, 0, {}
 
 
-def _add_area_birds(inat_meta: dict, expected: dict, lat, lon) -> bool:
-    """Where one of the likeliest birds has no iNaturalist record here to take a photo
-    from, give the birds without one their photo and links from its records for
-    miles around, in one request. False if it couldn't be asked."""
-    missing = expected.keys() - inat_meta.keys()
-    if not missing.intersection(sorted(expected, key=lambda sci: expected[sci]["expected"], reverse=True)[:FIRST_SHOWN]):
-        return True
-    try:
-        around = get_inat_metadata(species_counts(lat, lon, round(WIDE_MILES[-1] * KM_PER_MILE)))
-    except Exception:
-        return False
-    inat_meta.update({sci: {**around[sci], "local_count": 0} for sci in missing & around.keys()})
-    return True
+def _add_listed_birds(inat_meta: dict, expected: dict) -> None:
+    """Birds known here only from eBird checklists have no iNaturalist record to
+    take a photo from: give them their iNaturalist number from the US list, so
+    add_usable_photos asks for their photo directly. "listed" marks that nothing
+    else came with it: no records here and no links."""
+    taxa = inat_taxa()
+    inat_meta.update({sci: {"common_name": "", "photo_url": "", "photo_credit": "", "taxon_id": taxa[sci],
+                            "local_count": 0, "wikipedia_url": "", "listed": True}
+                      for sci in expected.keys() - inat_meta.keys() if sci in taxa})
 
 
 def _local_checklists(lat, lon, radius_km, target_date) -> int | None:
@@ -494,8 +489,8 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         recency_weight=recency_weight,
     )
     inat_meta = get_inat_metadata(inat_all)
-    looked_around = _add_area_birds(inat_meta, expected, lat, lon)
-    has_photos = add_usable_photos(inat_meta) and looked_around
+    _add_listed_birds(inat_meta, expected)
+    has_photos = add_usable_photos(inat_meta)
     result = _ScoredSpecies(
         expected=expected,
         ebird_meta=get_ebird_metadata(ebird_records),
@@ -705,8 +700,8 @@ def species_detail_view(request, scientific_name):
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
             "score_parts": _score_parts(scores, card, inat_info, data, lat, lon, radius_km, target_date) if scores else None,
         })
-        if not inat_info:
-            # Not among this place's birds (a place picked on its own page, say
+        if not inat_info or inat_info.get("listed"):
+            # Not among this place's iNaturalist birds (a place picked on its own page, say
             # Broad-winged Hawk at Purdue in December): its name and photo as
             # the page without a place has them
             general = _general_profile(scientific_name)
