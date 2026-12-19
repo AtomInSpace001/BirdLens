@@ -5,7 +5,7 @@
 Run it from an environment of its own with scripts/requirements-photo-id.txt
 (torch, open_clip_torch, onnx, onnxruntime, onnx_ir): BirdLens itself only
 needs onnxruntime to run the files this writes, and none of these packages go
-into requirements.txt or the Docker image. Takes about a minute after the
+into requirements.txt or the Docker image. Takes about two minutes after the
 first download of BioCLIP 2 (about 1.7 GB, kept in Hugging Face's cache).
 
 It writes, each file named by its contents' hash so browsers can keep it:

@@ -3,8 +3,9 @@
 #   photo-id-env/Scripts/python -m pip install -r scripts/requirements-photo-id.txt
 #   photo-id-env/Scripts/python scripts/build_photo_id.py
 # BirdLens itself runs the files it writes with onnxruntime (requirements.txt).
-# Pinned to the versions the measured build used.
-torch==2.6.0
+# Pinned to the versions the measured build used, but for torch: it was 2.6.0, and
+# 2.15.0 (for its security fixes) writes the same image weights.
+torch==2.15.0
 open_clip_torch==4.3.0
 huggingface_hub==2.7.0
 numpy==2.5.4
