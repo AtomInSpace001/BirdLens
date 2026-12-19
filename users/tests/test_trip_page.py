@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from birds.tests.helpers import assert_inline_scripts_parse, run_node
-from users.models import Trip, UserBird
+from users.models import Shoot, Trip, UserBird
 from users.tests.test_accounts import make_user
 
 EAGLE, WILLET, KNOT = "Haliaeetus leucocephalus", "Tringa semipalmata", "Calidris canutus"
@@ -49,7 +49,7 @@ class TripPageMixin:
         self.trip = self.make_trip(self.user)
 
     def make_trip(self, user, first=date(2027, 5, 14), last=date(2027, 5, 16)):
-        return Trip.objects.create(user=user, place_name="Cape May, New Jersey, United States", lat=38.9372, lon=-74.9651,
+        return Trip.objects.plan(user=user, place_name="Cape May, New Jersey, United States", lat=38.9372, lon=-74.9651,
                                    radius=10, date=first, end_date=last if last > first else None)
 
 
@@ -61,16 +61,26 @@ class TripPageTests(TripPageMixin, TestCase):
         response = self.client.get(self.trip.url)
         self.assertContains(response, "Cape May, New Jersey</h1>")
         self.assertContains(response, "May 14 to 16, 2027, within 10 miles.")
+        self.assertContains(response, "Add a shoot")
         self.assertIn("no-store", response["Cache-Control"])
-        self.assertEqual((self.config(response)["lat"], self.config(response)["lon"]), (38.9, -75.0))
+        self.assertEqual(self.config(response)["shoots"],
+                         [{"first": "2027-05-14", "last": "2027-05-16", "lat": 38.9, "lon": -75.0}])
         assert_inline_scripts_parse(self, response.content.decode())
 
     def test_only_its_owner_can_open_it(self):
         theirs = self.make_trip(make_user("bo@example.com"))
         for name in ("trip", "trip_plan"):
             self.assertEqual(self.client.get(reverse(f"users:{name}", args=[theirs.pk])).status_code, 404)
-        response = self.client.post(reverse("users:trip_days", args=[theirs.pk]), {"first": "2027-06-01"})
-        self.assertEqual(response.status_code, 404)
+        shoot = theirs.shoots.get()
+        for name, args, data in (("shoot_days", [theirs.pk, shoot.pk], {"first": "2027-06-01"}),
+                                 ("shoot_delete", [theirs.pk, shoot.pk], {}),
+                                 ("shoot_add", [theirs.pk], {"place_name": "Brigantine", "lat": "39.4", "lon": "-74.4",
+                                                             "radius": "5", "date": "2027-05-17"}),
+                                 # Their shoot, through a trip of mine
+                                 ("shoot_days", [self.trip.pk, shoot.pk], {"first": "2027-06-01"})):
+            with self.subTest(name):
+                self.assertEqual(self.client.post(reverse(f"users:{name}", args=args), data).status_code, 404)
+        self.assertEqual(theirs.shoots.count(), 1)
         theirs.refresh_from_db()
         self.assertEqual(theirs.date, date(2027, 5, 14))
         self.client.logout()
@@ -142,10 +152,39 @@ class TripPlanTests(TripPageMixin, TestCase):
         self.assertContains(response, "No eBird hotspot within 50 miles has enough checklists")
         self.assertNotContains(response, "Directions")
 
+    def test_a_trip_of_several_shoots_plans_each_for_its_own_place_and_days(self):
+        Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,
+                             radius=5, date=date(2027, 5, 17), end_date=date(2027, 5, 18))
+        self.trip.refresh_span()
+        with mock.patch("users.views.build_plan", return_value=plan()) as build:
+            html = self.client.get(reverse("users:trip_plan", args=[self.trip.pk])).content.decode()
+        asked = sorted((call.args[0], call.args[3]) for call in build.call_args_list)
+        self.assertEqual(asked, [(38.9372, [date(2027, 5, 14), date(2027, 5, 15), date(2027, 5, 16)]),
+                                 (39.45, [date(2027, 5, 17), date(2027, 5, 18)])])
+        self.assertLess(html.index("Shoot 1 of 2"), html.index("Cape May, New Jersey</h2>"))
+        self.assertLess(html.index("Cape May, New Jersey</h2>"), html.index("Brigantine, New Jersey</h2>"))
+        self.assertIn("May 17 to 18, 2027, within 5 miles.", html)
+        # Each shoot's sections keep ids of their own
+        self.assertEqual(html.count('id="trip-birds-h1"'), 1)
+        self.assertEqual(html.count('id="trip-birds-h2"'), 1)
+        # The page lists both, each with its days to change and a way to take it off
+        page = self.client.get(self.trip.url).content.decode()
+        self.assertIn("May 14 to 18, 2027, 2 shoots.", page)
+        self.assertEqual(page.count("Remove this shoot from the trip"), 2)
+
+    def test_a_shoot_that_cannot_be_planned_says_so(self):
+        Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,
+                             radius=5, date=date(2027, 5, 17))
+        with mock.patch("users.views.build_plan", side_effect=[plan(), OSError("down")]):
+            html = self.client.get(reverse("users:trip_plan", args=[self.trip.pk])).content.decode()
+        self.assertEqual(html.count("couldn't plan the shoot at"), 1)
+
 
 class TripDaysTests(TripPageMixin, TestCase):
     def post(self, first, last):
-        response = self.client.post(reverse("users:trip_days", args=[self.trip.pk]), {"first": first, "last": last}, follow=True)
+        shoot = self.trip.shoots.first()
+        response = self.client.post(reverse("users:shoot_days", args=[self.trip.pk, shoot.pk]),
+                                    {"first": first, "last": last}, follow=True)
         self.trip.refresh_from_db()
         return response, (str(self.trip.date), str(self.trip.last_day))
 
@@ -163,11 +202,13 @@ class TripDaysTests(TripPageMixin, TestCase):
                 self.assertContains(response, why)
                 self.assertEqual(days, ("2027-05-14", "2027-05-16"))
 
-    def test_two_trips_to_a_place_cannot_start_the_same_day(self):
-        self.make_trip(self.user, date(2027, 6, 1), date(2027, 6, 1))
-        response, days = self.post("2027-06-01", "2027-06-02")
-        self.assertContains(response, "You already have a trip here starting that day.")
-        self.assertEqual(days, ("2027-05-14", "2027-05-16"))
+    def test_two_shoots_at_a_place_cannot_start_the_same_day(self):
+        Shoot.objects.create(trip=self.trip, place_name="Cape May", lat=38.9372, lon=-74.9651, radius=10,
+                             date=date(2027, 5, 18))
+        self.trip.refresh_span()
+        response, days = self.post("2027-05-18", "2027-05-18")
+        self.assertContains(response, "This trip already has a shoot here starting that day.")
+        self.assertEqual(days, ("2027-05-14", "2027-05-18"))
 
 
 class AccountPageTests(TripPageMixin, TestCase):
@@ -338,6 +379,23 @@ class MarksTests(SimpleTestCase):
         self.assertEqual((start, end), (html.partition('application/json">')[0], "<script>run()</script>"))
 
 
+class ChangeDaysTests(SimpleTestCase):
+    def test_moving_the_first_day_past_the_last_moves_the_last_day_too(self):
+        out = run_node(self, """
+            const box = (value) => ({ value, min: "", on: {}, addEventListener(e, f) { this.on[e] = f; } });
+            const first = box("2027-05-10"), last = box("2027-05-12"), said = [];
+            const form = { querySelector: (q) => ({ "[name=first]": first, "[name=last]": last })[q] };
+            globalThis.window = globalThis;
+            globalThis.document = { getElementById: () => null, querySelectorAll: (q) => q === ".trip-dates" ? [form] : [] };
+            """ + script("trip.js") + """
+            said.push([last.min, last.value]);
+            first.value = "2027-05-11"; first.on.change(); said.push([last.min, last.value]);   // still before it
+            first.value = "2027-05-20"; first.on.change(); said.push([last.min, last.value]);   // past it
+            console.log(JSON.stringify(said));
+        """)
+        self.assertEqual(out, [["2027-05-10", "2027-05-12"], ["2027-05-11", "2027-05-12"], ["2027-05-20", "2027-05-20"]])
+
+
 class TripPhotosTests(SimpleTestCase):
     def run_photos(self, source):
         return run_node(self, "globalThis.window = globalThis; globalThis.document = { getElementById: () => null };"
@@ -349,6 +407,13 @@ class TripPhotosTests(SimpleTestCase):
         """), [False, True, True, True, False, True])   # a day either way, for a camera on another time zone
         self.assertEqual(self.run_photos("""["2027-02-27", "2027-03-01", "2027-03-03"].map(d => P.within(d, "2027-02-28", "2027-03-02"))"""),
                          ["2027-02-28", "2027-03-01", "2027-03-02"])
+
+    def test_a_photo_without_a_place_is_put_at_the_shoot_on_its_day(self):
+        self.assertEqual(self.run_photos("""(() => {
+            const shoots = [{ first: "2027-05-14", last: "2027-05-15", lat: 38.9, lon: -75 },
+                            { first: "2027-05-16", last: "2027-05-16", lat: 39.5, lon: -74.4 }];
+            return ["2027-05-15", "2027-05-16", "2027-05-20"].map(d => P.shootOn(d, shoots).lat);
+        })()"""), [38.9, 39.5, 38.9])
 
     def test_one_row_for_each_bird_the_sure_ones_first(self):
         rows = self.run_photos("""P.rows([

@@ -83,6 +83,7 @@ from core.geo import KM_PER_MILE, on_map
 from core.limits import limited
 from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
+from users.models import Shoot
 from sightings.services.local_rates import (
     MIN_WEEK_CHECKLISTS,
     RENAMED,
@@ -546,6 +547,23 @@ def home(request):
     return render(request, "home.html", learn.facts_context(shown=3))
 
 
+def _trips_for(request, lat, lon, radius, day) -> dict:
+    """Signed in: "trip", the trip this search is already a shoot of; and
+    "add_to", the upcoming trips it could be added to, the one the person came
+    from (?trip=, from a trip's Add a shoot) first, as "this_trip"."""
+    if not request.user.is_authenticated:
+        return {"trip": None, "add_to": [], "this_trip": None}
+    shoot = Shoot.objects.filter(trip__user=request.user, lat=lat, lon=lon, radius=radius,
+                                 date=day).select_related("trip").first()
+    today = date.today()
+    trips = [t for t in request.user.trips.all() if t.last_day >= today and (not shoot or t != shoot.trip)]
+    this_trip = next((t for t in trips if str(t.pk) == request.GET.get("trip", "")), None)
+    if this_trip:
+        trips.remove(this_trip)
+        trips.insert(0, this_trip)
+    return {"trip": shoot and shoot.trip, "add_to": trips, "this_trip": this_trip}
+
+
 @limited
 def results_view(request):
     """Fast view: renders the page shell with weather/sun data only.
@@ -577,9 +595,7 @@ def results_view(request):
         "lat": lat,
         "lon": lon,
         "display_name": display_name,
-        # Signed in: the trip this search is already saved as
-        "trip": request.user.is_authenticated and request.user.trips.filter(
-            lat=lat, lon=lon, radius=radius, date=target_date).first(),
+        **_trips_for(request, lat, lon, radius, target_date),
         "radius": radius,
         "radius_options": RADIUS_OPTIONS,
         "target_date": target_date.isoformat(),
@@ -1335,7 +1351,36 @@ def ear_training_data_view(request):
 # ── Map page ─────────────────────────────────────────────────────────────────
 
 def map_view(request):
-    return render(request, "map.html")
+    """The hotspot map. From a trip's Add a shoot (?trip=, lat, lon, place and
+    date), it opens at the trip's last place with the trip's shoots pinned, and
+    each hotspot offers to become the trip's next shoot."""
+    return render(request, "map.html", {"adding_to": _adding_to(request)})
+
+
+def _adding_to(request) -> dict | None:
+    """The trip a shoot is being added to, for the map: its name, the shoot's
+    day, where to start and its shoots. None for anyone else's, or no trip."""
+    if not request.user.is_authenticated or not request.GET.get("trip", "").isdigit():
+        return None
+    trip = request.user.trips.filter(pk=request.GET["trip"]).first()
+    if trip is None:
+        return None
+    shoots = list(trip.shoots.all())
+    try:
+        day = date.fromisoformat(request.GET.get("date", ""))
+    except ValueError:
+        day = trip.last_day
+    place = _place_from(request)
+    start = shoots[-1]
+    return {
+        "id": trip.pk,
+        "name": trip.short_name,
+        "url": trip.url,
+        "date": day.isoformat(),
+        "start": {"lat": place[0] if place else start.lat, "lon": place[1] if place else start.lon,
+                  "name": (request.GET.get("place") or start.place_name)[:300]},
+        "shoots": [{"name": s.short_name, "when": s.when, "lat": s.lat, "lon": s.lon} for s in shoots],
+    }
 
 
 # The widest circle the map offers is 40 miles

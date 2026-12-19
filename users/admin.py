@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
-from .models import PlaceSearch, Trip, User, UserBird
+from .models import PlaceSearch, Shoot, Trip, User, UserBird
 
 
 @admin.register(User)
@@ -19,9 +19,15 @@ class UserBirdAdmin(admin.ModelAdmin):
     raw_id_fields = ("user",)
 
 
+class ShootInline(admin.TabularInline):
+    model = Shoot
+    extra = 0
+
+
 @admin.register(Trip)
 class TripAdmin(admin.ModelAdmin):
-    list_display = ("place_name", "user", "date", "end_date", "radius")
+    list_display = ("place_name", "user", "date", "end_date")
+    inlines = [ShootInline]
     search_fields = ("place_name", "user__email")
     raw_id_fields = ("user",)
 

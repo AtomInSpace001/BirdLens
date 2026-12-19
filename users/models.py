@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Lower
 from django.urls import reverse
 from django.utils.http import urlencode
@@ -77,39 +77,8 @@ class PlaceSearch(models.Model):
         return results_url(self.name, self.lat, self.lon, self.radius)
 
 
-class Trip(models.Model):
-    """A saved search: a place, how far around it, and the day or days of the visit.
-    The plan itself isn't stored; opening the trip works it out again (birds.trip_plan)."""
-
-    MAX_DAYS = 14   # a trip is one time of year: its birds are looked up for its middle day
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trips")
-    place_name = models.CharField(max_length=300)
-    lat = models.FloatField()
-    lon = models.FloatField()
-    radius = models.PositiveSmallIntegerField()
-    date = models.DateField()
-    end_date = models.DateField(null=True, blank=True)   # the last day, when there's more than one
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["date", "created_at"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "lat", "lon", "radius", "date"], name="users_trip_one_per_search",
-            ),
-        ]
-
-    def __str__(self):
-        return f"{self.place_name}, {self.date}"
-
-    @property
-    def results_url(self) -> str:
-        return results_url(self.place_name, self.lat, self.lon, self.radius, self.date)
-
-    @property
-    def url(self) -> str:
-        return reverse("users:trip", args=[self.pk])
+class _Days:
+    """The days of a trip or a shoot: date, and end_date when there's more than one."""
 
     @property
     def last_day(self):
@@ -129,6 +98,85 @@ class Trip(models.Model):
     def short_name(self) -> str:
         """The place's first two parts: "Cape May Point, Cape May County"."""
         return ",".join(self.place_name.split(",")[:2])
+
+
+class TripManager(models.Manager):
+    def plan(self, user, place_name, lat, lon, radius, date, end_date=None) -> "Trip":
+        """A new trip, with this place and these days as its first shoot."""
+        with transaction.atomic():
+            trip = self.create(user=user, place_name=place_name, date=date, end_date=end_date)
+            Shoot.objects.create(trip=trip, place_name=place_name, lat=lat, lon=lon, radius=radius,
+                                 date=date, end_date=end_date)
+        return trip
+
+
+class Trip(_Days, models.Model):
+    """A trip: one or more shoots, each a place and its days. The trip runs from
+    its first shoot's first day to its last shoot's last day, and is named for
+    its first place. The plan itself isn't stored; opening the trip works it out
+    again (birds.trip_plan), shoot by shoot."""
+
+    MAX_DAYS = 14   # a trip is one time of year: each shoot's birds are looked up for its middle day
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trips")
+    place_name = models.CharField(max_length=300)   # its first shoot's
+    date = models.DateField()                       # its first day
+    end_date = models.DateField(null=True, blank=True)   # its last day, when there's more than one
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TripManager()
+
+    class Meta:
+        ordering = ["date", "created_at"]
+
+    def __str__(self):
+        return f"{self.place_name}, {self.date}"
+
+    @property
+    def url(self) -> str:
+        return reverse("users:trip", args=[self.pk])
+
+    def refresh_span(self) -> None:
+        """Set its days and name from its shoots, after one is added, changed or removed."""
+        shoots = list(self.shoots.all())
+        if not shoots:
+            return
+        first, last = shoots[0].date, max(s.last_day for s in shoots)
+        self.date, self.end_date, self.place_name = first, last if last > first else None, shoots[0].place_name
+        self.save(update_fields=["date", "end_date", "place_name"])
+
+    def span_with(self, first, last, leaving_out=None) -> int:
+        """How many days the trip would run with a shoot on these days (and
+        without the shoot leaving_out, one whose days are changing)."""
+        days = [(s.date, s.last_day) for s in self.shoots.all() if s.pk != getattr(leaving_out, "pk", None)]
+        days.append((first, last))
+        return (max(d[1] for d in days) - min(d[0] for d in days)).days + 1
+
+
+class Shoot(_Days, models.Model):
+    """One place on a trip, how far around it, and its day or days."""
+
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name="shoots")
+    place_name = models.CharField(max_length=300)
+    lat = models.FloatField()
+    lon = models.FloatField()
+    radius = models.PositiveSmallIntegerField()
+    date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["trip", "lat", "lon", "radius", "date"], name="users_shoot_one_per_search"),
+        ]
+
+    def __str__(self):
+        return f"{self.place_name}, {self.date}"
+
+    @property
+    def results_url(self) -> str:
+        return results_url(self.place_name, self.lat, self.lon, self.radius, self.date)
 
 
 class UserBird(models.Model):

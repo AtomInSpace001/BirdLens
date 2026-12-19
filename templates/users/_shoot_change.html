@@ -1,0 +1,17 @@
+{% comment %}A shoot's days to change, and, on a trip with others, a button to remove it. Needs: s, max_days, and only_one for a trip's only shoot.{% endcomment %}
+<details class="trip-change">
+    <summary class="btn btn-quiet"><span class="when-closed">{% if only_one %}Change the days{% else %}Change<span class="sr-only"> {{ s.short_name }}</span>{% endif %}</span><span class="when-open">Close</span></summary>
+    <form method="post" action="{% url 'users:shoot_days' s.trip_id s.pk %}" class="trip-dates">
+        {% csrf_token %}
+        <label>First day <input type="date" name="first" value="{{ s.date|date:'Y-m-d' }}" required></label>
+        <label>Last day <input type="date" name="last" value="{{ s.last_day|date:'Y-m-d' }}" required></label>
+        <button type="submit" class="btn btn-primary">Save days</button>
+        <p class="muted small">A trip can be up to {{ max_days }} days, the first and last included.</p>
+    </form>
+    {% if not only_one %}
+    <form method="post" action="{% url 'users:shoot_delete' s.trip_id s.pk %}" class="trip-remove">
+        {% csrf_token %}
+        <button type="submit" class="link-btn">Remove this shoot from the trip</button>
+    </form>
+    {% endif %}
+</details>

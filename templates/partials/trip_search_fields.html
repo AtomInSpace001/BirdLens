@@ -1,0 +1,8 @@
+{% comment %}This search, as the trip forms on the results page send it.{% endcomment %}
+{% csrf_token %}
+<input type="hidden" name="place_name" value="{{ display_name }}">
+<input type="hidden" name="lat" value="{{ lat }}">
+<input type="hidden" name="lon" value="{{ lon }}">
+<input type="hidden" name="radius" value="{{ radius }}">
+<input type="hidden" name="date" value="{{ target_date }}">
+<input type="hidden" name="next" value="{{ request.get_full_path }}">

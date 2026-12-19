@@ -36,21 +36,34 @@
     <div class="results-actions">
         {% if user.is_authenticated %}
         <form method="post" action="{% url 'users:trip_save' %}" id="save-trip">
-            {% csrf_token %}
-            <input type="hidden" name="place_name" value="{{ display_name }}">
-            <input type="hidden" name="lat" value="{{ lat }}">
-            <input type="hidden" name="lon" value="{{ lon }}">
-            <input type="hidden" name="radius" value="{{ radius }}">
-            <input type="hidden" name="date" value="{{ target_date }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% include "partials/trip_search_fields.html" %}
             {% if trip %}
             <a class="btn btn-quiet save-trip is-saved" href="{{ trip.url }}">{% icon "bookmark-filled" %}Open your trip plan</a>
             {% else %}
-            <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Save trip</button>
+            <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Create trip</button>
             {% endif %}
         </form>
+        {% if not trip and add_to %}
+        {# Another shoot on a trip they have: open when they came from that trip's Add a shoot #}
+        <details class="add-to-trip" id="add-to-trip"{% if this_trip %} open{% endif %}>
+            <summary class="btn btn-quiet">{% icon "plus" %}<span class="when-closed">Add to trip</span><span class="when-open">Close</span></summary>
+            <div class="add-to-panel">
+            <ul class="add-to-list">
+                {% for t in add_to %}
+                <li>
+                    <form method="post" action="{% url 'users:shoot_add' t.pk %}" class="add-to-form">
+                        {% include "partials/trip_search_fields.html" %}
+                        <button type="submit" class="add-to-btn"><span class="add-to-name">{{ t.short_name }}{% if t == this_trip %} <span class="add-to-this">This trip</span>{% endif %}</span><span class="add-to-when">{{ t.when }}</span></button>
+                    </form>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="add-to-error" role="alert" hidden></p>
+            </div>
+        </details>
+        {% endif %}
         {% else %}
-        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">{% icon "bookmark" %}Save trip</a>
+        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">{% icon "bookmark" %}Create trip</a>
         {% endif %}
         <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
     </div>
@@ -711,12 +724,54 @@ document.addEventListener("DOMContentLoaded", function() {
                 link.lastChild.textContent = "Open your trip plan";
                 button.replaceWith(link);
                 link.focus();
+                var addTo = document.getElementById("add-to-trip");
+                if (addTo) addTo.remove();   // it's a trip of its own now
             })
             .catch(function() {
                 // Fall back to the plain form, which comes back to this page
                 button.disabled = false;
                 form.submit();
             });
+    });
+}());
+
+// ── Add to trip: this search becomes another shoot on one of their trips ──
+(function() {
+    var menu = document.getElementById("add-to-trip");
+    if (!menu || !window.fetch) return;
+    var error = menu.querySelector(".add-to-error");
+    // Like a menu: a press elsewhere, or Escape, closes it
+    document.addEventListener("click", function(e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    menu.addEventListener("keydown", function(e) {
+        if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+    });
+    menu.querySelectorAll(".add-to-form").forEach(function(form) {
+        form.addEventListener("submit", function(e) {
+            e.preventDefault();
+            var button = form.querySelector("button");
+            button.disabled = true;
+            error.hidden = true;
+            fetch(form.getAttribute("action"), {method: "POST", body: new FormData(form), credentials: "same-origin",
+                                                headers: {"Accept": "application/json"}})
+                .then(function(r) {
+                    if (r.status === 400) return r.json().then(function(d) { throw {said: d.error}; });
+                    return LeBird.json(r);
+                })
+                .then(function(added) {
+                    var link = document.createElement("a");
+                    link.className = "btn btn-quiet save-trip is-saved";
+                    link.href = added.url;
+                    link.textContent = "Open your trip plan";
+                    document.getElementById("save-trip").remove();
+                    menu.replaceWith(link);
+                    link.focus();
+                })
+                .catch(function(problem) {
+                    button.disabled = false;
+                    if (problem && problem.said) { error.textContent = problem.said; error.hidden = false; }
+                    else form.submit();   // the plain form, which comes back to this page
+                });
+        });
     });
 }());
 

@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -26,12 +26,13 @@ from birds.directory import by_scientific_name
 from birds.trip_plan import build_plan
 from core.dates import long_date
 from core.geo import on_map
+from core.lookups import run_all
 from core.limits import limited
 from photo_id.services.model import available as photo_id_available
 
 from . import places
 from .lists import bird_state
-from .models import Trip, UserBird, results_url
+from .models import Shoot, Trip, UserBird, results_url
 
 # eBird's scientific names: a genus and species, sometimes a subspecies,
 # a hybrid ("x"), a slash, or "sp." for a bird known only to genus
@@ -75,7 +76,7 @@ def account_view(request):
     found = sorted((b for b in birds if b.found), key=lambda b: (b.found_on, b.updated_at), reverse=True)
     saved = [b for b in birds if b.saved and not b.found]
     today = timezone.localdate()
-    trips = list(user.trips.all())
+    trips = list(user.trips.prefetch_related("shoots"))
     return render(request, "users/account.html", {
         "found": found,
         # A long list shows its latest dozen; the rest open below them
@@ -243,29 +244,86 @@ def my_birds_view(request):
 # Trips
 # ---------------------------------------------------------------------------
 
-@require_POST
-def trip_save_view(request):
+class _NoSearch(ValueError):
+    """The form didn't name a place, a radius and a day."""
+
+
+def _search(request) -> tuple[str, float, float, int, date]:
+    """(place name, lat, lon, radius, day) from a results page's trip form."""
     try:
         lat, lon = float(request.POST["lat"]), float(request.POST["lon"])
         radius = int(request.POST["radius"])
         day = date.fromisoformat(request.POST["date"])
-    except (KeyError, ValueError):
-        return HttpResponseBadRequest("A trip needs a place, a radius and a day")
+    except (KeyError, ValueError) as exc:
+        raise _NoSearch from exc
     place_name = " ".join(request.POST.get("place_name", "").split())[:300]
     if not on_map(lat, lon) or radius not in RADIUS_MILES or not place_name:
+        raise _NoSearch
+    return place_name, lat, lon, radius, day
+
+
+def _shoot_of(user, lat, lon, radius, day):
+    """The shoot on one of this person's trips that this search already is, or None."""
+    return Shoot.objects.filter(trip__user=user, lat=lat, lon=lon, radius=radius, date=day).select_related("trip").first()
+
+
+def _span_words(days: int) -> str:
+    return (f"A trip can be up to {Trip.MAX_DAYS} days, as its birds are for one time of year, "
+            f"and that would make it {days}. Make another trip for it.")
+
+
+@require_POST
+def trip_save_view(request):
+    """Create trip: a new trip, with this search as its first shoot."""
+    try:
+        place_name, lat, lon, radius, day = _search(request)
+    except _NoSearch:
         return HttpResponseBadRequest("A trip needs a place, a radius and a day")
     back = _next_url(request, results_url(place_name, lat, lon, radius, day))
     if not request.user.is_authenticated:
         return _sign_in_first(request, back)
 
-    trip, created = Trip.objects.get_or_create(
-        user=request.user, lat=lat, lon=lon, radius=radius, date=day,
-        defaults={"place_name": place_name},
-    )
+    shoot = _shoot_of(request.user, lat, lon, radius, day)
+    created = shoot is None
+    if created:
+        trip = Trip.objects.plan(request.user, place_name, lat, lon, radius, day)
+    else:
+        trip = shoot.trip
     if _wants_json(request):
         return _no_store(JsonResponse({"saved": True, "id": trip.pk, "url": trip.url}))
     if created:
-        messages.success(request, f"Trip saved: {place_name.split(',')[0]}, {long_date(day)}.")
+        messages.success(request, f"Trip created: {place_name.split(',')[0]}, {long_date(day)}.")
+    return redirect(back)
+
+
+@require_POST
+def shoot_add_view(request, trip_id):
+    """Add to trip: this search becomes another shoot on one of their trips."""
+    try:
+        place_name, lat, lon, radius, day = _search(request)
+    except _NoSearch:
+        return HttpResponseBadRequest("A shoot needs a place, a radius and a day")
+    back = _next_url(request, results_url(place_name, lat, lon, radius, day))
+    if not request.user.is_authenticated:
+        return _sign_in_first(request, back)
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+
+    problem = ""
+    if not trip.shoots.filter(lat=lat, lon=lon, radius=radius, date=day).exists():
+        days = trip.span_with(day, day)
+        if days > Trip.MAX_DAYS:
+            problem = _span_words(days)
+        else:
+            Shoot.objects.create(trip=trip, place_name=place_name, lat=lat, lon=lon, radius=radius, date=day)
+            trip.refresh_span()
+    if _wants_json(request):
+        if problem:
+            return _no_store(JsonResponse({"added": False, "error": problem}, status=400))
+        return _no_store(JsonResponse({"added": True, "id": trip.pk, "url": trip.url}))
+    if problem:
+        messages.error(request, problem)
+    else:
+        messages.success(request, f"Added to your trip to {trip.short_name}: {place_name.split(',')[0]}, {long_date(day)}.")
     return redirect(back)
 
 
@@ -278,19 +336,28 @@ def trip_delete_view(request, trip_id):
     return redirect(_next_url(request, reverse("users:account") + "#trips"))
 
 
+def _after_trip(trip) -> date:
+    """The day a shoot added to this trip most likely takes: the day after it
+    ends, unless that would make it too long."""
+    after = trip.last_day + timedelta(days=1)
+    return after if (after - trip.date).days < Trip.MAX_DAYS else trip.last_day
+
+
 @login_required
 @never_cache
 def trip_view(request, trip_id):
     """One trip: the plan (loaded after the page, as it takes a few seconds),
     and what was found on it. The browser keeps a copy to open without a signal."""
     trip = get_object_or_404(request.user.trips, pk=trip_id)
+    shoots = list(trip.shoots.all())
     photo_id = photo_id_available()
     config = {
         "user": request.user.pk,
         "first": trip.date.isoformat(),
         "last": trip.last_day.isoformat(),
-        "lat": round(trip.lat, 1),   # as near as Photo ID asks: about 10 km
-        "lon": round(trip.lon, 1),
+        # Where each shoot is, as near as Photo ID asks: about 10 km
+        "shoots": [{"first": s.date.isoformat(), "last": s.last_day.isoformat(),
+                    "lat": round(s.lat, 1), "lon": round(s.lon, 1)} for s in shoots],
         "staticUrl": settings.STATIC_URL,
         "planUrl": reverse("users:trip_plan", args=[trip.pk]),
         "workerUrl": reverse("users:trip_worker"),
@@ -303,20 +370,36 @@ def trip_view(request, trip_id):
     if photo_id:
         config |= {"findUrl": reverse("photo_id:find"), "identifyUrl": reverse("photo_id:identify_photo"),
                    "foundUrl": reverse("users:birds_found")}
+    last = shoots[-1] if shoots else None
     return render(request, "users/trip.html", {
         "trip": trip,
+        "shoots": shoots,
         "over": trip.last_day < timezone.localdate(),
         "max_days": Trip.MAX_DAYS,
         "photo_id": photo_id,
         "config": config,
+        # Add a shoot: the hotspot map, around the trip's last place, ready to plan the next
+        "add_shoot_url": last and reverse("birds:map") + "?" + urlencode({
+            "lat": last.lat, "lon": last.lon, "place": last.place_name, "trip": trip.pk,
+            "date": _after_trip(trip).isoformat()}),
     })
+
+
+PLAN_SECONDS = 15   # under the 20 s a trip's worker (js/trip-worker.js) waits for its plan
+
+
+def _shoot_plan(shoot, wanted, found):
+    try:
+        return build_plan(shoot.lat, shoot.lon, shoot.radius, shoot.days, wanted, found)
+    finally:
+        connection.close()   # this thread's own, opened by the caches
 
 
 @login_required
 @limited
 @never_cache
 def trip_plan_view(request, trip_id):
-    """The trip's birds, places and days, as a piece of HTML for its page."""
+    """The trip's birds, places and days, shoot by shoot, as a piece of HTML for its page."""
     trip = get_object_or_404(request.user.trips, pk=trip_id)
     wanted, found = {}, set()
     for bird in request.user.birds.all():
@@ -325,33 +408,61 @@ def trip_plan_view(request, trip_id):
             found.add(bird.scientific_name)
         elif bird.saved:
             wanted[bird.scientific_name] = bird.common_name
-    plan = build_plan(trip.lat, trip.lon, trip.radius, trip.days, wanted, found)
-    return render(request, "users/_trip_plan.html", {"trip": trip, "plan": plan})
+    shoots = list(trip.shoots.all())
+    if len(shoots) == 1:
+        plans = {0: build_plan(shoots[0].lat, shoots[0].lon, shoots[0].radius, shoots[0].days, wanted, found)}
+    else:
+        plans = run_all({i: (lambda s=s: _shoot_plan(s, wanted, found)) for i, s in enumerate(shoots)},
+                        timeout=PLAN_SECONDS)
+    return render(request, "users/_trip_plan.html", {
+        "trip": trip,
+        "parts": [{"shoot": s, "plan": plans.get(i), "n": i + 1} for i, s in enumerate(shoots)],
+        "several": len(shoots) > 1,
+    })
 
 
 @require_POST
 @login_required
-def trip_days_view(request, trip_id):
-    """Change a trip's first and last day."""
+def shoot_days_view(request, trip_id, shoot_id):
+    """Change a shoot's first and last day."""
     trip = get_object_or_404(request.user.trips, pk=trip_id)
+    shoot = get_object_or_404(trip.shoots, pk=shoot_id)
     try:
         first = date.fromisoformat(request.POST.get("first", ""))
         last = date.fromisoformat(request.POST.get("last") or first.isoformat())
     except ValueError:
-        messages.error(request, "Pick the trip's first and last day.")
+        messages.error(request, "Pick the first and last day.")
         return redirect(trip.url)
+    days = trip.span_with(first, last, leaving_out=shoot)
     if last < first:
         messages.error(request, "The last day comes before the first. Nothing was changed.")
-    elif (last - first).days >= Trip.MAX_DAYS:
-        messages.error(request, f"A trip can be up to {Trip.MAX_DAYS} days, as its birds are for one time of year. "
-                                "Save a longer one as two trips.")
+    elif days > Trip.MAX_DAYS:
+        messages.error(request, f"A trip can be up to {Trip.MAX_DAYS} days, as its birds are for one time of year, "
+                                f"and that would make it {days}. Nothing was changed.")
     else:
-        trip.date, trip.end_date = first, last if last > first else None
+        shoot.date, shoot.end_date = first, last if last > first else None
         try:
             with transaction.atomic():
-                trip.save(update_fields=["date", "end_date"])
+                shoot.save(update_fields=["date", "end_date"])
+                trip.refresh_span()
         except IntegrityError:
-            messages.error(request, "You already have a trip here starting that day. Nothing was changed.")
+            messages.error(request, "This trip already has a shoot here starting that day. Nothing was changed.")
+    return redirect(trip.url)
+
+
+@require_POST
+@login_required
+def shoot_delete_view(request, trip_id, shoot_id):
+    """Take a shoot off a trip. A trip's only shoot stays: delete the trip instead."""
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+    shoot = get_object_or_404(trip.shoots, pk=shoot_id)
+    if trip.shoots.count() == 1:
+        messages.error(request, "This is the trip's only shoot. To remove it, delete the trip from your account.")
+    else:
+        with transaction.atomic():
+            shoot.delete()
+            trip.refresh_span()
+        messages.success(request, f"Removed {shoot.short_name} from this trip.")
     return redirect(trip.url)
 
 

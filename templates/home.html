@@ -153,7 +153,9 @@
             "&lon=" + lon +
             "&display_name=" + encodeURIComponent(name) +
             "&radius=" + selectedRadius +
-            "&target_date=" + encodeURIComponent(dateInput.value);
+            "&target_date=" + encodeURIComponent(dateInput.value) +
+            // From a trip's Add a shoot: the results offer to add it to that trip
+            (/^\d+$/.test(sent.get("trip") || "") ? "&trip=" + sent.get("trip") : "");
     }
 
     renderHistory();

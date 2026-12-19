@@ -104,6 +104,15 @@
     width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
     background: var(--night); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.45);
   }
+  /* A place already in the trip a shoot is being added to: a white square, unlike any hotspot badge */
+  .trip-pin {
+    width: 20px; height: 20px; border-radius: 5px; background: #fff;
+    border: 4px solid var(--night); box-shadow: 0 2px 8px rgba(0,0,0,.45);
+  }
+  .map-adding {
+    margin-top: 16px; padding: 12px 16px; max-width: 40em; border-radius: 14px;
+    background: var(--surface); color: var(--ink); font-size: 15px; line-height: 1.5;
+  }
   .famous-dot {
     width: 10px; height: 10px; border-radius: 50%; background: #52615d;
     border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4);
@@ -178,6 +187,10 @@
         birders have recorded there. Choose a species group to see only the hotspots where it's regular.
         Then slide through the months to see what passes through, and where.
     </p>
+    {% if adding_to %}
+    <p class="map-adding" role="note">Adding a shoot to <a href="{{ adding_to.url }}">your trip to {{ adding_to.name }}</a>: open a hotspot and press <b>Add as a shoot</b>. Your trip's places have their own pins.</p>
+    {% endif %}
+    {{ adding_to|json_script:"adding-to" }}
 </header>
 
 <div class="map-controls">
@@ -540,6 +553,8 @@ FAMOUS_SPOTS.forEach(function(s) {
 });
 
 var KM_PER_MILE = LeBirdMap.KM_PER_MILE;
+// From a trip's Add a shoot: the trip, its shoots, and the day for the next one (birds.views._adding_to)
+var ADDING = JSON.parse(document.getElementById("adding-to").textContent);
 
 // State — selectedRadius is always in miles; convert to km for API calls
 var searchedLat = null, searchedLon = null, selectedRadius = 25;
@@ -832,7 +847,9 @@ function drawHotspots() {
             '</div>' + inAll +
             (h.latestObsDt ? '<div class="hs-pop-meta">Last checklist: ' + esc(longDate(h.latestObsDt)) + '</div>' : '') +
             '<div class="hs-pop-links">' +
-                '<a class="hs-pop-link" href="' + esc(LeBird.plannerUrl(h.locName, h.lat, h.lng)) + '">Plan a shoot here</a>' +
+                (ADDING
+                    ? '<a class="hs-pop-link" href="' + esc(LeBird.plannerUrl(h.locName, h.lat, h.lng, ADDING.date, ADDING.id)) + '">Add as a shoot</a>'
+                    : '<a class="hs-pop-link" href="' + esc(LeBird.plannerUrl(h.locName, h.lat, h.lng)) + '">Plan a shoot here</a>') +
                 (h.locId ? '<a class="hs-pop-link" href="https://ebird.org/hotspot/' + encodeURIComponent(h.locId) + '" target="_blank" rel="noopener">Open in eBird</a>' : '') +
                 '<a class="hs-pop-link" href="' + esc(googleMapsUrl(h.lat, h.lng)) + '" target="_blank" rel="noopener">Google Maps</a>' +
             '</div>';
@@ -999,6 +1016,20 @@ groupMenu.addEventListener("change", function() {
     LeBirdFx.appear(document.querySelector("#panel-body .cat-list"));
 });
 
+// Adding a shoot to a trip: start at its last place, with its shoots pinned
+if (ADDING) {
+    addrInput.value = ADDING.start.name;
+    doSearch(ADDING.start.lat, ADDING.start.lon, ADDING.start.name);
+    ADDING.shoots.forEach(function(s) {
+        var popup = '<div class="hs-pop-meta">In your trip</div><div class="hs-pop-name">' + esc(s.name) +
+                    '</div><div class="hs-pop-meta">' + esc(s.when) + '</div>';
+        L.marker([s.lat, s.lon], {
+            icon: L.divIcon({ className: "", html: '<div class="trip-pin"></div>', iconSize: [20, 20], iconAnchor: [10, 10], popupAnchor: [0, -10] }),
+            zIndexOffset: 90000,
+            title: "In your trip: " + s.name,
+        }).addTo(map).bindPopup(popup, { className: "hs-popup" });
+    });
+}
 
 }());
 </script>

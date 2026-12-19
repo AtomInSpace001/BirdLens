@@ -237,3 +237,19 @@
     send();
     load();
 }());
+
+// Changing the days: the last day never comes before the first, so moving the
+// first past it moves the last day along with it
+(function() {
+    if (!document.querySelectorAll) return;   // a kept copy being read, not a page
+    document.querySelectorAll(".trip-dates").forEach(function(form) {
+        var first = form.querySelector("[name=first]"), last = form.querySelector("[name=last]");
+        if (!first || !last) return;
+        function keepInOrder() {
+            last.min = first.value;
+            if (first.value && last.value < first.value) last.value = first.value;
+        }
+        first.addEventListener("change", keepInOrder);
+        keepInOrder();
+    });
+}());

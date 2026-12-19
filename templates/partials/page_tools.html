@@ -54,10 +54,11 @@ window.LeBird = (function() {
 
     // "Plan a shoot here": the planner with the place, 2 miles and the day (today without
     // one) filled in, so any of them can be changed before searching
-    function plannerUrl(name, lat, lon, date) {
-        return "{% url 'birds:home' %}?" + new URLSearchParams({
-            place: name, lat: lat, lon: lon, radius: 2, target_date: date || today()
-        }).toString();
+    // The planner, filled in; with trip, its results offer to add the shoot to that trip
+    function plannerUrl(name, lat, lon, date, trip) {
+        var q = { place: name, lat: lat, lon: lon, radius: 2, target_date: date || today() };
+        if (trip) q.trip = trip;
+        return "{% url 'birds:home' %}?" + new URLSearchParams(q).toString();
     }
 
     return {

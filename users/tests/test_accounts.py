@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from birds.tests.helpers import assert_inline_scripts_parse
-from users.models import PlaceSearch, Trip, User, UserBird
+from users.models import PlaceSearch, Shoot, Trip, User, UserBird
 
 PASSWORD = "a-long-and-unusual-passphrase-42"
 GOOGLE = {
@@ -180,7 +180,7 @@ class AccountPageTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("users:account"))
         self.assertContains(response, "Mark as found")
-        self.assertContains(response, "Save trip")
+        self.assertContains(response, "Create trip")
         self.assertContains(response, "Signed in as ann@example.com.")
         self.assertEqual(response["Cache-Control"].count("private"), 1)
 
@@ -211,16 +211,19 @@ class AccountPageTests(TestCase):
         self.assertEqual(html.count('class="my-bird"'), 15)
 
     def test_lists_trips_coming_up_and_past(self):
-        trip = Trip.objects.create(user=self.user, place_name="Cape May, New Jersey, United States",
+        trip = Trip.objects.plan(user=self.user, place_name="Cape May, New Jersey, United States",
                                    lat=38.9, lon=-74.9, radius=5, date="2099-09-20")
-        Trip.objects.create(user=self.user, place_name="Magee Marsh, Ohio, United States",
+        Trip.objects.plan(user=self.user, place_name="Magee Marsh, Ohio, United States",
                             lat=41.6, lon=-83.2, radius=2, date="2020-05-10")
         self.client.force_login(self.user)
         html = self.client.get(reverse("users:account")).content.decode()
         self.assertLess(html.index("Coming up"), html.index("Cape May, New Jersey"))
         self.assertLess(html.index("Past"), html.index("Magee Marsh, Ohio"))
         self.assertIn(f'href="{trip.url}"', html)
-        self.assertIn("Sunday, September 20, 2099 · within 5 miles", html)
+        self.assertIn("Sunday, September 20, 2099</span>", html)
+        Shoot.objects.create(trip=trip, place_name="Brigantine", lat=39.4, lon=-74.4, radius=5, date="2099-09-21")
+        html = self.client.get(reverse("users:account")).content.decode()
+        self.assertIn("Sunday, September 20, 2099 · and 1 more place</span>", html)
 
     def test_lists_places_with_links_to_their_birds(self):
         PlaceSearch.objects.create(user=self.user, name="Purdue University", lat=40.42, lon=-86.92,

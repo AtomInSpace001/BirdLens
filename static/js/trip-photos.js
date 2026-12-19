@@ -21,6 +21,10 @@
     function within(day, first, last) {
         return day < first ? first : day > last ? last : day;
     }
+    // Where a photo without a place was taken: the shoot on its day, or the first
+    function shootOn(day, shoots) {
+        return shoots.filter(function(s) { return day >= s.first && day <= s.last; })[0] || shoots[0];
+    }
     // What the photos show, as one row for each bird, the surest first.
     // photos: [{day, thumb, sure, guesses: [{sci, common, score}]}]
     function rows(photos) {
@@ -37,7 +41,7 @@
             return (b.sure - a.sure) || (b.score - a.score);
         });
     }
-    window.LeBirdTripPhotos = { onTrip: onTrip, within: within, rows: rows, shift: shift };
+    window.LeBirdTripPhotos = { onTrip: onTrip, within: within, shootOn: shootOn, rows: rows, shift: shift };
 
     var input = document.getElementById("trip-photos-input");
     if (!input) return;
@@ -72,8 +76,8 @@
             var found = await post(CFG.findUrl, await PID.canvasBlob(PID.finderCopy(bitmap, w, h), "image/png"), "image/png");
             var bird = PID.pickBird((found.birds || []).map(function(b) { return { score: b.score, box: PID.photoBox(b.box, w, h) }; }));
             var square = PID.frameSquare(bitmap, bird ? bird.box : null, w, h);
-            var here = exif.lat !== null && exif.lat !== undefined ? PID.roundPlace(exif.lat, exif.lon) : { lat: CFG.lat, lon: CFG.lon };
             var day = within(exif.date || TRIP.dayFound(), CFG.first, CFG.last);
+            var here = exif.lat !== null && exif.lat !== undefined ? PID.roundPlace(exif.lat, exif.lon) : shootOn(day, CFG.shoots);
             var q = { date: day, lat: here.lat, lon: here.lon, refs: 0 };
             if (bird) q.box = Math.min(bird.score, 1);
             var said = await post(CFG.identifyUrl + "?" + new URLSearchParams(q), await PID.canvasBlob(square, "image/png"), "image/png");

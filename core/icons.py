@@ -16,6 +16,7 @@ _ICONS = {
              ' stroke-linecap="round" stroke-linejoin="round"/>',
     "bookmark": f'<path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" {_LINE} stroke-linejoin="round"/>',
     "bookmark-filled": f'<path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" {_LINE} stroke-linejoin="round"/>',
+    "plus": f'<path d="M8 3v10M3 8h10" fill="none" {_LINE} stroke-linecap="round"/>',
     "person": f'<circle cx="8" cy="5.5" r="2.75" fill="none" {_LINE}/>'
               f'<path d="M2.75 14c.6-2.9 2.7-4.5 5.25-4.5s4.65 1.6 5.25 4.5" fill="none" {_LINE} stroke-linecap="round"/>',
 }

@@ -1408,6 +1408,21 @@ input[type=range] { accent-color: var(--accent); }
 .trip-hero .back-link { margin-bottom: 22px; }
 .trip-hero .lede { margin-top: 14px; }
 .trip-change { margin-top: 18px; }
+.trip-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 18px; }
+.trip-actions .trip-change { margin-top: 0; }
+.trip-actions .trip-change[open] { flex-basis: 100%; order: 2; }   /* its form gets the room */
+.trip-add { margin-top: 18px; }
+.trip-actions .trip-add { margin-top: 0; }
+.trip-add svg { width: 16px; height: 16px; flex: none; }
+.trip-shoots { list-style: none; display: grid; gap: 10px; margin-top: 18px; }
+.trip-shoot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 12px 16px; background: var(--surface); border-radius: var(--r-tile); }
+.trip-shoot-row > p { flex: 1 1 260px; }
+.trip-shoot-row .trip-change { margin-top: 0; }
+.trip-shoot-row .trip-change[open] { flex-basis: 100%; }
+.trip-remove { margin-top: 12px; }
+.trip-shoot { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
+.trip-shoot-name { margin-top: 6px; }
+.trip-shoot-head .lede { margin-top: 10px; }
 .trip-change > summary { display: inline-flex; list-style: none; cursor: pointer; }
 .trip-change > summary::-webkit-details-marker { display: none; }
 .trip-change .when-open, .trip-change[open] .when-closed { display: none; }
@@ -1562,6 +1577,34 @@ input[type=range] { accent-color: var(--accent); }
 .save-trip svg { width: 16px; height: 16px; flex: none; }
 .save-trip.is-saved { border-color: var(--accent); color: var(--accent); }
 .save-trip.is-saved:hover { color: var(--accent-hover); }
+/* Add to trip: a menu of their upcoming trips, over what's below it */
+.add-to-trip { position: relative; }
+.add-to-trip > summary { list-style: none; cursor: pointer; }
+.add-to-trip > summary::-webkit-details-marker { display: none; }
+.add-to-trip > summary svg { width: 16px; height: 16px; flex: none; }
+.add-to-trip[open] > summary svg { display: none; }
+.add-to-trip > summary .when-open, .add-to-trip[open] > summary .when-closed { display: none; }
+.add-to-trip[open] > summary .when-open { display: inline; }
+.add-to-panel {
+    position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: min(320px, calc(100vw - 32px));
+    padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 12px 28px rgba(10, 20, 18, .45);
+}
+.add-to-list { list-style: none; }
+.add-to-btn {
+    display: grid; gap: 2px; width: 100%; padding: 10px 12px; text-align: left; font: inherit; color: var(--ink);
+    background: none; border: 0; border-radius: 10px; cursor: pointer;
+}
+.add-to-btn:hover, .add-to-btn:focus-visible { background: var(--surface-2); }
+.add-to-name { font-weight: 600; }
+.add-to-this { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.add-to-when { font-size: 14px; color: var(--ink-2); }
+.add-to-error { padding: 8px 12px 10px; font-size: 14px; color: var(--ink-2); }
+/* On a phone the buttons wrap anywhere: the menu opens in the page, under them */
+@media (max-width: 760px) {
+    .add-to-trip[open] { flex-basis: 100%; }
+    .add-to-panel { position: static; width: auto; margin-top: 8px; box-shadow: none; }
+}
 
 /* --------------------------------------------------------------------------
    Responsive

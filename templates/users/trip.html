@@ -8,17 +8,24 @@
     <a class="back-link" href="{% url 'users:account' %}#trips">Your trips</a>
     <p class="kicker">{% if over %}Your past trip{% else %}Your trip{% endif %}</p>
     <h1 class="display">{{ trip.short_name }}</h1>
-    <p class="lede">{{ trip.when }}, within {{ trip.radius }} miles.</p>
-    <details class="trip-change">
-        <summary class="btn btn-quiet"><span class="when-closed">Change the days</span><span class="when-open">Close</span></summary>
-        <form method="post" action="{% url 'users:trip_days' trip.pk %}" class="trip-dates">
-            {% csrf_token %}
-            <label>First day <input type="date" name="first" value="{{ trip.date|date:'Y-m-d' }}" required></label>
-            <label>Last day <input type="date" name="last" value="{{ trip.last_day|date:'Y-m-d' }}" required></label>
-            <button type="submit" class="btn btn-primary">Save days</button>
-            <p class="muted small">Up to {{ max_days }} days, the first and last included.</p>
-        </form>
-    </details>
+    {% if shoots|length == 1 %}
+    <p class="lede">{{ trip.when }}, within {{ shoots.0.radius }} miles.</p>
+    <div class="trip-actions">
+        {% include "users/_shoot_change.html" with s=shoots.0 only_one=True %}
+        {% if not over %}<a class="btn btn-quiet trip-add" href="{{ add_shoot_url }}">{% icon "plus" %}Add a shoot</a>{% endif %}
+    </div>
+    {% else %}
+    <p class="lede">{{ trip.when }}, {{ shoots|length }} shoots.</p>
+    <ol class="trip-shoots">
+        {% for s in shoots %}
+        <li class="trip-shoot-row">
+            <p><a href="#shoot-{{ forloop.counter }}">{{ s.short_name }}</a> <span class="muted">{{ s.when }}, within {{ s.radius }} miles</span></p>
+            {% include "users/_shoot_change.html" %}
+        </li>
+        {% endfor %}
+    </ol>
+    {% if not over %}<a class="btn btn-quiet trip-add" href="{{ add_shoot_url }}">{% icon "plus" %}Add a shoot</a>{% endif %}
+    {% endif %}
     <p class="trip-copy" id="trip-copy" role="status" hidden></p>
     <p class="trip-copy trip-waiting" id="trip-waiting" role="status" hidden></p>
 </header>

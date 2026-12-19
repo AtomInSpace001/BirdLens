@@ -4,11 +4,12 @@ import re
 from datetime import date
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qsl
 
 import requests
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from birds.views import EBIRD_HOTSPOT_URL, MAX_MAP_KM
@@ -17,6 +18,8 @@ from core.lookups import HEADERS, ServiceBusy
 from core.testing import DataFolderMixin, fake_response, write_parquet
 from sightings.services import hotspot_rates
 from sightings.services.inaturalist import INAT_SPECIES_COUNTS_URL
+from users.models import Shoot, Trip
+from users.tests.test_accounts import make_user
 
 from .helpers import assert_inline_scripts_parse, run_node
 
@@ -63,9 +66,10 @@ class MapPageTests(SimpleTestCase):
     def test_plan_a_shoot_here_fills_in_the_planner(self):
         # So the day and radius can be picked there before searching. It's the popup's
         # only link into LeBird: the hotspot's name used to go straight to the results.
-        planner = re.search(r"function plannerUrl\(name, lat, lon, date\) \{(.*?)\n    \}", self.html, re.S).group(1)
+        planner = re.search(r"function plannerUrl\(name, lat, lon, date, trip\) \{(.*?)\n    \}", self.html, re.S).group(1)
         self.assertIn(f'"{reverse("birds:home")}?"', planner)
         self.assertIn("place: name, lat: lat, lon: lon, radius: 2, target_date: date || today()", planner)
+        self.assertIn("if (trip) q.trip = trip;", planner)
         self.assertIn('<a class="hs-pop-link" href="\' + esc(LeBird.plannerUrl(h.locName, h.lat, h.lng)) + \'">'
                       "Plan a shoot here</a>", self.html)
         self.assertNotIn(reverse("birds:results"), self.html)
@@ -99,7 +103,9 @@ class MapPageTests(SimpleTestCase):
         search = self.html.split('searchBtn.addEventListener("click"', 1)[1].split("locateBtn.addEventListener", 1)[0]
         self.assertIn("var known = placeSearch.chosen();", search)
         self.assertEqual(search.count("doSearch("), 2)
-        self.assertEqual(self.html.count("doSearch("), 3)   # those two, and the function itself
+        # those two, the function itself, and opening at a trip's last place to add a shoot to it
+        self.assertEqual(self.html.count("doSearch("), 4)
+        self.assertIn("if (ADDING) {\n    addrInput.value = ADDING.start.name;\n    doSearch(", self.html)
 
     def test_recent_places_start_hidden(self):
         self.assertIn('<div class="map-recent" id="map-recent" hidden>', self.html)
@@ -107,6 +113,47 @@ class MapPageTests(SimpleTestCase):
     def test_birds_link_to_their_pages(self):
         self.assertIn(f'var SPECIES_URL = "{reverse("birds:species_detail", args=["SCI"])}";', self.html)
         self.assertIn("speciesUrl(b.scientific_name)", self.html)
+
+
+class AddingAShootTests(TestCase):
+    """A trip's Add a shoot opens the map at its last place, with its shoots pinned."""
+
+    def setUp(self):
+        self.user = make_user()
+        self.trip = Trip.objects.plan(self.user, "Cape May, New Jersey, United States", 38.93, -74.92, 5,
+                                      date(2099, 5, 10))
+        Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45,
+                             lon=-74.38, radius=10, date=date(2099, 5, 11))
+        self.trip.refresh_span()
+        self.client.force_login(self.user)
+
+    def adding(self, **query):
+        response = self.client.get(reverse("birds:map"), query)
+        return response, json.loads(response.content.decode().split('id="adding-to" type="application/json">', 1)[1]
+                                    .split("</script>", 1)[0])
+
+    def test_the_trip_page_sends_its_last_place_and_the_next_day(self):
+        trip_page = self.client.get(self.trip.url).content.decode()
+        link = re.search(r'class="btn btn-quiet trip-add" href="([^"]+)"', trip_page)
+        query = dict(parse_qsl(link.group(1).split("?", 1)[1].replace("&amp;", "&")))
+        self.assertEqual(query, {"lat": "39.45", "lon": "-74.38", "place": "Brigantine, New Jersey, United States",
+                                 "trip": str(self.trip.pk), "date": "2099-05-12"})
+        response, adding = self.adding(**query)
+        self.assertContains(response, "Adding a shoot to")
+        self.assertEqual(adding["date"], "2099-05-12")
+        self.assertEqual(adding["start"], {"lat": 39.45, "lon": -74.38, "name": "Brigantine, New Jersey, United States"})
+        self.assertEqual([s["name"] for s in adding["shoots"]], ["Cape May, New Jersey", "Brigantine, New Jersey"])
+        self.assertIn("Add as a shoot</a>", response.content.decode())
+
+    def test_only_for_your_own_trip(self):
+        self.client.force_login(make_user("bo@example.com"))
+        self.assertIsNone(self.adding(trip=self.trip.pk)[1])
+        self.client.logout()
+        self.assertIsNone(self.adding(trip=self.trip.pk)[1])
+
+    def test_the_planner_passes_the_trip_on_to_the_results(self):
+        home = self.client.get(reverse("birds:home")).content.decode()
+        self.assertIn('(/^\\d+$/.test(sent.get("trip") || "") ? "&trip=" + sent.get("trip") : "")', home)
 
 
 def spot(**per_list):
