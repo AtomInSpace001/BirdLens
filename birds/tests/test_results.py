@@ -171,6 +171,20 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
     def test_history_notice_is_on_the_page(self):
         self.assertContains(self.get(), 'id="history-notice" hidden')
 
+    def test_the_want_to_see_filter_shows_only_birds_on_that_list(self):
+        html = self.get().content.decode()
+        self.assertIn('id="want-filter" data-cat="wanted" data-filter-type="want"', html)
+        self.assertIn("hidden>Want to see</button>", html)   # until the page finds wanted birds here
+        script = "var _fType" + html.split("var _fType", 1)[1].split("function showMatching(", 1)[0]
+        out = run_node(self, script + """
+            function card(classes, cat) { return {classList: {contains: function (c) { return classes.indexOf(c) >= 0; }},
+                                                  dataset: {cat: cat, photoAppeal: "normal"}}; }
+            _fType = "want"; _fVal = "wanted";
+            var shown = [card(["is-wanted"], "songbirds"), card([], "songbirds"), card(["is-found"], "raptors")].map(_cardVisible);
+            process.stdout.write(JSON.stringify(shown));
+        """)
+        self.assertEqual(out, [True, False, False])
+
     def test_page_scripts_parse(self):
         assert_inline_scripts_parse(self, self.get().content.decode())
 

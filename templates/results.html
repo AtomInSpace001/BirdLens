@@ -165,6 +165,9 @@
             {% endfor %}
             <button type="button" class="chip cat-btn" data-cat="sought-after" data-filter-type="photo"
                     aria-pressed="false" onclick="applyFilter(this)">Photogenic</button>
+            {# Signed in, with birds from the want-to-see list among these #}
+            <button type="button" class="chip cat-btn" id="want-filter" data-cat="wanted" data-filter-type="want"
+                    aria-pressed="false" onclick="applyFilter(this)" hidden>Want to see</button>
         </div>
     </div>
     <p class="found-line" id="found-line" hidden>
@@ -225,6 +228,7 @@ function _cardVisible(el) {
     if (_hideFound && el.classList.contains("is-found")) return false;
     if (_fVal === "all") return true;
     if (_fType === "photo") return el.dataset.photoAppeal === "high";
+    if (_fType === "want") return el.classList.contains("is-wanted");
     return el.dataset.cat === _fVal;
 }
 
@@ -239,6 +243,7 @@ function applyFilter(btn) {
     _fVal  = btn.dataset.cat;
     document.querySelectorAll(".cat-btn").forEach(function(b) { LeBird.press(b, b === btn); });
     showMatching();
+    document.dispatchEvent(new Event("lebird:filtered"));   // the list may need more cards to fill the screen
 }
 
 document.addEventListener("DOMContentLoaded", function() {
@@ -409,7 +414,12 @@ document.addEventListener("DOMContentLoaded", function() {
             n === pool.length ? "You've found all of them." : "You've found " + n + " of them.";
         document.getElementById("found-line").hidden = !n;
         if (!n && _hideFound) hideFound.click();   // nothing left to hide, and its button has gone
+        // Want to see: offered while some of these birds are on the list and not yet found
+        var wanted = pool.some(function(c) { return mine.saved[c.scientific_name] && !mine.found[c.scientific_name]; });
+        wantFilter.hidden = !wanted;
+        if (!wanted && _fType === "want") applyFilter(document.querySelector(".cat-btn[data-cat='all']"));
     }
+    var wantFilter = document.getElementById("want-filter");
     hideFound.addEventListener("click", function() {
         _hideFound = !_hideFound;
         LeBird.press(this, _hideFound);
@@ -498,6 +508,7 @@ document.addEventListener("DOMContentLoaded", function() {
         var which = '<span class="sr-only">: ' + esc(c.common_name || sci) + "</span>";
 
         card.classList.toggle("is-found", found);
+        card.classList.toggle("is-wanted", saved && !found);
         if (old) old.remove();
         if (found || saved) {
             card.querySelector(".tile-photo").insertAdjacentHTML("beforeend", found
@@ -592,7 +603,16 @@ document.addEventListener("DOMContentLoaded", function() {
         loading = false;
         hasMore = idx < pool.length;
         if (!hasMore) finish();
+        else setTimeout(fillScreen, 0);
     }
+
+    // A filter can hide a whole batch, leaving the sentinel on screen where the
+    // observer won't fire again: keep adding cards until it's pushed off, or all are in
+    function fillScreen() {
+        if (!hasMore || loading || sentinel.style.display === "none") return;
+        if (sentinel.getBoundingClientRect().top < window.innerHeight + 400) renderBatch();
+    }
+    document.addEventListener("lebird:filtered", fillScreen);
 
     function finish() {
         if (io) { io.disconnect(); io = null; }
