@@ -13,7 +13,6 @@ two parcels that overlap don't count a place twice.
 
 Data covers the lower 48 only; callers leave parks elsewhere without a count.
 """
-import math
 from datetime import date
 from pathlib import Path
 
@@ -42,11 +41,6 @@ def window_weeks(day: date) -> list[int]:
     return sorted((week - 1 + offset) % WEEKS + 1 for offset in WINDOW)
 
 
-def _thousandths(degrees: float) -> int:
-    """A coordinate as the file stores it: DuckDB's round(), halves away from zero."""
-    return int(math.copysign(math.floor(abs(degrees) * SCALE + 0.5), degrees))
-
-
 def _checklists_in(day: date, west: int, east: int, south: int, north: int) -> list[tuple]:
     """(lon_e3, lat_e3, checklists) for each place in the box, in the four weeks around a day."""
     weeks = ", ".join(str(w) for w in window_weeks(day))
@@ -58,20 +52,6 @@ def _checklists_in(day: date, west: int, east: int, south: int, north: int) -> l
               AND lon_e3 BETWEEN ? AND ? AND lat_e3 BETWEEN ? AND ?
             GROUP BY lon_e3, lat_e3
         """, [data_file(POINTS_FILE), west, east, south, north]).fetchall()
-
-
-def count_at_places(places: list[tuple[float, float]], day: date) -> list[int] | None:
-    """Checklists at each (lat, lon), to the thousandth of a degree, in the four
-    weeks around a day. An eBird hotspot's checklists all carry its own point,
-    so this is how much it's birded. None when the data file is missing."""
-    if not available():
-        return None
-    if not places:
-        return []
-    keys = [(_thousandths(lon), _thousandths(lat)) for lat, lon in places]
-    lons, lats = [k[0] for k in keys], [k[1] for k in keys]
-    counts = {(lo, la): n for lo, la, n in _checklists_in(day, min(lons), max(lons), min(lats), max(lats))}
-    return [int(counts.get(key, 0)) for key in keys]
 
 
 def count_checklists(parks: dict, day: date) -> dict[str, int] | None:

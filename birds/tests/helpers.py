@@ -123,10 +123,9 @@ class StubbedSourcesMixin:
     time_of_day: dict | None = None    # get_time_of_day's answer
     local_squares: list | None = None  # get_local_squares' answer (Where nearby's map)
     species_code: str | None = None    # get_species_code's answer
-    species_nearby: list | None = None  # get_species_nearby's answer (hotspots, last 30 days)
     wide_miles: int | None = 75        # wide_radius_miles' answer (a page with area=wide)
-    hotspot_checklists: list | None = None  # count_at_places' answer; None without the data file
     hotspot_rates: dict | None = None  # get_hotspot_rates' answer; None without the data files
+    named_hotspots: dict | None = None  # hotspot_names' answer; None without the names file
     best_places: dict | None = None    # get_best_places' answer (a bird page with no place)
     has_best_places = True             # places_available's answer (whether a bird page offers Where to go)
 
@@ -159,10 +158,9 @@ class StubbedSourcesMixin:
             "get_time_of_day": {"return_value": self.time_of_day},
             "get_local_squares": {"return_value": self.local_squares},
             "get_species_code": {"return_value": self.species_code},
-            "get_species_nearby": {"return_value": self.species_nearby},
             "wide_radius_miles": {"return_value": self.wide_miles},
-            "count_at_places": {"return_value": self.hotspot_checklists},
             "get_hotspot_rates": {"return_value": self.hotspot_rates},
+            "hotspot_names": {"return_value": self.named_hotspots},
             "get_best_places": {"return_value": self.best_places},
             "places_available": {"return_value": self.has_best_places},
         }

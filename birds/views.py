@@ -56,15 +56,12 @@ from birds.services.weather import (
 from birds.services.wiki_sections import get_wiki_sections
 from birds.utils import get_photo_appeal, get_species_category, inat_taxa, is_photogenic
 from locations.services.place_profile import get_place_profile
-from sightings.services.best_places import MIN_APART_KM, get_best_places, places_available
+from sightings.services.best_places import CLOSED, MIN_APART_KM, get_best_places, hotspot_names, places_available
 from sightings.services.ebird import (
-    MAX_NEARBY_DAYS,
-    MAX_NEARBY_KM,
     compute_recent_score,
     ebird_key,
     fetch_recent_sightings,
     get_ebird_metadata,
-    get_species_nearby,
 )
 from sightings.services.inaturalist import (
     add_usable_photos,
@@ -80,7 +77,7 @@ from sightings.services.inaturalist import (
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
 from core.dates import date_range, iso_week, long_date, month_day
-from core.geo import KM_PER_MILE, on_map
+from core.geo import KM_PER_MILE, distance_km, on_map
 from core.limits import limited
 from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
@@ -107,7 +104,6 @@ from sightings.services.migration import (
 )
 from sightings.services.hotspot_rates import MIN_CHECKLISTS as MIN_HOTSPOT_CHECKLISTS
 from sightings.services.hotspot_rates import get_group_counts, get_hotspot_rates
-from sightings.services.park_checklists import count_at_places
 from sightings.services.taxonomy import get_species_code, get_taxonomy
 from sightings.services.time_of_day import get_time_of_day, season_of
 
@@ -867,78 +863,96 @@ def _national_season(national_year, target_date):
 OFF_SEASON_SHARE = 0.2
 
 
-def _time_of_day(lat, lon, names, year, target_date):
-    """The bird's parts of the day in the trip's season, or, when it isn't
-    around then (a summer bird asked about in winter), in the season of its
-    peak week here or across its range, marked best_season.
+def _times_of_day(lat, lon, names, year, target_date):
+    """The bird's parts of the day, twice: (for its time of day section, in the
+    trip's season, or, when it isn't around then (a summer bird asked about in
+    winter), in its best season; for Your best chance, in its best season
+    whatever the trip's day). Its best season is that of its peak week here,
+    or across its range without a place, and its parts are marked best_season.
+    Without a peak week, or too few checklists in its season, both are the
+    trip's season's; either is None without the data.
 
     year: the bird's 52 weeks here, or across its range without a place."""
-    tod = get_time_of_day(lat, lon, names, target_date)
+    tod = best = get_time_of_day(lat, lon, names, target_date)
     weeks = year()
     chart = season_chart(weeks, target_date, where="here" if lat is not None else "range") if weeks else None
     if chart and chart["peak_week"]:
-        trip = chart["weeks"][chart["trip_week"] - 1]
-        off_season = not trip["thin"] and (trip["rate"] or 0) < OFF_SEASON_SHARE * chart["peak"]
         peak_day = date.fromisocalendar(target_date.year, chart["peak_week"], 4)
-        if (off_season or not time_of_day_reported(tod)) and season_of(peak_day) != season_of(target_date):
+        if season_of(peak_day) == season_of(target_date):
+            best = tod and {**tod, "best_season": True}
+        else:
             other = get_time_of_day(lat, lon, names, peak_day)
             if time_of_day_reported(other):
-                tod = {**other, "best_season": True}
+                best = {**other, "best_season": True}
+                trip = chart["weeks"][chart["trip_week"] - 1]
+                off_season = not trip["thin"] and (trip["rate"] or 0) < OFF_SEASON_SHARE * chart["peak"]
+                if off_season or not time_of_day_reported(tod):
+                    tod = best
+    return _time_words(tod), _time_words(best)
+
+
+def _time_words(tod: dict | None) -> dict | None:
     if tod is None:
         return None
     return {**tod, "best_season": tod.get("best_season", False), "summary": time_of_day_summary(tod),
             "headline": time_of_day_headline(tod), "where": time_of_day_where(tod)}
 
 
-def _squares(lat, lon, names, local_year, target_date, extent_km):
-    """The squares within extent_km (50, or a wide area's) in the bird's best
-    weeks here, or the trip's weeks when it has none."""
+# Where nearby reaches this far, or as far as a wide area does, and lists at
+# most this many hotspots
+NEARBY_KM = 50
+NEARBY_HOTSPOTS = 20
+
+
+def _nearby_weeks(local_year, target_date) -> dict:
+    """The four weeks Where nearby shows: those around the bird's peak week
+    here ("best_weeks"), or the trip's when it has none. "day": the day to
+    plan a shoot for then, the next of the peak week, or the trip's."""
     weeks = local_year()
     chart = season_chart(weeks, target_date) if weeks else None
     best = bool(chart and chart["peak_week"])
     wk = chart["peak_week"] if best else iso_week(target_date)
-    squares = get_local_squares(lat, lon, names, wk, extent_km=extent_km)
-    if not squares:
-        return None
     # The weeks pool every year from 2010 to 2025, so they're named without one
     first, last = week_window(date.fromisocalendar(target_date.year, wk, 1))
-    return {"week": wk, "best_weeks": best, "from": month_day(first), "to": month_day(last),
+    day = _next_week_day(wk, date.today()) if best else target_date
+    return {"week": wk, "best_weeks": best, "from": month_day(first), "to": month_day(last), "day": day.isoformat()}
+
+
+def _squares(lat, lon, names, weeks, extent_km):
+    """The squares within extent_km (50, or a wide area's) in the weeks
+    Where nearby shows (_nearby_weeks)."""
+    squares = get_local_squares(lat, lon, names, weeks["week"], extent_km=extent_km)
+    if not squares:
+        return None
+    return {"week": weeks["week"], "best_weeks": weeks["best_weeks"], "from": weeks["from"], "to": weeks["to"],
             "km": extent_km, "squares": squares}
 
 
-def _hotspots(lat, lon, scientific_name, names, target_date):
-    """eBird's public hotspots where the bird was reported lately, the likeliest
-    first: the share of each one's checklists that reported it in the four weeks
-    around the trip, 2010 to 2025 ("rate"). Hotspots without one (too few
-    checklists then, or not in the hotspot data) follow, the busiest first
-    ("checklists" from the checklist file). Without either file, nearest first."""
-    code = get_species_code(scientific_name)
-    spots = get_species_nearby(code, lat, lon) if code else None
-    if not spots:
-        return spots
-    try:
-        rates = get_hotspot_rates(names, iso_week(target_date)) or {}
-    except Exception:
-        rates = {}
-    rated = {loc: r for loc, r in rates.items() if r["checklists"] >= MIN_HOTSPOT_CHECKLISTS}
-    others = [i for i, h in enumerate(spots) if h["loc_id"] not in rated]
-    try:
-        counts = count_at_places([(spots[i]["lat"], spots[i]["lon"]) for i in others], target_date) if others else []
-    except Exception:
-        counts = None
-    if not rated and counts is None:
-        return spots
-    counted = dict(zip(others, counts or []))
-    out = []   # new dicts: eBird's answer is cached and stays as it was
-    for i, h in enumerate(spots):
-        r = rated.get(h["loc_id"])
-        if r:
-            out.append({**h, "checklists": r["checklists"], "rate": round(r["detections"] / r["checklists"], 4)})
-        else:
-            # A hotspot in the data has its own count; the checklist file's is for its point
-            own = rates.get(h["loc_id"], {}).get("checklists")
-            out.append({**h, "checklists": own if own is not None else counted.get(i), "rate": None})
-    return sorted(out, key=lambda h: (h["rate"] is None, -(h["rate"] or 0), -(h["checklists"] or 0), h["distance_km"]))
+def _hotspots(lat, lon, names, wk, extent_km):
+    """The public eBird hotspots within extent_km where the bird is reported on
+    the largest share of checklists in the four weeks around wk, every year
+    from 2010 to 2025, at most NEARBY_HOTSPOTS: [{"loc_id", "name", "lat",
+    "lon", "distance_km", "checklists", "rate"}]. A hotspot with fewer than
+    MIN_HOTSPOT_CHECKLISTS checklists in those weeks says little and is left
+    out, as is one that didn't report it, or one whose name says the public
+    can't get in. None without the hotspot files, or for a bird they can't
+    measure."""
+    rates = get_hotspot_rates(names, wk)
+    named = hotspot_names() if rates is not None else None
+    if named is None:
+        return None
+    found = []
+    for loc, r in rates.items():
+        info = named.get(loc)
+        if not r["detections"] or r["checklists"] < MIN_HOTSPOT_CHECKLISTS or not info or CLOSED.search(info["name"]):
+            continue
+        km = distance_km(lat, lon, info["lat"], info["lon"])
+        if km <= extent_km:
+            found.append({"loc_id": loc, "name": info["name"], "lat": info["lat"], "lon": info["lon"],
+                          "distance_km": round(km, 1), "checklists": r["checklists"],
+                          "rate": round(r["detections"] / r["checklists"], 4)})
+    found.sort(key=lambda h: (-h["rate"], -h["checklists"], h["distance_km"]))
+    return found[:NEARBY_HOTSPOTS]
 
 
 EBIRD_SPECIES_URL = "https://ebird.org/species/"
@@ -977,26 +991,29 @@ def species_guide_view(request, scientific_name):
     local_year = _Shared(lambda: get_local_year(lat, lon, radius_km, names))
     national_year = _Shared(lambda: get_national_season(names))
     sensitive = _is_sensitive(names)
+    extent_km = max(NEARBY_KM, radius_km)
+    nearby_weeks = _Shared(lambda: _nearby_weeks(local_year, target_date))
     if lat is not None:
         jobs["season"] = lambda: _season(local_year, target_date)
         if not sensitive:
-            jobs["squares"] = lambda: _squares(lat, lon, names, local_year, target_date,
-                                               max(MAX_NEARBY_KM, radius_km))
-            jobs["hotspots"] = lambda: _hotspots(lat, lon, scientific_name, names, target_date)
+            jobs["squares"] = lambda: _squares(lat, lon, names, nearby_weeks(), extent_km)
+            jobs["hotspots"] = lambda: _hotspots(lat, lon, names, nearby_weeks()["week"], extent_km)
+            jobs["weeks"] = nearby_weeks
     else:
         jobs["national_season"] = lambda: _national_season(national_year, target_date)
         if not sensitive and places_available(names):
             jobs["best_places"] = lambda: _best_places(names, date.today())
-    jobs["time_of_day"] = lambda: _time_of_day(lat, lon, names, local_year if lat is not None else national_year,
-                                               target_date)
+    jobs["times"] = lambda: _times_of_day(lat, lon, names, local_year if lat is not None else national_year,
+                                          target_date)
     guide = run_all(jobs, timeout=GUIDE_TIMEOUT)
-    for key in ("season", "national_season", "time_of_day", "best_places"):
+    for key in ("season", "national_season", "best_places"):
         guide.setdefault(key, None)
+    guide["time_of_day"], guide["best_time"] = guide.pop("times", None) or (None, None)
     # Where nearby, for a place: eBird hides sensitive birds, and so does BirdLens
     guide["spots"] = None
     if lat is not None:
         guide["spots"] = {"sensitive": sensitive, "squares": guide.pop("squares", None),
-                          "hotspots": guide.pop("hotspots", None), "days": MAX_NEARBY_DAYS}
+                          "hotspots": guide.pop("hotspots", None), "km": extent_km, **(guide.pop("weeks", None) or {})}
     return JsonResponse(guide)
 
 

@@ -316,8 +316,17 @@ SQUARES = [{"corners": [[38.9, -75.0], [38.9, -74.8], [39.1, -74.8], [39.1, -75.
 BEST_PLACE = {"loc_id": "L1", "name": "Cape May Point SP", "state": "New Jersey", "state_code": "US-NJ",
               "lat": 38.93, "lon": -74.96, "week": 39, "weeks": (37, 42), "detections": 120, "checklists": 400,
               "score": 0.25}
-HOTSPOTS = [{"name": "Higbee Beach", "loc_id": "L2", "lat": 38.96, "lon": -74.96, "distance_km": 5.4,
-             "last_seen": "2026-09-10", "count": 3}]
+# The hotspot files: Higbee Beach, 5 km from the search, reports it on 15 of 100 checklists
+NAMED = {"L2": {"name": "Higbee Beach", "lat": 38.96, "lon": -74.96, "state_code": "US-NJ", "state": "New Jersey"}}
+RATES = {"L2": {"checklists": 100, "detections": 15}}
+HOTSPOTS = [{"loc_id": "L2", "name": "Higbee Beach", "lat": 38.96, "lon": -74.96, "distance_km": 5.4,
+             "checklists": 100, "rate": 0.15}]
+
+
+def named(loc, name, north_km=0.0, east_km=0.0):
+    """hotspot_names' entry for a hotspot this far from the search."""
+    return {loc: {"name": name, "lat": 38.935 + north_km / 111.2, "lon": -74.906 + east_km / 86.5,
+                  "state_code": "US-NJ", "state": "New Jersey"}}
 
 
 class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
@@ -328,7 +337,8 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
     time_of_day = HAWK_DAY
     local_squares = SQUARES
     species_code = "coohaw"
-    species_nearby = HOTSPOTS
+    hotspot_rates = RATES
+    named_hotspots = NAMED
     taxonomy = {"Cooper's Hawk": HAWK[0]}
 
     def guide(self, sci=HAWK[0], **params):
@@ -422,6 +432,32 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         lat, lon, names, day = self.mocks["get_time_of_day"].call_args.args
         self.assertEqual((lat, lon, names, day), (38.935, -74.906, {"Cooper's Hawk"}, date(2026, 9, 14)))
 
+    def test_the_best_chance_time_is_in_its_best_season_whatever_the_trip(self):
+        # The trip is in fall, its best season: the same parts, said to be its best season's
+        best = self.guide()["best_time"]
+        self.assertEqual((best["parts"], best["best_season"]), (HAWK_DAY["parts"], True))
+        self.assertEqual((best["headline"], best["where"]), ("Mid-morning", "here in fall, its best season"))
+        # A summer trip, while it's still about (10 in 100, a third of its fall peak): the
+        # time of day section keeps the trip's summer; the best chance is fall's
+        self.mocks["get_local_year"].return_value = [{**w, "detections": 10 if 23 <= w["wk"] <= 35 else w["detections"]}
+                                                     for w in YEAR]
+        summer = day_parts([0.0, 0.3, 0.1, 0.05, 0.05, 0.0], season="summer")
+        self.mocks["get_time_of_day"].side_effect = lambda lat, lon, names, day: (
+            summer if day.month in (6, 7, 8) else HAWK_DAY)
+        guide = self.guide(target_date="2026-07-15")
+        self.assertEqual((guide["time_of_day"]["season"], guide["time_of_day"]["best_season"]), ("summer", False))
+        self.assertEqual((guide["best_time"]["season"], guide["best_time"]["best_season"]), ("fall", True))
+        self.assertEqual(guide["best_time"]["headline"], "Mid-morning")
+
+    def test_with_too_few_checklists_in_its_season_the_best_chance_keeps_the_trips(self):
+        few = day_parts([0.0] * 6)
+        for part in few["parts"]:
+            part.update(checklists=3, detections=0, thin=True)
+        self.mocks["get_time_of_day"].side_effect = lambda lat, lon, names, day: (
+            few if day.month in (8, 9, 10, 11) else day_parts([0.0, 0.1, 0.3, 0.2, 0.1, 0.0], season="winter"))
+        best = self.guide(target_date="2026-01-15")["best_time"]
+        self.assertEqual((best["season"], best["best_season"]), ("winter", False))
+
     def test_without_a_place_time_of_day_reads_its_range(self):
         self.guide(lat=None, lon=None)
         self.assertEqual(self.mocks["get_time_of_day"].call_args.args[:2], (None, None))
@@ -431,7 +467,9 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         winter = day_parts([0.0] * 6, season="winter")
         self.mocks["get_time_of_day"].side_effect = lambda lat, lon, names, day: (
             winter if day.month in (12, 1, 2) else HAWK_DAY)
-        tod = self.guide(target_date="2026-01-15")["time_of_day"]
+        guide = self.guide(target_date="2026-01-15")
+        tod = guide["time_of_day"]
+        self.assertEqual(guide["best_time"], tod)
         self.assertTrue(tod["best_season"])
         self.assertEqual(tod["season"], "fall")
         self.assertTrue(tod["summary"].startswith("Best in mid-morning here in fall, its best season:"), tod["summary"])
@@ -461,7 +499,9 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
     def test_no_time_of_day_data_means_null(self):
         self.mocks["get_time_of_day"].return_value = None
         self.mocks["get_local_year"].return_value = None
-        self.assertIsNone(self.guide()["time_of_day"])
+        guide = self.guide()
+        self.assertIsNone(guide["time_of_day"])
+        self.assertIsNone(guide["best_time"])
 
     def test_a_bad_place_is_ignored(self):
         self.assertIsNone(self.guide(lat="north", lon="-74")["season"])
@@ -496,7 +536,12 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertEqual((squares["from"], squares["to"]), ("August 17", "September 13"))
         lat, lon, names, wk = self.mocks["get_local_squares"].call_args.args
         self.assertEqual((lat, lon, names, wk), (38.935, -74.906, {"Cooper's Hawk"}, 36))
-        self.mocks["get_species_nearby"].assert_called_once_with("coohaw", 38.935, -74.906)
+        # The hotspots are those of the same weeks, not the trip's (week 38)
+        self.mocks["get_hotspot_rates"].assert_called_once_with({"Cooper's Hawk"}, 36)
+        self.assertEqual({k: spots[k] for k in ("week", "best_weeks", "from", "to", "km")},
+                         {"week": 36, "best_weeks": True, "from": "August 17", "to": "September 13", "km": 50})
+        # A shoot planned from the list is for the next of its best weeks
+        self.assertEqual(spots["day"], views._next_week_day(36, date.today()).isoformat())
 
     def test_a_plain_radius_reads_its_own_circle(self):
         self.assertEqual(self.guide()["spots"]["squares"]["km"], 50)
@@ -511,8 +556,13 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(self.mocks["get_local_squares"].call_args.kwargs["extent_km"], 121)
         self.assertEqual(guide["spots"]["squares"]["km"], 121)
         self.assertTrue(guide["season"]["summary"].startswith("Best here from"), guide["season"]["summary"])
-        # eBird's hotspots stay within its 50 km
-        self.mocks["get_species_nearby"].assert_called_once_with("coohaw", 38.935, -74.906)
+        self.assertEqual(guide["spots"]["km"], 121)
+
+    def test_hotspots_reach_as_far_as_the_map(self):
+        self.mocks["hotspot_names"].return_value = {**NAMED, **named("L3", "Far Marsh", north_km=100)}
+        self.mocks["get_hotspot_rates"].return_value = {**RATES, "L3": {"checklists": 100, "detections": 50}}
+        self.assertEqual([h["name"] for h in self.guide()["spots"]["hotspots"]], ["Higbee Beach"])
+        self.assertEqual([h["name"] for h in self.guide(area="wide")["spots"]["hotspots"]], ["Far Marsh", "Higbee Beach"])
 
     def test_a_wide_area_without_the_data_to_size_it_keeps_the_radius(self):
         self.mocks["wide_radius_miles"].return_value = None
@@ -531,87 +581,66 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
     def test_a_bird_with_no_best_weeks_maps_the_trips_weeks(self):
         self.mocks["get_local_year"].return_value = [{"wk": wk, "checklists": 100, "detections": 0}
                                                      for wk in range(1, 53)]
-        squares = self.guide()["spots"]["squares"]
-        self.assertEqual((squares["week"], squares["best_weeks"]), (38, False))
+        spots = self.guide()["spots"]
+        self.assertEqual((spots["squares"]["week"], spots["squares"]["best_weeks"]), (38, False))
+        self.assertEqual((spots["week"], spots["best_weeks"], spots["day"]), (38, False, "2026-09-14"))
+        self.mocks["get_hotspot_rates"].assert_called_once_with({"Cooper's Hawk"}, 38)
 
     def test_a_bird_ebird_hides_gets_no_places(self):
         guide = self.guide(sci="Strix nebulosa", common_name="Great Gray Owl")
-        self.assertEqual(guide["spots"], {"sensitive": True, "squares": None, "hotspots": None, "days": 30})
+        self.assertEqual(guide["spots"], {"sensitive": True, "squares": None, "hotspots": None, "km": 50})
         self.mocks["get_local_squares"].assert_not_called()
-        self.mocks["get_species_nearby"].assert_not_called()
+        self.mocks["get_hotspot_rates"].assert_not_called()
         self.assertIsNotNone(guide["time_of_day"])
 
     def test_without_a_place_there_is_no_where_nearby(self):
         self.assertIsNone(self.guide(lat=None, lon=None)["spots"])
-        self.mocks["get_species_nearby"].assert_not_called()
-
-    def test_hotspots_come_most_birded_first(self):
-        near = {**HOTSPOTS[0], "name": "Near", "distance_km": 2.0, "lat": 38.94, "lon": -74.91}
-        busy = {**HOTSPOTS[0], "name": "Busy", "distance_km": 30.0, "lat": 39.1, "lon": -74.8}
-        tie = {**HOTSPOTS[0], "name": "Tie", "distance_km": 9.0, "lat": 39.0, "lon": -74.85}
-        cached = [near, tie, busy]
-        self.mocks["get_species_nearby"].return_value = cached
-        self.mocks["count_at_places"].return_value = [12, 40, 40]
-        hotspots = self.guide()["spots"]["hotspots"]
-        # Most checklists first; a tie goes to the nearer
-        self.assertEqual([(h["name"], h["checklists"]) for h in hotspots], [("Tie", 40), ("Busy", 40), ("Near", 12)])
-        places, day = self.mocks["count_at_places"].call_args.args
-        self.assertEqual((places, day), ([(38.94, -74.91), (39.0, -74.85), (39.1, -74.8)], date(2026, 9, 14)))
-        # eBird's answer is cached: it's left as it was
-        self.assertEqual([h["name"] for h in cached], ["Near", "Tie", "Busy"])
-        self.assertNotIn("checklists", near)
-
-    def rated_hotspots(self):
-        self.mocks["get_species_nearby"].return_value = [
-            {**HOTSPOTS[0], "name": "Busy", "loc_id": "L10", "distance_km": 3.0},
-            {**HOTSPOTS[0], "name": "Likely", "loc_id": "L11", "distance_km": 20.0},
-            {**HOTSPOTS[0], "name": "Thin", "loc_id": "L12", "distance_km": 1.0},
-            {**HOTSPOTS[0], "name": "Unrated", "loc_id": "L13", "distance_km": 5.0},
-        ]
-        self.mocks["get_hotspot_rates"].return_value = {
-            "L10": {"checklists": 400, "detections": 80},
-            "L11": {"checklists": 50, "detections": 30},
-            "L12": {"checklists": 49, "detections": 40},      # one short of a rate
-            "L99": {"checklists": 900, "detections": 900},    # not reported lately: not listed
-        }
+        self.mocks["get_hotspot_rates"].assert_not_called()
 
     def test_hotspots_come_most_likely_first(self):
-        self.rated_hotspots()
-        self.mocks["count_at_places"].return_value = [12, 300]   # Thin's point, Unrated's point
+        self.mocks["hotspot_names"].return_value = {
+            **named("L10", "Busy", east_km=3), **named("L11", "Likely", north_km=20), **named("L12", "Thin", east_km=1),
+            **named("L13", "Never", east_km=2), **named("L14", "Far", north_km=60), **named("L17", "Tie", east_km=9),
+            **named("L15", "Marsh Farm (Limited access)", east_km=4), **named("L16", "Unnamed", east_km=5)}
+        rates = {
+            "L10": {"checklists": 400, "detections": 80},
+            "L11": {"checklists": 50, "detections": 30},
+            "L12": {"checklists": 49, "detections": 40},      # one short of a share worth showing
+            "L13": {"checklists": 300, "detections": 0},      # never reported in these weeks
+            "L14": {"checklists": 100, "detections": 90},     # beyond 50 km
+            "L15": {"checklists": 100, "detections": 50},     # the public can't get in
+            "L17": {"checklists": 100, "detections": 20},     # Busy's share, from fewer checklists
+            "L99": {"checklists": 100, "detections": 90},     # not in the names file
+        }
+        self.mocks["get_hotspot_rates"].return_value = rates
         hotspots = self.guide()["spots"]["hotspots"]
-        # Rated by the share of checklists reporting it; then the rest, busiest first,
-        # a hotspot in the data by its own count
         self.assertEqual([(h["name"], h["rate"], h["checklists"]) for h in hotspots],
-                         [("Likely", 0.6, 50), ("Busy", 0.2, 400), ("Unrated", None, 300), ("Thin", None, 49)])
-        self.mocks["get_hotspot_rates"].assert_called_once_with({"Cooper's Hawk"}, 38)
-        places, _ = self.mocks["count_at_places"].call_args.args
-        self.assertEqual(len(places), 2)
+                         [("Likely", 0.6, 50), ("Busy", 0.2, 400), ("Tie", 0.2, 100)])
+        self.assertAlmostEqual(hotspots[1]["distance_km"], 3.0, delta=0.1)
+        # The files' answer is cached: it's left as it was
+        self.assertEqual(rates["L10"], {"checklists": 400, "detections": 80})
 
-    def test_rated_hotspots_lead_even_without_the_checklist_file(self):
-        self.rated_hotspots()
-        self.mocks["count_at_places"].side_effect = OSError("file broke")
+    def test_lists_at_most_twenty_hotspots(self):
+        self.mocks["hotspot_names"].return_value = {k: v for i in range(25) for k, v in named(f"L{i}", f"Spot {i}", east_km=i).items()}
+        self.mocks["get_hotspot_rates"].return_value = {f"L{i}": {"checklists": 100, "detections": 50 - i} for i in range(25)}
         hotspots = self.guide()["spots"]["hotspots"]
-        self.assertEqual([(h["name"], h["checklists"]) for h in hotspots],
-                         [("Likely", 50), ("Busy", 400), ("Thin", 49), ("Unrated", None)])
+        self.assertEqual([h["name"] for h in hotspots], [f"Spot {i}" for i in range(20)])
 
-    def test_without_checklist_data_hotspots_stay_nearest_first(self):
-        hotspots = self.guide()["spots"]["hotspots"]
-        self.assertEqual(hotspots, HOTSPOTS)
-        self.mocks["count_at_places"].side_effect = OSError("file broke")
-        self.assertEqual(self.guide()["spots"]["hotspots"], HOTSPOTS)
-
-    def test_without_a_species_code_there_are_no_hotspots(self):
-        self.mocks["get_species_code"].return_value = None
-        spots = self.guide()["spots"]
-        self.assertIsNone(spots["hotspots"])
-        self.assertEqual(spots["squares"]["squares"], SQUARES)
+    def test_without_the_hotspot_files_there_are_no_hotspots(self):
+        for mocked in ("get_hotspot_rates", "hotspot_names"):
+            with self.subTest(mocked):
+                self.mocks[mocked].return_value = None
+                spots = self.guide()["spots"]
+                self.assertIsNone(spots["hotspots"])
+                self.assertEqual(spots["squares"]["squares"], SQUARES)
+                self.mocks[mocked].return_value = {"get_hotspot_rates": RATES, "hotspot_names": NAMED}[mocked]
 
     def test_where_nearby_parts_fail_on_their_own(self):
-        self.mocks["get_species_nearby"].side_effect = RuntimeError("eBird broke")
+        self.mocks["get_hotspot_rates"].side_effect = RuntimeError("file broke")
         spots = self.guide()["spots"]
         self.assertIsNone(spots["hotspots"])
         self.assertEqual(spots["squares"]["squares"], SQUARES)
-        self.mocks["get_species_nearby"].side_effect = None
+        self.mocks["get_hotspot_rates"].side_effect = None
         self.mocks["get_local_squares"].side_effect = RuntimeError("file broke")
         spots = self.guide()["spots"]
         self.assertIsNone(spots["squares"])
@@ -679,7 +708,14 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
         self.assertIn('id="change-place" aria-expanded="false" aria-controls="place-picker"', html)
         self.assertIn('id="place-picker" autocomplete="off" novalidate hidden>', html)
-        self.assertIn(f'value="{SEARCH["target_date"]}"', html)
+
+    def test_the_best_chance_doesnt_ask_for_a_day(self):
+        html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
+        self.assertIn("Near <strong>Cape May, New Jersey</strong>, within 10 miles.\n", html)
+        self.assertNotIn('id="place-date"', html)
+        # Another place keeps the page's day, for the rest of the page
+        self.assertIn(f'var day = "{SEARCH["target_date"]}";', html)
+        self.assertIn("<dt>Best hotspot</dt>", html)
 
     def test_a_wide_area_names_its_miles_and_has_no_score(self):
         html = self.client.get(species_url(HAWK[0]), {**SEARCH, "area": "wide"}).content.decode()
@@ -687,7 +723,7 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.assertIn("Around <strong>Cape May, New Jersey</strong>, within 75 miles", html)
         self.assertIn(">When to see it within 75 miles</h2>", html)
         self.assertIn("12-mile grid squares within 75 miles of Cape May, New Jersey", html)
-        self.assertIn("Within 31 miles of Cape May, New Jersey, the farthest eBird looks.", html)
+        self.assertNotIn("the farthest eBird looks", html)   # the hotspots reach as far as the map
         # A score is for a planner's radius, so a wide area doesn't look one up
         self.assertNotIn("<dt>Score</dt>", html)
         self.mocks["fetch_species_counts"].assert_not_called()
