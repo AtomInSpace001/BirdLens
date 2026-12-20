@@ -418,6 +418,41 @@ class MarksTests(SimpleTestCase):
         self.assertEqual((start, end), (html.partition('application/json">')[0], "<script>run()</script>"))
 
 
+class FillRowsTests(SimpleTestCase):
+    def fill(self, columns, shown, folded):
+        return run_node(self, """
+            const kids = (n, from) => Array.from({length: n}, (_, i) => "bird" + (from + i));
+            // Appending a bird moves it, as appending an element does
+            function list(birds) {
+                return { birds, get children() { return this.birds; }, get firstElementChild() { return this.birds[0]; },
+                         append(b) { [main, more].forEach((l) => { if (l.birds.includes(b)) l.birds.splice(l.birds.indexOf(b), 1); });
+                                     this.birds.push(b); } };
+            }
+            const main = list(kids(%d, 1)), more = list(kids(%d, %d)), words = { textContent: "Show %d more on your list" };
+            const fold = { previousElementSibling: main, removed: false, remove() { this.removed = true; },
+                           querySelector: (q) => q === ".trip-birds" ? more : words };
+            globalThis.window = globalThis;
+            globalThis.getComputedStyle = () => ({ gridTemplateColumns: Array(%d).fill("260px").join(" ") });
+            globalThis.document = { getElementById: () => null, querySelectorAll: () => [] };
+            """ % (shown, folded, shown + 1, folded, columns) + script("trip.js") + """
+            fillRows({ querySelectorAll: () => [fold] });
+            console.log(JSON.stringify([main.birds.length, more.birds.length, fold.removed, words.textContent]));
+        """)
+
+    def test_the_last_row_takes_folded_birds_while_it_has_room(self):
+        # Four to a row: 6 shown leave room for 2, so 1 folded away comes up and the fold goes
+        self.assertEqual(self.fill(4, 6, 1), [7, 0, True, "Show 1 more on your list"])
+        self.assertEqual(self.fill(4, 6, 5), [8, 3, False, "Show 3 more on your list"])
+
+    def test_a_full_row_or_a_phone_s_one_column_changes_nothing(self):
+        self.assertEqual(self.fill(3, 6, 2), [6, 2, False, "Show 2 more on your list"])
+        self.assertEqual(self.fill(1, 6, 2), [6, 2, False, "Show 2 more on your list"])
+
+    def test_a_fold_never_hides_just_one_bird(self):
+        self.assertEqual(self.fill(3, 6, 1), [7, 0, True, "Show 1 more on your list"])
+        self.assertEqual(self.fill(4, 6, 3), [9, 0, True, "Show 3 more on your list"])
+
+
 class ChangeDaysTests(SimpleTestCase):
     def test_moving_the_first_day_past_the_last_moves_the_last_day_too(self):
         out = run_node(self, """

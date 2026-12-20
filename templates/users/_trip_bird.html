@@ -4,7 +4,7 @@ see mark on its photo, and its buttons, which the card grows to show under a
 pointer and shows outright on a phone, where the trip is used in the field.
 Needs: b (birds.trip_plan._bird) and shoot. js/trip.js works the buttons.
 {% endcomment %}
-<li class="trip-bird{% if b.wanted %} is-wanted{% endif %}">
+<li class="trip-bird{% if b.wanted %} is-wanted{% endif %}" data-sci="{{ b.sci }}" data-common="{{ b.common }}">
     <a class="trip-bird-link" href="{% url 'birds:species_detail' b.sci %}?lat={{ shoot.lat }}&amp;lon={{ shoot.lon }}&amp;display_name={{ shoot.place_name|urlencode }}&amp;radius={{ shoot.radius }}&amp;target_date={{ shoot.date|date:'Y-m-d' }}">
         <span class="tile-photo">{% if b.photo_url %}<img src="{{ b.photo_url }}" alt="" loading="lazy">{% if b.photo_credit %}<span class="tile-credit">{{ b.photo_credit }}</span>{% endif %}{% else %}<span class="no-photo">No photo yet</span>{% endif %}<span class="tile-mark tile-found trip-found-mark">{% icon "check" %}Found</span><span class="tile-mark tile-want trip-want-mark">{% icon "bookmark-filled" %}Want to see</span></span>
         <span class="trip-bird-name">{{ b.common }}</span>

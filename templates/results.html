@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Birds near {{ display_name }} — LeBird{% endblock %}
 
 {% block content %}
@@ -490,6 +491,8 @@ document.addEventListener("DOMContentLoaded", function() {
                     ". Score " + score.toFixed(2) + "." + (confHtml ? " " + confWords + "." : "");
 
         var card = LeBird.el("div", "tile species-card");
+        card.dataset.sci = c.scientific_name;          // js/card-photos.js: the bird's other photos
+        card.dataset.common = c.common_name || c.scientific_name;
         card.dataset.cat = c.category;
         card.dataset.photoAppeal = c.photo_appeal;
         card.bird = c;
@@ -888,4 +891,5 @@ document.addEventListener("DOMContentLoaded", function() {
 }());
 </script>
 {% endif %}
+<script src="{% static 'js/card-photos.js' %}" data-url="{% url 'birds:species_photos' 'SCI' %}"></script>
 {% endblock %}

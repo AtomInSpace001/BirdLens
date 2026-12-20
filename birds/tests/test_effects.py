@@ -1,10 +1,15 @@
 """The effects every page shares (static/js/effects.js): lists that fold, and a bird's photo
-while the pointer rests on its link, with the small photo it asks for."""
+while the pointer rests on its link, with the small photo it asks for; and the arrows that
+step through a card's photos (static/js/card-photos.js)."""
 from pathlib import Path
+from unittest import mock
 
+from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+
+from birds.utils import inat_taxa
 
 from .helpers import StubbedSourcesMixin, run_node
 
@@ -233,6 +238,112 @@ class SpeciesPhotoTests(StubbedSourcesMixin, TestCase):
     def test_only_birds_are_looked_up(self):
         self.assertEqual(self.get("Felis catus").status_code, 404)
         self.mocks["get_taxon_profile"].assert_not_called()
+
+
+class SpeciesPhotosTests(TestCase):
+    """/species/<name>/photos/: the photos a bird's card steps through (js/card-photos.js)."""
+    PHOTOS = [{"photo_url": f"https://inaturalist-open-data.s3.amazonaws.com/photos/{n}/medium.jpg",
+               "photo_credit": f"\u00a9 Photographer {n} (CC BY-NC)"} for n in (1, 2)]
+
+    def get(self, sci="Zenaida macroura", photos=PHOTOS):
+        with mock.patch("birds.views.get_bird_photos", return_value=photos) as ask, \
+                mock.patch("birds.views.get_taxonomy", return_value={"Zenaida macroura": "Zenaida macroura"}):
+            response = self.client.get(reverse("birds:species_photos", args=[sci]))
+        self.ask = ask
+        return response
+
+    def test_gives_the_bird_s_photos_by_its_inaturalist_number(self):
+        response = self.get()
+        self.assertEqual(response.json(), {"photos": [
+            {"url": "https://inaturalist-open-data.s3.amazonaws.com/photos/1/medium.jpg", "credit": "\u00a9 Photographer 1 (CC BY-NC)"},
+            {"url": "https://inaturalist-open-data.s3.amazonaws.com/photos/2/medium.jpg", "credit": "\u00a9 Photographer 2 (CC BY-NC)"}]})
+        self.ask.assert_called_once_with(inat_taxa()["Zenaida macroura"])
+        self.assertIn("max-age=86400", response["Cache-Control"])
+
+    def test_when_inaturalist_cant_be_asked_it_is_asked_again_next_time(self):
+        response = self.get(photos=None)
+        self.assertEqual(response.json(), {"photos": []})
+        self.assertEqual(response["Cache-Control"], "no-store")
+
+    def test_only_birds_are_looked_up(self):
+        self.assertEqual(self.get("Felis catus").status_code, 404)
+        self.ask.assert_not_called()
+
+    def test_both_pages_with_bird_cards_load_the_arrows(self):
+        script = '<script src="/static/js/card-photos.js" data-url="/species/SCI/photos/"></script>'
+        for template in ("results.html", "users/trip.html"):
+            self.assertIn(script.replace("/static/js/card-photos.js", "{% static 'js/card-photos.js' %}")
+                          .replace("/species/SCI/photos/", "{% url 'birds:species_photos' 'SCI' %}"),
+                          (Path(settings.BASE_DIR) / "templates" / template).read_text(encoding="utf-8"))
+
+
+CARD_PHOTOS = r"""
+const listeners = {}, asked = [];
+function el(tag) {
+    const e = {tagName: tag.toUpperCase(), children: [], attrs: {}, style: {}, dataset: {}, className: "", textContent: "", classes: new Set(),
+        append(...kids) { kids.forEach((k) => { k.parent = e; e.children.push(k); }); },
+        after(k) { e.parent.append(k); },
+        setAttribute(k, v) { e.attrs[k] = v; }, getAttribute(k) { return k === "src" ? e.src : e.attrs[k]; },
+        has(sel) { return sel.split(", ").some((one) => { const m = /^\.([\w-]+)(?:\[data-(\w+)\])?$/.exec(one);
+            return m ? (` ${e.className} `.includes(` ${m[1]} `) || e.classes.has(m[1])) && (!m[2] || m[2] in e.dataset)
+                     : one.toUpperCase() === e.tagName; }); },
+        querySelector(sel) { for (const k of e.children) { if (k.has(sel)) return k; const f = k.querySelector(sel); if (f) return f; } return null; },
+        closest(sel) { for (let n = e; n; n = n.parent) if (n.has(sel)) return n; return null; },
+        matches() { return true; },
+        classList: {toggle(c, on) { on ? e.classes.add(c) : e.classes.delete(c); },
+                    contains(c) { return e.classes.has(c) || e.className.split(" ").includes(c); }},
+        set innerHTML(v) {}, offsetLeft: 10, offsetTop: 10, offsetWidth: 240, offsetHeight: 180};
+    return e;
+}
+globalThis.Image = class { set src(url) { this.url = url; setTimeout(() => this.onload && this.onload(), 1); } };
+globalThis.fetch = (url) => { asked.push(url); return Promise.resolve({ok: true, json: () => Promise.resolve({photos: [
+    {url: "https://x.test/photos/1/large.jpg", credit: "same photo, another size"},
+    ...[2, 3, 4, 5].map((n) => ({url: `https://x.test/photos/${n}/medium.jpg`, credit: `© P${n}`}))]})}); };
+globalThis.document = {currentScript: {dataset: {url: "/species/SCI/photos/"}}, createElement: el,
+                       addEventListener(type, f) { (listeners[type] = listeners[type] || []).push(f); }};
+const fire = (type, ev) => (listeners[type] || []).forEach((f) => f(ev));
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const card = el("div"), box = el("span"), img = el("img"), credit = el("span");
+card.className = "tile species-card"; card.dataset = {sci: "Zenaida macroura", common: "Mourning Dove"};
+box.className = "tile-photo"; credit.className = "tile-credit"; credit.textContent = "© P1";
+img.src = "https://x.test/photos/1/medium.jpg";
+box.append(img, credit); card.append(box);
+const other = el("p");
+%(script)s
+(async () => { %(scenario)s })().then((out) => process.stdout.write(JSON.stringify(out)),
+                                      (err) => { console.error(err); process.exit(1); });
+"""
+
+
+class CardPhotosScriptTests(SimpleTestCase):
+    def run_js(self, scenario):
+        script = Path(finders.find("js/card-photos.js")).read_text(encoding="utf-8")
+        return run_node(self, CARD_PHOTOS.replace("%(script)s", script).replace("%(scenario)s", scenario))
+
+    def test_resting_on_a_card_asks_once_and_the_arrows_step_through_four(self):
+        out = self.run_js("""
+            fire("pointerover", {pointerType: "mouse", target: img}); await wait(450);
+            const next = card.querySelector(".card-photo-next"), prev = card.querySelector(".card-photo-prev");
+            const seen = () => [img.src.split("/")[4], credit.textContent, card.querySelector(".card-photo-count").textContent];
+            const out = [asked.slice(), card.classes.has("has-photos"), next.attrs["aria-label"], seen()];
+            for (let i = 0; i < 4; i++) { fire("click", {target: next}); await wait(20); out.push(seen()); }
+            fire("click", {target: prev}); await wait(20); out.push(seen());
+            out.push(asked.length);
+            return out;
+        """)
+        self.assertEqual(out, [
+            ["/species/Zenaida%20macroura/photos/"], True, "Next photo of Mourning Dove", ["1", "\u00a9 P1", "1 of 4"],
+            # The card's own photo isn't shown twice, and there are four at most
+            ["2", "\u00a9 P2", "2 of 4"], ["3", "\u00a9 P3", "3 of 4"], ["4", "\u00a9 P4", "4 of 4"], ["1", "\u00a9 P1", "1 of 4"],
+            ["4", "\u00a9 P4", "4 of 4"], 1])
+
+    def test_a_pointer_only_passing_over_asks_for_nothing(self):
+        self.assertEqual(self.run_js("""
+            fire("pointerover", {pointerType: "mouse", target: img}); await wait(100);
+            fire("pointerover", {pointerType: "mouse", target: other}); await wait(450);
+            fire("pointerover", {pointerType: "touch", target: img}); await wait(450);
+            return [asked.length, card.classes.has("has-photos")];
+        """), [0, False])
 
 
 class EffectsOnPagesTests(TestCase):

@@ -12,6 +12,7 @@ urlpatterns = [
     path("species/<str:scientific_name>/ebird/", views.species_ebird_view, name="species_ebird"),
     path("species/<str:scientific_name>/guide/", views.species_guide_view, name="species_guide"),
     path("species/<str:scientific_name>/photo/", views.species_photo_view, name="species_photo"),
+    path("species/<str:scientific_name>/photos/", views.species_photos_view, name="species_photos"),
     path("species/<str:scientific_name>/migration/", views.species_migration_view, name="species_migration"),
     path("species/<str:scientific_name>/migration/data/", views.species_migration_data_view,
          name="species_migration_data"),

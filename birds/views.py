@@ -70,6 +70,7 @@ from sightings.services.inaturalist import (
     add_usable_photos,
     fetch_species_counts,
     compute_baseline_score,
+    get_bird_photos,
     get_inat_metadata,
     get_taxon_profile,
     photo_page,
@@ -787,6 +788,24 @@ def species_photo_view(request, scientific_name):
         patch_cache_control(response, public=True, max_age=24 * 3600)
     else:
         patch_cache_control(response, no_store=True)   # iNaturalist may only be out of reach for now
+    return response
+
+
+@limited
+def species_photos_view(request, scientific_name):
+    """JSON for the photos a bird's card steps through (static/js/card-photos.js):
+    {"photos": [{"url", "credit"}]}, up to PHOTOS_PER_BIRD that LeBird may show,
+    iNaturalist's curators' best first. Only birds eBird or the US list knows
+    are looked up, as for species_photo_view."""
+    if scientific_name not in by_scientific_name() and scientific_name not in get_taxonomy().values():
+        raise Http404("No such bird")
+    taxon_id = inat_taxa().get(scientific_name) or (get_taxon_profile(scientific_name) or {}).get("taxon_id")
+    photos = get_bird_photos(taxon_id) if taxon_id else []
+    response = JsonResponse({"photos": [{"url": p["photo_url"], "credit": p["photo_credit"]} for p in photos or []]})
+    if photos is None:
+        patch_cache_control(response, no_store=True)   # iNaturalist may only be out of reach for now
+    else:
+        patch_cache_control(response, public=True, max_age=24 * 3600)
     return response
 
 

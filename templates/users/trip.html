@@ -41,6 +41,7 @@
 {{ config|json_script:"trip-config" }}
 <script src="{% static 'js/trip-marks.js' %}"></script>
 <script src="{% static 'js/trip.js' %}"></script>
+<script src="{% static 'js/card-photos.js' %}" data-url="{% url 'birds:species_photos' 'SCI' %}"></script>
 {% if photo_id %}
 {% include "partials/photo_id_core.html" %}
 <script src="{% static 'js/trip-photos.js' %}"></script>

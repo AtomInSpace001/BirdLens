@@ -21,6 +21,7 @@ _taxa = LookupCache(ttl=7 * 24 * 3600)
 # are for non-commercial use only: drop them if LeBird ever earns money.
 USABLE_LICENCES = frozenset({"cc0", "pd", "cc-by", "cc-by-nc", "cc-by-sa", "cc-by-nc-sa"})
 PHOTOS_PER_REQUEST = 30          # birds iNaturalist answers for at once
+PHOTOS_PER_BIRD = 4              # the most a bird's card steps through (static/js/card-photos.js)
 PHOTOS_TTL = 7 * 24 * 3600
 PHOTOS_PAUSE = 2 * 60            # after a failure, before asking again
 _PHOTOS_PAUSED = "inat-photos-paused"
@@ -147,30 +148,54 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
     return metadata
 
 
+def _usable_photos(photos: list[dict | None], most: int = PHOTOS_PER_BIRD) -> list[dict]:
+    """Up to most of these iNaturalist photos that LeBird may show, each with
+    its credit: [{"photo_url", "photo_credit"}], in the order given."""
+    usable = []
+    for photo in photos:
+        if len(usable) == most:
+            break
+        if photo and (photo.get("license_code") or "").lower() in USABLE_LICENCES:
+            url = photo.get("medium_url") or photo.get("url") or ""
+            usable.append({"photo_url": photo_size(url, "medium") or url, "photo_credit": photo_credit(photo.get("attribution"))})
+    return usable
+
+
 def _usable_photo(photos: list[dict | None]) -> dict:
     """The first of these iNaturalist photos that LeBird may show, with its
     credit: {"photo_url", "photo_credit"}, both "" when there's none."""
-    for photo in photos:
-        if photo and (photo.get("license_code") or "").lower() in USABLE_LICENCES:
-            url = photo.get("medium_url") or photo.get("url") or ""
-            return {"photo_url": photo_size(url, "medium") or url, "photo_credit": photo_credit(photo.get("attribution"))}
-    return {"photo_url": "", "photo_credit": ""}
+    return (_usable_photos(photos, 1) or [{"photo_url": "", "photo_credit": ""}])[0]
 
 
-def _fetch_usable_photos(taxon_ids: list[int]) -> dict[int, dict]:
+def _fetch_usable_photos(taxon_ids: list[int]) -> dict[int, list[dict]]:
     response = ask(INAT_TAXON_PHOTOS_URL + ",".join(map(str, taxon_ids)),
                    params={"fields": INAT_TAXON_PHOTOS_FIELDS}, timeout=(4, 8))
     # In the order iNaturalist's curators put them, best first
-    found = {taxon.get("id"): _usable_photo([p.get("photo") for p in taxon.get("taxon_photos") or []])
+    found = {taxon.get("id"): _usable_photos([p.get("photo") for p in taxon.get("taxon_photos") or []])
              for taxon in response.json().get("results") or []}
-    return {taxon_id: found.get(taxon_id) or _usable_photo([]) for taxon_id in taxon_ids}
+    return {taxon_id: found.get(taxon_id, []) for taxon_id in taxon_ids}
 
 
 def get_usable_photos(taxon_ids) -> dict[int, dict]:
     """A photo LeBird may show for each of these birds, from all of the bird's
     photos on iNaturalist: {taxon_id: {"photo_url", "photo_credit"}}. Both are
     "" for a bird with none. A bird iNaturalist couldn't be asked about is missing."""
-    keys = {f"inat-photo:{taxon_id}": taxon_id for taxon_id in taxon_ids}
+    return {taxon_id: (photos or [{"photo_url": "", "photo_credit": ""}])[0]
+            for taxon_id, photos in _photo_lists(taxon_ids).items()}
+
+
+def get_bird_photos(taxon_id: int) -> list[dict] | None:
+    """The photos a bird's card steps through: up to PHOTOS_PER_BIRD that
+    LeBird may show, iNaturalist's curators' best first, as [{"photo_url",
+    "photo_credit"}]. None when iNaturalist couldn't be asked."""
+    return _photo_lists([taxon_id]).get(taxon_id)
+
+
+def _photo_lists(taxon_ids) -> dict[int, list[dict]]:
+    """get_usable_photos and get_bird_photos: each bird's usable photos, [] for
+    one with none, kept for PHOTOS_TTL. A bird iNaturalist couldn't be asked
+    about is missing, and for PHOTOS_PAUSE none is asked about."""
+    keys = {f"inat-photos:{taxon_id}": taxon_id for taxon_id in taxon_ids}
     found = {keys[key]: photo for key, photo in cache.get_many(list(keys)).items()}
     missing = sorted(set(keys.values()) - set(found))
     if missing and not cache.get(_PHOTOS_PAUSED):
@@ -181,7 +206,7 @@ def get_usable_photos(taxon_ids) -> dict[int, dict]:
             if answer is None:
                 cache.set(_PHOTOS_PAUSED, True, PHOTOS_PAUSE)
             else:
-                cache.set_many({f"inat-photo:{taxon_id}": photo for taxon_id, photo in answer.items()}, PHOTOS_TTL)
+                cache.set_many({f"inat-photos:{taxon_id}": photos for taxon_id, photos in answer.items()}, PHOTOS_TTL)
                 found.update(answer)
     return found
 

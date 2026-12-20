@@ -10,6 +10,7 @@ from core.testing import fake_response
 from sightings.services import inaturalist
 from sightings.services.inaturalist import (
     add_usable_photos,
+    get_bird_photos,
     get_inat_metadata,
     get_taxon_profile,
     get_usable_photos,
@@ -76,6 +77,21 @@ class UsablePhotoTests(FreshCachesMixin, SimpleTestCase):
         self.assertEqual(self.ask([1], requests.Timeout("slow")), {})
         self.assertEqual(self.ask([1], photos_answer(t1=[photo(10, "cc0")])), {})
         self.get.assert_not_called()
+
+    def test_a_bird_s_photos_are_its_first_four_it_may_show(self):
+        answer = photos_answer(t1=[photo(10, None), photo(11, "cc-by"), photo(12, "cc0"), photo(13, "cc-by-nd"),
+                                   photo(14, "cc-by-sa"), photo(15, "cc-by-nc"), photo(16, "cc-by")])
+        with mock.patch.object(lookups.requests, "get", return_value=answer):
+            found = get_bird_photos(1)
+        self.assertEqual([p["photo_url"].split("/")[-2] for p in found], ["11", "12", "14", "15"])
+        self.assertEqual(found[2]["photo_credit"], "\u00a9 Ann Lee (CC-BY-SA)")
+        # The card's one photo is the first of them, without asking again
+        self.assertEqual(self.ask([1], photos_answer())[1], found[0])
+        self.get.assert_not_called()
+
+    def test_a_bird_s_photos_are_none_when_inaturalist_cant_be_asked(self):
+        with mock.patch.object(lookups.requests, "get", side_effect=requests.Timeout("slow")):
+            self.assertIsNone(get_bird_photos(1))
 
     def test_a_places_birds_keep_licensed_photos_and_get_another_for_the_rest(self):
         birds = [{"count": 1, "taxon": {"id": i, "name": name, "default_photo": p}} for i, name, p in (

@@ -167,6 +167,7 @@
                 plan.innerHTML = html;
                 plan.setAttribute("aria-busy", "false");
                 markToday();
+                fillRows(plan);
                 show();
                 if (stamp) {
                     copyLine.hidden = false;
@@ -267,6 +268,24 @@
     send();
     load();
 }());
+
+// A list of birds whose last row has room takes birds from the ones folded away
+// under it ("Show 2 more on your list"), rather than hide them beside an empty
+// space, and a fold that would hide just one bird shows it instead. The fold
+// goes once it's empty. How many fit in a row is the grid's.
+function fillRows(root) {
+    root.querySelectorAll(".trip-birds + .more-birds").forEach(function(fold) {
+        var list = fold.previousElementSibling, more = fold.querySelector(".trip-birds");
+        if (!more) return;
+        var columns = getComputedStyle(list).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+        var room = (columns - list.children.length % columns) % columns;
+        for (; room > 0 && more.firstElementChild; room--) list.append(more.firstElementChild);
+        if (more.children.length === 1) list.append(more.firstElementChild);
+        if (!more.children.length) return fold.remove();
+        var words = fold.querySelector(".when-closed");
+        words.textContent = words.textContent.replace(/\d+/, more.children.length);
+    });
+}
 
 // Changing the days: the last day never comes before the first, so moving the
 // first past it moves the last day along with it
