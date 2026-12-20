@@ -1,4 +1,5 @@
 """Creating a trip from a search, and adding a search to a trip as another shoot."""
+import re
 from datetime import date
 
 from django.test import TestCase
@@ -19,6 +20,16 @@ class SaveTripTests(TestCase):
     def setUp(self):
         self.user = make_user()
         self.client.force_login(self.user)
+
+    def test_creating_offers_undo_which_deletes_the_new_trip(self):
+        answer = self.client.post(SAVE, CAPE_MAY, HTTP_ACCEPT="application/json").json()
+        trip = Trip.objects.get()
+        self.assertEqual(answer["undo_url"], reverse("users:trip_delete", args=[trip.pk]))
+        self.assertEqual(answer["said"], "Trip created: Cape May, December 10, 2026.")
+        # Created again: nothing new, so nothing to undo
+        self.assertEqual(self.client.post(SAVE, CAPE_MAY, HTTP_ACCEPT="application/json").json()["undo_url"], "")
+        self.assertEqual(self.client.post(answer["undo_url"], HTTP_ACCEPT="application/json").json(), {"deleted": True})
+        self.assertFalse(Trip.objects.exists())
 
     def test_saves_the_place_the_radius_and_the_day(self):
         response = self.client.post(SAVE, CAPE_MAY)
@@ -64,14 +75,15 @@ class SignedOutSaveTests(TestCase):
 
 
 class ResultsSaveButtonTests(StubbedSourcesMixin, TestCase):
-    def test_signed_out_save_trip_leads_to_sign_in(self):
+    def test_signed_out_add_to_trip_leads_to_sign_in(self):
         response = self.client.get(RESULTS)
         self.assertContains(response, 'class="btn btn-quiet save-trip" href="/accounts/login/?next=')
+        self.assertContains(response, "Add to trip</a>")
 
     def test_signed_in_save_trip_is_a_form(self):
         self.client.force_login(make_user())
         response = self.client.get(RESULTS)
-        self.assertContains(response, f'action="{SAVE}" id="save-trip"')
+        self.assertContains(response, f'action="{SAVE}" class="add-to-form" id="save-trip"')
         self.assertContains(response, ">Create trip</button>")
         self.assertNotContains(response, 'id="add-to-trip"')   # no trips to add it to
 
@@ -92,9 +104,11 @@ class ResultsSaveButtonTests(StubbedSourcesMixin, TestCase):
         Trip.objects.plan(user, "Over, New Jersey, United States", 39.0, -74.5, 5, date(2020, 6, 1))
         self.client.force_login(user)
         html = self.client.get(RESULTS).content.decode()
-        self.assertIn(">Create trip</button>", html)
+        self.assertNotIn(">Create trip</button>", html)   # one button: a new trip is in its menu
         self.assertIn('<details class="add-to-trip" id="add-to-trip">', html)   # closed
         menu = html[html.index('id="add-to-trip"'):html.index("</details>", html.index('id="add-to-trip"'))]
+        self.assertIn(f'action="{SAVE}"', menu)
+        self.assertIn("New trip</span><span class=\"add-to-when\">Just this search, December 10, 2026", menu)
         self.assertLess(menu.index("Magee Marsh"), menu.index("Brigantine"))
         self.assertNotIn("Over,", menu)
         self.assertIn(f'action="{reverse("users:shoot_add", args=[coming.pk])}"', menu)
@@ -104,6 +118,20 @@ class ResultsSaveButtonTests(StubbedSourcesMixin, TestCase):
         self.assertIn('id="add-to-trip" open>', html)
         self.assertLess(menu.index("Brigantine"), menu.index("Magee Marsh"))
         self.assertIn('Brigantine, New Jersey <span class="add-to-this">This trip</span>', menu)
+
+    def test_each_trip_says_what_adding_the_search_does_to_it(self):
+        user = make_user()
+        for name, first, last in (("Grows", date(2099, 5, 10), date(2099, 5, 11)), ("Within", date(2099, 5, 11), date(2099, 5, 13)),
+                                  ("Too long", date(2099, 4, 20), None)):
+            Trip.objects.plan(user, f"{name}, Ohio, United States", 41.6, -83.2, 2, first, last)
+        self.client.force_login(user)
+        html = self.client.get(RESULTS.replace("2026-12-10", "2099-05-12")).content.decode()
+        items = dict(re.findall(r'<span class="add-to-name">(\w[\w ]*), Ohio.*?</span>(.*?)</button>', html))
+        self.assertEqual(items["Grows"], '<span class="add-to-when">May 10 to 11, 2099</span>'
+                                         '<span class="add-to-effect">Becomes May 10 to 12, 2099</span>')
+        self.assertEqual(items["Within"], '<span class="add-to-when">May 11 to 13, 2099</span>')
+        self.assertIn("Would make it 23 days: a trip can be up to 14", items["Too long"])
+        self.assertRegex(html, r'class="add-to-btn" disabled><span class="add-to-name">Too long')
 
 
 class AddShootTests(TestCase):
@@ -133,8 +161,22 @@ class AddShootTests(TestCase):
     def test_adding_it_twice_keeps_one(self):
         self.client.post(self.add, self.brigantine("2026-12-12"))
         response = self.client.post(self.add, self.brigantine("2026-12-12"), HTTP_ACCEPT="application/json")
-        self.assertEqual(response.json(), {"added": True, "id": self.trip.pk, "url": self.trip.url})
+        self.assertEqual(response.json(), {"added": True, "id": self.trip.pk, "url": self.trip.url, "undo_url": "",
+                                           "said": "Added to your trip to Cape May, New Jersey: Brigantine, December 12, 2026."})
         self.assertEqual(self.trip.shoots.count(), 2)
+
+    def test_adding_offers_undo_which_takes_it_off_again(self):
+        answer = self.client.post(self.add, self.brigantine("2026-12-13"), HTTP_ACCEPT="application/json").json()
+        shoot = self.trip.shoots.get(place_name__startswith="Brigantine")
+        self.assertEqual(answer["undo_url"], reverse("users:shoot_delete", args=[self.trip.pk, shoot.pk]))
+        undone = self.client.post(answer["undo_url"], HTTP_ACCEPT="application/json")
+        self.assertEqual(undone.json(), {"deleted": True})
+        self.trip.refresh_from_db()
+        self.assertEqual((self.trip.shoots.count(), self.trip.last_day), (1, date(2026, 12, 11)))
+        # A trip's only shoot isn't taken off: the trip is deleted instead
+        only = self.trip.shoots.get()
+        refused = self.client.post(reverse("users:shoot_delete", args=[self.trip.pk, only.pk]), HTTP_ACCEPT="application/json")
+        self.assertEqual((refused.status_code, refused.json()["deleted"]), (400, False))
 
     def test_a_trip_stays_within_two_weeks(self):
         response = self.client.post(self.add, self.brigantine("2026-12-24"), HTTP_ACCEPT="application/json")

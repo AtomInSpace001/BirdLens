@@ -1671,6 +1671,16 @@ input[type=range] { accent-color: var(--accent); }
 .add-to-name { font-weight: 600; }
 .add-to-this { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 .add-to-when { font-size: 14px; color: var(--ink-2); }
+.add-to-effect { font-size: 13px; color: var(--accent); }
+/* A trip it can't go on: it says why, and can't be pressed */
+.add-to-btn:disabled { cursor: not-allowed; }
+.add-to-btn:disabled :is(.add-to-name, .add-to-when) { color: var(--ink-2); opacity: .7; }
+.add-to-btn:disabled .add-to-effect { color: var(--ink-2); }
+.add-to-btn:disabled:hover { background: none; }
+.add-to-new { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.add-to-new .add-to-name { display: inline-flex; align-items: center; gap: 6px; }
+.add-to-new svg { width: 14px; height: 14px; flex: none; }
+.trip-undo { animation: fx-fade .3s ease backwards; }
 .add-to-error { padding: 8px 12px 10px; font-size: 14px; color: var(--ink-2); }
 /* On a phone the buttons wrap anywhere: the menu opens in the page, under them */
 @media (max-width: 760px) {

@@ -79,12 +79,12 @@ from sightings.services.inaturalist import (
     species_counts,
 )
 from sightings.services.scorer import RECENT_WEIGHT, compute_expected_scores
-from core.dates import iso_week, long_date, month_day
+from core.dates import date_range, iso_week, long_date, month_day
 from core.geo import KM_PER_MILE, on_map
 from core.limits import limited
 from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
-from users.models import Shoot
+from users.models import Shoot, Trip
 from sightings.services.local_rates import (
     MIN_WEEK_CHECKLISTS,
     RENAMED,
@@ -551,9 +551,11 @@ def home(request):
 def _trips_for(request, lat, lon, radius, day) -> dict:
     """Signed in: "trip", the trip this search is already a shoot of; and
     "add_to", the upcoming trips it could be added to, the one the person came
-    from (?trip=, from a trip's Add a shoot) first, as "this_trip"."""
+    from (?trip=, from a trip's Add a shoot) first, as "this_trip". Each says
+    what adding the search's day would do to it: "becomes", its new days when
+    they change, or "too_long", how many days it would run past MAX_DAYS."""
     if not request.user.is_authenticated:
-        return {"trip": None, "add_to": [], "this_trip": None}
+        return {"trip": None, "add_to": [], "this_trip": None, "max_days": Trip.MAX_DAYS}
     shoot = Shoot.objects.filter(trip__user=request.user, lat=lat, lon=lon, radius=radius,
                                  date=day).select_related("trip").first()
     today = date.today()
@@ -562,7 +564,12 @@ def _trips_for(request, lat, lon, radius, day) -> dict:
     if this_trip:
         trips.remove(this_trip)
         trips.insert(0, this_trip)
-    return {"trip": shoot and shoot.trip, "add_to": trips, "this_trip": this_trip}
+    for t in trips:
+        first, last = min(t.date, day), max(t.last_day, day)
+        days = (last - first).days + 1
+        t.too_long = days if days > Trip.MAX_DAYS else 0
+        t.becomes = date_range(first, last) if not t.too_long and (first, last) != (t.date, t.last_day) else ""
+    return {"trip": shoot and shoot.trip, "add_to": trips, "this_trip": this_trip, "max_days": Trip.MAX_DAYS}
 
 
 @limited

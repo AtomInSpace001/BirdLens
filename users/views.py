@@ -289,10 +289,13 @@ def trip_save_view(request):
         trip = Trip.objects.plan(request.user, place_name, lat, lon, radius, day)
     else:
         trip = shoot.trip
+    said = f"Trip created: {place_name.split(',')[0]}, {long_date(day)}."
     if _wants_json(request):
-        return _no_store(JsonResponse({"saved": True, "id": trip.pk, "url": trip.url}))
+        # undo_url takes it away again, while the page offers Undo
+        undo = reverse("users:trip_delete", args=[trip.pk]) if created else ""
+        return _no_store(JsonResponse({"saved": True, "id": trip.pk, "url": trip.url, "undo_url": undo, "said": said}))
     if created:
-        messages.success(request, f"Trip created: {place_name.split(',')[0]}, {long_date(day)}.")
+        messages.success(request, said)
     return redirect(back)
 
 
@@ -308,22 +311,24 @@ def shoot_add_view(request, trip_id):
         return _sign_in_first(request, back)
     trip = get_object_or_404(request.user.trips, pk=trip_id)
 
-    problem = ""
+    problem, shoot = "", None
     if not trip.shoots.filter(lat=lat, lon=lon, radius=radius, date=day).exists():
         days = trip.span_with(day, day)
         if days > Trip.MAX_DAYS:
             problem = _span_words(days)
         else:
-            Shoot.objects.create(trip=trip, place_name=place_name, lat=lat, lon=lon, radius=radius, date=day)
+            shoot = Shoot.objects.create(trip=trip, place_name=place_name, lat=lat, lon=lon, radius=radius, date=day)
             trip.refresh_span()
+    said = f"Added to your trip to {trip.short_name}: {place_name.split(',')[0]}, {long_date(day)}."
     if _wants_json(request):
         if problem:
             return _no_store(JsonResponse({"added": False, "error": problem}, status=400))
-        return _no_store(JsonResponse({"added": True, "id": trip.pk, "url": trip.url}))
+        undo = reverse("users:shoot_delete", args=[trip.pk, shoot.pk]) if shoot else ""
+        return _no_store(JsonResponse({"added": True, "id": trip.pk, "url": trip.url, "undo_url": undo, "said": said}))
     if problem:
         messages.error(request, problem)
     else:
-        messages.success(request, f"Added to your trip to {trip.short_name}: {place_name.split(',')[0]}, {long_date(day)}.")
+        messages.success(request, said)
     return redirect(back)
 
 
@@ -474,11 +479,16 @@ def shoot_delete_view(request, trip_id, shoot_id):
     trip = get_object_or_404(request.user.trips, pk=trip_id)
     shoot = get_object_or_404(trip.shoots, pk=shoot_id)
     if trip.shoots.count() == 1:
-        messages.error(request, "This is the trip's only shoot. To remove it, delete the trip from your account.")
+        problem = "This is the trip's only shoot. To remove it, delete the trip from your account."
+        if _wants_json(request):
+            return _no_store(JsonResponse({"deleted": False, "error": problem}, status=400))
+        messages.error(request, problem)
     else:
         with transaction.atomic():
             shoot.delete()
             trip.refresh_span()
+        if _wants_json(request):   # Undo, on the results page that added it
+            return _no_store(JsonResponse({"deleted": True}))
         messages.success(request, f"Removed {shoot.short_name} from this trip.")
     return redirect(trip.url)
 

@@ -34,18 +34,15 @@
             New to bird photography? <a href="{% url 'birds:learn' %}">Start here</a>
         </p>
     </div>
-    <div class="results-actions">
-        {% if user.is_authenticated %}
-        <form method="post" action="{% url 'users:trip_save' %}" id="save-trip">
-            {% include "partials/trip_search_fields.html" %}
-            {% if trip %}
-            <a class="btn btn-quiet save-trip is-saved" href="{{ trip.url }}">{% icon "bookmark-filled" %}Open your trip plan</a>
-            {% else %}
-            <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Create trip</button>
-            {% endif %}
-        </form>
-        {% if not trip and add_to %}
-        {# Another shoot on a trip they have: open when they came from that trip's Add a shoot #}
+    {# One button for trips: the plan of the trip this search is in; else a menu of their upcoming trips, each #}
+    {# saying what adding it does, and a new trip; else, with none coming, Create trip. Undo follows either. #}
+    <div class="results-actions" id="trip-actions">
+        {% if not user.is_authenticated %}
+        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">{% icon "plus" %}Add to trip</a>
+        {% elif trip %}
+        <a class="btn btn-quiet save-trip is-saved" href="{{ trip.url }}">{% icon "bookmark-filled" %}Open your trip plan</a>
+        {% elif add_to %}
+        {# Open when they came from a trip's Add a shoot #}
         <details class="add-to-trip" id="add-to-trip"{% if this_trip %} open{% endif %}>
             <summary class="btn btn-quiet">{% icon "plus" %}<span class="when-closed">Add to trip</span><span class="when-open">Close</span></summary>
             <div class="add-to-panel">
@@ -54,18 +51,27 @@
                 <li>
                     <form method="post" action="{% url 'users:shoot_add' t.pk %}" class="add-to-form">
                         {% include "partials/trip_search_fields.html" %}
-                        <button type="submit" class="add-to-btn"><span class="add-to-name">{{ t.short_name }}{% if t == this_trip %} <span class="add-to-this">This trip</span>{% endif %}</span><span class="add-to-when">{{ t.when }}</span></button>
+                        <button type="submit" class="add-to-btn"{% if t.too_long %} disabled{% endif %}><span class="add-to-name">{{ t.short_name }}{% if t == this_trip %} <span class="add-to-this">This trip</span>{% endif %}</span><span class="add-to-when">{{ t.when }}</span>{% if t.too_long %}<span class="add-to-effect">Would make it {{ t.too_long }} days: a trip can be up to {{ max_days }}</span>{% elif t.becomes %}<span class="add-to-effect">Becomes {{ t.becomes }}</span>{% endif %}</button>
                     </form>
                 </li>
                 {% endfor %}
+                <li class="add-to-new">
+                    <form method="post" action="{% url 'users:trip_save' %}" class="add-to-form">
+                        {% include "partials/trip_search_fields.html" %}
+                        <button type="submit" class="add-to-btn"><span class="add-to-name">{% icon "plus" %}New trip</span><span class="add-to-when">Just this search, {{ target_date_display }}</span></button>
+                    </form>
+                </li>
             </ul>
             <p class="add-to-error" role="alert" hidden></p>
             </div>
         </details>
-        {% endif %}
         {% else %}
-        <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">{% icon "bookmark" %}Create trip</a>
+        <form method="post" action="{% url 'users:trip_save' %}" class="add-to-form" id="save-trip">
+            {% include "partials/trip_search_fields.html" %}
+            <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Create trip</button>
+        </form>
         {% endif %}
+        <p class="sr-only" id="trip-said" role="status"></p>
     </div>
 </header>
 
@@ -707,70 +713,70 @@ document.addEventListener("DOMContentLoaded", function() {
         });
 }());
 
-// ── Save trip: kept without reloading; the button becomes a link to its plan ──
+// ── Trips: this search added to one of their trips, or a trip of its own, without
+// reloading. The button becomes a link to the trip's plan, with Undo for a while. ──
 (function() {
-    var form = document.getElementById("save-trip");
-    var button = form && form.querySelector("button");
-    if (!button || !window.fetch) return;
-    form.addEventListener("submit", function(e) {
-        e.preventDefault();
-        button.disabled = true;
-        fetch(form.getAttribute("action"), {method: "POST", body: new FormData(form), credentials: "same-origin",
-                            headers: {"Accept": "application/json"}})
-            .then(LeBird.json)
-            .then(function(saved) {
-                var link = document.createElement("a");
-                link.className = "btn btn-quiet save-trip is-saved";
-                link.href = saved.url;
-                link.innerHTML = button.innerHTML.replace('fill="none"', 'fill="currentColor"');
-                link.lastChild.textContent = "Open your trip plan";
-                button.replaceWith(link);
-                link.focus();
-                var addTo = document.getElementById("add-to-trip");
-                if (addTo) addTo.remove();   // it's a trip of its own now
-            })
-            .catch(function() {
-                // Fall back to the plain form, which comes back to this page
-                button.disabled = false;
-                form.submit();
+    var box = document.getElementById("trip-actions"), menu = document.getElementById("add-to-trip");
+    if (!box || !window.fetch) return;
+    var UNDO_FOR = 10000;   // how long Undo stays
+    var said = document.getElementById("trip-said"), error = box.querySelector(".add-to-error");
+    var chooser = menu || document.getElementById("save-trip");   // what goes while the link shows
+    if (menu) {
+        // Like a menu: a press elsewhere, or Escape, closes it
+        document.addEventListener("click", function(e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+        menu.addEventListener("keydown", function(e) {
+            if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+        });
+    }
+    function post(url, body) {
+        return fetch(url, {method: "POST", body: body, credentials: "same-origin",
+                           headers: {"Accept": "application/json", "X-CSRFToken": box.querySelector("[name=csrfmiddlewaretoken]").value}})
+            .then(function(r) {
+                if (r.status === 400) return r.json().then(function(d) { throw {said: d.error}; });
+                return LeBird.json(r);
             });
-    });
-}());
-
-// ── Add to trip: this search becomes another shoot on one of their trips ──
-(function() {
-    var menu = document.getElementById("add-to-trip");
-    if (!menu || !window.fetch) return;
-    var error = menu.querySelector(".add-to-error");
-    // Like a menu: a press elsewhere, or Escape, closes it
-    document.addEventListener("click", function(e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
-    menu.addEventListener("keydown", function(e) {
-        if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
-    });
-    menu.querySelectorAll(".add-to-form").forEach(function(form) {
+    }
+    function done(answer, button) {
+        if (menu) menu.open = false;
+        chooser.hidden = true;
+        var link = LeBird.el("a", "btn btn-quiet save-trip is-saved");
+        link.href = answer.url;
+        link.innerHTML = '{% icon "bookmark-filled" %}Open your trip plan';
+        chooser.after(link);
+        link.focus();
+        said.textContent = answer.said || "";
+        if (!answer.undo_url) return;
+        var undo = LeBird.el("button", "btn btn-quiet trip-undo", "Undo");
+        undo.type = "button";
+        link.after(undo);
+        var timer = setTimeout(function() { undo.remove(); }, UNDO_FOR);
+        undo.addEventListener("click", function() {
+            clearTimeout(timer);
+            undo.disabled = true;
+            post(answer.undo_url, new FormData()).then(function() {
+                link.remove();
+                undo.remove();
+                chooser.hidden = false;
+                button.disabled = false;
+                (menu ? menu.querySelector("summary") : button).focus();
+                said.textContent = "Undone. This search isn't on that trip any more.";
+            }).catch(function() {
+                undo.disabled = false;
+                said.textContent = "Couldn't undo that. Check your connection and try again.";
+            });
+        });
+    }
+    box.querySelectorAll(".add-to-form").forEach(function(form) {
         form.addEventListener("submit", function(e) {
             e.preventDefault();
             var button = form.querySelector("button");
             button.disabled = true;
-            error.hidden = true;
-            fetch(form.getAttribute("action"), {method: "POST", body: new FormData(form), credentials: "same-origin",
-                                                headers: {"Accept": "application/json"}})
-                .then(function(r) {
-                    if (r.status === 400) return r.json().then(function(d) { throw {said: d.error}; });
-                    return LeBird.json(r);
-                })
-                .then(function(added) {
-                    var link = document.createElement("a");
-                    link.className = "btn btn-quiet save-trip is-saved";
-                    link.href = added.url;
-                    link.textContent = "Open your trip plan";
-                    document.getElementById("save-trip").remove();
-                    menu.replaceWith(link);
-                    link.focus();
-                })
+            if (error) error.hidden = true;
+            post(form.getAttribute("action"), new FormData(form))
+                .then(function(answer) { done(answer, button); })
                 .catch(function(problem) {
                     button.disabled = false;
-                    if (problem && problem.said) { error.textContent = problem.said; error.hidden = false; }
+                    if (problem && problem.said && error) { error.textContent = problem.said; error.hidden = false; }
                     else form.submit();   // the plain form, which comes back to this page
                 });
         });
