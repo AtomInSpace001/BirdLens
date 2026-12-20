@@ -31,6 +31,9 @@
 </header>
 <p class="sr-only" id="trip-said" role="status"></p>
 
+{# A row of links to the plan's sections, once it's loaded (js/section-nav.js) #}
+<nav class="section-nav" data-sections="#trip-plan > section[id]" data-min="3" aria-label="Sections of this page" hidden></nav>
+<script src="{% static 'js/section-nav.js' %}" defer></script>
 {% if over %}{% include "users/_trip_found.html" %}{% endif %}
 <div id="trip-plan" aria-busy="true">
     <p class="trip-loading" role="status">Choosing your birds, places and times…</p>

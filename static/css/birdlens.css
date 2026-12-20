@@ -81,6 +81,9 @@
     --page-max: 1240px;
     --gutter:   32px;
     --card-pad: clamp(20px, 2.6vw, 32px);
+    /* Measured by js/section-nav.js: where the header's bar ends, and the section row's height */
+    --head-h: 70px;
+    --section-nav-h: 0px;
 }
 
 /* --------------------------------------------------------------------------
@@ -204,6 +207,39 @@ button, input, select { font: inherit; color: inherit; }
 }
 /* Anything a link or the keyboard goes to stops clear of the header */
 html { scroll-padding-top: 80px; }
+
+/* On this page: a long page's sections as a row of links, kept under the header
+   and moved up while the header is out of the way (js/section-nav.js). On a
+   phone the row scrolls sideways. */
+html.has-section-nav { scroll-padding-top: calc(88px + var(--section-nav-h)); }
+.section-nav {
+    position: sticky; top: calc(var(--head-h) + 6px); z-index: 1050;   /* under the header, over maps */
+    margin: 0 0 24px; transition: top .5s var(--ease-out);
+}
+body:has(.site-nav.is-away) .section-nav { top: 10px; }
+.section-nav ol {
+    display: flex; gap: 2px; width: max-content; max-width: 100%; padding: 5px; list-style: none;
+    overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    border-radius: var(--r-pill); background: var(--surface); border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 16px 34px -18px rgba(8, 18, 16, .75), inset 0 1px rgba(255, 255, 255, .08);
+}
+.section-nav ol::-webkit-scrollbar { display: none; }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .section-nav ol {
+        background: rgba(49, 77, 72, .68);
+        -webkit-backdrop-filter: blur(16px) saturate(1.3) brightness(.62); backdrop-filter: blur(16px) saturate(1.3) brightness(.62);
+    }
+    @media (prefers-reduced-transparency: reduce) { .section-nav ol { background: var(--surface); } }
+}
+.section-nav li { flex: none; }
+.section-nav a {
+    display: block; padding: 10px 15px; border-radius: var(--r-pill);
+    color: var(--ink-2); font-size: 14px; font-weight: 500; line-height: 1.3; white-space: nowrap; text-decoration: none;
+    transition: background-color .25s, color .25s;
+}
+.section-nav a:hover { background: var(--surface-2); color: var(--ink); }
+.section-nav a[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+@media (prefers-reduced-motion: reduce) { .section-nav, .section-nav a { transition: none; } }
 
 .wordmark {
     display: inline-flex; align-items: center; gap: 8px;

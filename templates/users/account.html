@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Your account — LeBird{% endblock %}
 
 {% block content %}
@@ -13,7 +14,9 @@
     </ul>
 </section>
 
-<section class="card account-section" id="found" aria-labelledby="found-h">
+<nav class="section-nav" data-sections="#main > section[id]" aria-label="Sections of this page" hidden></nav>
+<script src="{% static 'js/section-nav.js' %}" defer></script>
+<section class="card account-section" id="found" aria-labelledby="found-h" data-nav="Birds found">
     <h2 class="heading" id="found-h">Birds you've found</h2>
     {% if found %}
     <ol class="my-birds">
@@ -32,7 +35,7 @@
     {% endif %}
 </section>
 
-<section class="card account-section" id="saved" aria-labelledby="saved-h">
+<section class="card account-section" id="saved" aria-labelledby="saved-h" data-nav="Want to see">
     <h2 class="heading" id="saved-h">Birds you want to see</h2>
     {% if saved %}
     <ol class="my-birds">
@@ -86,7 +89,7 @@
     {% endif %}
 </section>
 
-<section class="card account-section" id="places" aria-labelledby="places-h">
+<section class="card account-section" id="places" aria-labelledby="places-h" data-nav="Past searches">
     <h2 class="heading" id="places-h">Places you've searched</h2>
     {% if places %}
     <ul class="place-history">
@@ -104,7 +107,7 @@
     {% endif %}
 </section>
 
-<section class="card account-section" id="settings" aria-labelledby="settings-h">
+<section class="card account-section" id="settings" aria-labelledby="settings-h" data-nav="Settings">
     <h2 class="heading" id="settings-h">Signing in</h2>
     <dl class="account-facts">
         <dt>Email</dt>

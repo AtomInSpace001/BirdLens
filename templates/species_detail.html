@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ common_name|default:scientific_name }} — LeBird{% endblock %}
 
 {% block head %}
@@ -93,8 +94,12 @@
     </div>
 </article>
 
+{# A row of links to the sections below, kept under the header (js/section-nav.js) #}
+<nav class="section-nav" data-sections="#main > section[id]" aria-label="Sections of this page" hidden></nav>
+<script src="{% static 'js/section-nav.js' %}" defer></script>
+
 {# ── Your best chance: the answer first, filled from the guide endpoint ───── #}
-<section class="card data-section best-chance" id="best" aria-labelledby="best-h">
+<section class="card data-section best-chance" id="best" aria-labelledby="best-h" data-nav="Best chance">
     <h2 class="heading" id="best-h">Your best chance</h2>
     {% if sensitive %}
     <p class="nearby-hidden"><strong>Hidden by eBird to protect it.</strong> eBird keeps where and when this bird is seen private, everywhere, because visitors can drive it from its nest or territory. So LeBird has no weeks, times or places to show for it.</p>
@@ -180,7 +185,7 @@
 
 {# ── When to see it: here, or across the lower 48 without a place ────────── #}
 {% if not sensitive %}
-<section class="card data-section season" id="season" aria-labelledby="season-h">
+<section class="card data-section season" id="season" aria-labelledby="season-h" data-nav="When to see it">
     <h2 class="heading" id="season-h">{% if wide_miles %}When to see it within {{ wide_miles }} miles{% elif lat is not None %}When to see it here{% else %}When to see it across the US{% endif %}</h2>
     <p class="guide-status" id="season-status">Reading past years' eBird checklists…</p>
     <div id="season-body" hidden>
@@ -212,7 +217,7 @@
 {% endif %}
 
 {# ── What time of day: six parts of the day, set by the sun ───────────────── #}
-<section class="card data-section time-of-day" id="time" aria-labelledby="time-h">
+<section class="card data-section time-of-day" id="time" aria-labelledby="time-h" data-nav="Time of day">
     <h2 class="heading" id="time-h">What time of day</h2>
     {% if not sensitive %}
     <p class="guide-status" id="time-status">Reading past years' eBird checklists…</p>
@@ -263,7 +268,7 @@
 {# The best places anywhere don't depend on a migration map: a bird too thinly #}
 {# reported for one can still have hotspots that report it #}
 {% if migration_url or lat is not None and places_anywhere %}
-<section class="card data-section across" aria-labelledby="across-h">
+<section class="card data-section across" id="across" aria-labelledby="across-h">
     <h2 class="heading" id="across-h">Across the US</h2>
     {% if migration_url %}
     <p class="across-text">Where birders report it, week by week, across the lower 48, and which way it moves in spring and fall.</p>
@@ -288,20 +293,20 @@
 </section>
 
 {# ── Field notes: LeBird notes now, Wikipedia passages when they load ──── #}
-<section class="card data-section field-notes" aria-labelledby="where-h">
+<section class="card data-section field-notes" id="where-to-look" aria-labelledby="where-h">
     <h2 class="heading" id="where-h">Where to look</h2>
     <p class="note-text">{{ field_notes.where_to_look }}</p>
     <div class="wiki-passage" id="wiki-habitat" hidden></div>
 </section>
 
-<section class="card data-section field-notes" aria-labelledby="behavior-h">
+<section class="card data-section field-notes" id="behavior" aria-labelledby="behavior-h">
     <h2 class="heading" id="behavior-h">Behavior</h2>
     <p class="note-text">{{ field_notes.watch_for }}</p>
     <div class="wiki-passage" id="wiki-behavior" hidden></div>
     <div class="wiki-passage" id="wiki-diet" hidden></div>
 </section>
 
-<section class="card data-section field-notes" aria-labelledby="photo-h">
+<section class="card data-section field-notes" id="photographing" aria-labelledby="photo-h" data-nav="Photographing">
     <h2 class="heading" id="photo-h">Photographing it</h2>
     <dl class="photo-notes">
         <dt>Approach</dt><dd>{{ field_notes.approach }}</dd>
@@ -316,7 +321,7 @@
     </p>
 </section>
 
-<section class="card prose-section" aria-labelledby="about-h">
+<section class="card prose-section" id="about" aria-labelledby="about-h" data-nav="About">
     <h2 class="heading" id="about-h">About this species</h2>
     <div id="wiki-bio" class="prose">
         <span class="muted">Loading a summary from Wikipedia…</span>
@@ -324,7 +329,7 @@
 </section>
 
 {% if score_parts %}
-<section class="card data-section" aria-labelledby="parts-h">
+<section class="card data-section" id="score" aria-labelledby="parts-h" data-nav="Score">
     <h2 class="heading" id="parts-h">How the score adds up</h2>
     <table class="data-table score-parts">
         <thead>

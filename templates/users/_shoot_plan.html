@@ -3,7 +3,7 @@ One shoot's plan, in users/_trip_plan.html. Needs: shoot, plan (birds.trip_plan.
 suggested (its places, each with add_url to add it to the trip, empty once the trip is over),
 and n, its place on the trip, to keep its ids apart from the other shoots'.
 {% endcomment %}
-<section class="trip-sec" aria-labelledby="trip-birds-h{{ n }}">
+<section class="trip-sec" id="trip-birds-{{ n }}" aria-labelledby="trip-birds-h{{ n }}" data-nav="Birds">
     <h2 class="heading" id="trip-birds-h{{ n }}">Birds to go for</h2>
     {% if plan.data_note %}<p class="trip-note">{{ plan.data_note }}</p>{% endif %}
     {% if plan.wanted %}
@@ -36,7 +36,7 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
     <p class="trip-all"><a href="{{ shoot.results_url }}">All {{ plan.total_species }} birds here</a></p>
 </section>
 
-<section class="trip-sec" aria-labelledby="trip-places-h{{ n }}">
+<section class="trip-sec" id="trip-places-{{ n }}" aria-labelledby="trip-places-h{{ n }}">
     <h2 class="heading" id="trip-places-h{{ n }}">Suggested shoots</h2>
     {% if suggested %}
     <p class="trip-note">With the places already on your trip, these eBird hotspots give you the best chance of the birds above. The percentages are how many of each one's checklists reported the bird at this time of year, 2010 to 2025.{% if plan.looked_miles %} Few other hotspots within {{ shoot.radius }} miles have enough checklists to compare, so LeBird looked up to {{ plan.looked_miles }} miles out.{% endif %}</p>
@@ -56,7 +56,7 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
 </section>
 
 {% if plan.advice.kinds %}
-<section class="trip-sec" aria-labelledby="trip-photo-h{{ n }}">
+<section class="trip-sec" id="trip-photo-{{ n }}" aria-labelledby="trip-photo-h{{ n }}" data-nav="How to photograph">
     <h2 class="heading" id="trip-photo-h{{ n }}">How to photograph them</h2>
     <p class="trip-note">Start with {{ plan.advice.start }} Each day below says where to stand and what light to expect.</p>
     {% include "partials/photo_advice_birds.html" with kinds=plan.advice.kinds more_kinds=plan.advice.more_kinds %}
@@ -67,7 +67,7 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
 </section>
 {% endif %}
 
-<section class="trip-sec" aria-labelledby="trip-days-h{{ n }}">
+<section class="trip-sec" id="trip-days-{{ n }}" aria-labelledby="trip-days-h{{ n }}">
     <h2 class="heading" id="trip-days-h{{ n }}">{% if plan.days|length == 1 %}Your day{% else %}Day by day{% endif %}</h2>
     <ol class="trip-days">
         {% for d in plan.days %}

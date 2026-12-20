@@ -75,9 +75,13 @@
     </div>
 </header>
 
+{# A row of links to the sections below, kept under the header (js/section-nav.js) #}
+<nav class="section-nav" data-sections="#main > section[id]" aria-label="Sections of this page" hidden></nav>
+<script src="{% static 'js/section-nav.js' %}" defer></script>
+
 {# ── Conditions: light ribbon + weather ──────────────────────────────────── #}
 {% if sun_times or weather.photo_quality or weather_note %}
-<section class="conditions card">
+<section class="conditions card" id="light" data-nav="Light and weather">
     <div>
         {% if sun_times %}
         <h2 class="heading">Light on {{ target_date_display }}</h2>
@@ -142,7 +146,7 @@
 {% endif %}
 
 {# ── Photography advice: where to stand now, the birds' part once they've loaded ── #}
-<section class="card shoot-advice" aria-labelledby="advice-h">
+<section class="card shoot-advice" id="advice" aria-labelledby="advice-h" data-nav="How to photograph">
     <h2 class="heading" id="advice-h">How to photograph it</h2>
     <dl class="photo-notes">
         {% if advice.all_day %}<dt>All day</dt><dd>{{ advice.all_day }}</dd>{% endif %}
@@ -159,7 +163,7 @@
 </section>
 
 {# ── About this place: filled from /results/place/ without holding up the birds ── #}
-<section class="place-section card" id="place-profile" aria-labelledby="place-h" aria-busy="true">
+<section class="place-section card" id="place-profile" aria-labelledby="place-h" aria-busy="true" data-nav="This place">
     <div class="place-head">
         <h2 class="heading" id="place-h">About this place</h2>
         {# A pin on the search's own centre, the point the radius is measured from #}
@@ -174,7 +178,7 @@
 </section>
 
 {# ── Species ──────────────────────────────────────────────────────────────── #}
-<section aria-labelledby="total-count">
+<section id="birds" aria-labelledby="total-count" data-nav="Birds">
     <div class="species-head">
         <h2 class="heading" id="total-count">Finding species…</h2>
         <div class="chip-group" id="category-filters" role="group" aria-label="Filter species">

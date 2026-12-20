@@ -71,7 +71,7 @@ jobs:
           - feature: Scoring and ranking
             tests: sightings.tests.test_local_rates sightings.tests.test_scorer sightings.tests.test_sources sightings.tests.test_taxon_profile birds.tests.test_ranking
           - feature: Look and feel
-            tests: birds.tests.test_theme birds.tests.test_effects birds.tests.test_header
+            tests: birds.tests.test_theme birds.tests.test_effects birds.tests.test_header birds.tests.test_section_nav
           - feature: Accounts
             tests: users
           - feature: Photo ID
