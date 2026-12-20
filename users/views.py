@@ -388,11 +388,24 @@ def trip_view(request, trip_id):
 PLAN_SECONDS = 15   # under the 20 s a trip's worker (js/trip-worker.js) waits for its plan
 
 
-def _shoot_plan(shoot, wanted, found):
+def _plan_for(shoot, wanted, found, trip_places):
+    return build_plan(shoot.lat, shoot.lon, shoot.radius, shoot.days, wanted, found, shoot.place_name, trip_places)
+
+
+def _shoot_plan(shoot, wanted, found, trip_places):
+    """_plan_for in a thread of its own."""
     try:
-        return build_plan(shoot.lat, shoot.lon, shoot.radius, shoot.days, wanted, found)
+        return _plan_for(shoot, wanted, found, trip_places)
     finally:
         connection.close()   # this thread's own, opened by the caches
+
+
+def _planner_url(place, shoot) -> str:
+    """Plan a shoot, filled in with a suggested place on the shoot's first day,
+    its results then offering to add it to the trip."""
+    return reverse("birds:home") + "?" + urlencode({
+        "place": place["name"], "lat": place["lat"], "lon": place["lon"], "radius": 2,
+        "target_date": shoot.date.isoformat(), "trip": shoot.trip_id})
 
 
 @login_required
@@ -409,16 +422,20 @@ def trip_plan_view(request, trip_id):
         elif bird.saved:
             wanted[bird.scientific_name] = bird.common_name
     shoots = list(trip.shoots.all())
+    # The places the trip goes to already, so none is suggested again
+    trip_places = [(s.place_name, s.lat, s.lon) for s in shoots]
     if len(shoots) == 1:
-        plans = {0: build_plan(shoots[0].lat, shoots[0].lon, shoots[0].radius, shoots[0].days, wanted, found)}
+        plans = {0: _plan_for(shoots[0], wanted, found, trip_places)}
     else:
-        plans = run_all({i: (lambda s=s: _shoot_plan(s, wanted, found)) for i, s in enumerate(shoots)},
+        plans = run_all({i: (lambda s=s: _shoot_plan(s, wanted, found, trip_places)) for i, s in enumerate(shoots)},
                         timeout=PLAN_SECONDS)
-    return render(request, "users/_trip_plan.html", {
-        "trip": trip,
-        "parts": [{"shoot": s, "plan": plans.get(i), "n": i + 1} for i, s in enumerate(shoots)],
-        "several": len(shoots) > 1,
-    })
+    over = trip.last_day < timezone.localdate()
+    parts = []
+    for i, shoot in enumerate(shoots):
+        plan = plans.get(i)
+        suggested = [{**p, "add_url": "" if over else _planner_url(p, shoot)} for p in (plan or {}).get("places", [])]
+        parts.append({"shoot": shoot, "plan": plan, "suggested": suggested, "n": i + 1})
+    return render(request, "users/_trip_plan.html", {"trip": trip, "parts": parts, "several": len(shoots) > 1})
 
 
 @require_POST

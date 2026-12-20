@@ -65,7 +65,6 @@
         {% else %}
         <a class="btn btn-quiet save-trip" href="{% url 'account_login' %}?next={{ request.get_full_path|urlencode }}">{% icon "bookmark" %}Create trip</a>
         {% endif %}
-        <a class="new-search btn btn-quiet" href="{% url 'birds:home' %}">New search</a>
     </div>
 </header>
 

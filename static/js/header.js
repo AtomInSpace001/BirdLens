@@ -50,6 +50,21 @@
     });
     bar.addEventListener("focusout", function(e) { if (!bar.contains(e.relatedTarget)) rest(); });
     bar.addEventListener("click", function(e) { var link = linkAt(e); if (link) light(link); });   // a tap, as the page loads
+
+    // Account's menu opens on hover or focus (birdlens.css); Escape sends it away
+    // until the pointer or the keyboard leaves it
+    var accountBox = bar.querySelector(".nav-account-box");
+    if (accountBox) {
+        accountBox.addEventListener("keydown", function(e) {
+            if (e.key !== "Escape" || accountBox.classList.contains("is-shut")) return;
+            accountBox.classList.add("is-shut");
+            accountBox.querySelector(".nav-account").focus();
+        });
+        accountBox.addEventListener("pointerleave", function() { accountBox.classList.remove("is-shut"); });
+        accountBox.addEventListener("focusout", function(e) {
+            if (!accountBox.contains(e.relatedTarget)) accountBox.classList.remove("is-shut");
+        });
+    }
     // The next page fades in over a picture of this one, so the pill finishes its move first
     window.addEventListener("pageswap", function() { header.classList.add("is-leaving"); light(lit, true); });
     // Measured again whenever anything in the bar changes size: the window, or the fonts arriving

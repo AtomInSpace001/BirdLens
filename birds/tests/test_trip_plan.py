@@ -63,9 +63,9 @@ class PlanMixin:
             patch.start()
             self.addCleanup(patch.stop)
 
-    def plan(self, wanted=(), found=(), days=1, radius=10):
-        return trip_plan.build_plan(38.94, -74.96, radius, [DAY + timedelta(days=n) for n in range(days)],
-                                    {sci: NAMES[sci] for sci in wanted}, set(found))
+    def plan(self, wanted=(), found=(), days=1, radius=10, lat=38.94, name="", trip_places=()):
+        return trip_plan.build_plan(lat, -74.96, radius, [DAY + timedelta(days=n) for n in range(days)],
+                                    {sci: NAMES[sci] for sci in wanted}, set(found), name, trip_places)
 
 
 def common(birds):
@@ -159,10 +159,41 @@ class PlacesTests(PlanMixin, SimpleTestCase):
         for d in days:
             self.assertNotEqual(d["morning"]["place"]["name"], d["evening"]["place"]["name"])
 
+    def test_a_shoot_away_from_any_hotspot_counts_the_checklists_of_all_within_its_radius(self):
+        here = self.plan(wanted=[KNOT])["here"]
+        # Marsh Road, The Jetty and Town Park: the closed one and the one 30 miles off are left out
+        self.assertEqual((here["checklists"], here["hotspots"], here["ebird_url"]), (450, 3, ""))
+        self.assertEqual([(b["common"], b["share"]) for b in here["birds"]],
+                         [("Red Knot", "9%"), ("Willet", "42%"), ("American Robin", "33%")])
+
+    def test_a_shoot_at_a_hotspot_is_that_hotspot_and_it_is_not_suggested_again(self):
+        plan = self.plan(wanted=[KNOT], lat=38.95, name="Marsh Road", trip_places=[("Marsh Road", 38.95, -74.96)])
+        here = plan["here"]
+        self.assertEqual((here["checklists"], here["hotspots"]), (200, 0))
+        self.assertTrue(here["ebird_url"].endswith("/hotspot/L1"))
+        self.assertEqual([(b["common"], b["share"]) for b in here["birds"]], [("Willet", "80%"), ("American Robin", "30%")])
+        self.assertNotIn("Marsh Road", [p["name"] for p in plan["places"]])
+        self.assertIn("Marsh Road", [d[part]["place"]["name"] for d in plan["days"] for part in ("morning", "evening")])
+
+    def test_a_hotspot_another_shoot_of_the_trip_goes_to_is_not_suggested(self):
+        plan = self.plan(wanted=[KNOT], trip_places=[("Somewhere", 38.94, -74.96), ("The Jetty", 38.99, -74.96)])
+        # Two others within 10 miles are too few, so it looks further out
+        self.assertEqual(([p["name"] for p in plan["places"]], plan["looked_miles"]), (["Marsh Road", "Town Park", "Far Beach"], 50))
+        self.assertEqual(plan["here"]["hotspots"], 3)    # the shoot itself is still the area around it
+
+    def test_a_town_a_little_way_from_a_hotspot_is_not_at_it(self):
+        self.assertEqual(self.plan(lat=38.952, name="Cape May")["here"]["hotspots"], 3)
+
+    def test_a_shoot_is_at_a_hotspot_of_its_name_a_little_way_off(self):
+        plan = self.plan(lat=38.96, name="marsh road ", trip_places=[("marsh road ", 38.96, -74.96)])
+        self.assertTrue(plan["here"]["ebird_url"].endswith("/hotspot/L1"))
+        self.assertNotIn("Marsh Road", [p["name"] for p in plan["places"]])
+
     def test_birds_ebird_hides_are_tied_to_no_place(self):
         with mock.patch("birds.views._is_sensitive", side_effect=lambda names: "Red Knot" in names):
             plan = self.plan(wanted=[KNOT])
         self.assertNotIn("Red Knot", [b["common"] for p in plan["places"] for b in p["birds"]])
+        self.assertNotIn("Red Knot", [b["common"] for b in plan["here"]["birds"]])
         self.assertTrue(all("Red Knot" not in call.args[1] for call in self.rates_at.call_args_list))
 
 

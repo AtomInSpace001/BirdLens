@@ -178,6 +178,10 @@ class Shoot(_Days, models.Model):
     def results_url(self) -> str:
         return results_url(self.place_name, self.lat, self.lon, self.radius, self.date)
 
+    @property
+    def directions_url(self) -> str:
+        return f"https://www.google.com/maps/dir/?api=1&destination={self.lat},{self.lon}"
+
 
 class UserBird(models.Model):
     """A bird on someone's lists: found (with the day they found it) and/or

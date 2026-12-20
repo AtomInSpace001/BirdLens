@@ -12,6 +12,7 @@ from users.models import User
 from .helpers import run_node
 
 PAGES = ["Plan a shoot", "Hotspot map", "Birds", "Photo ID", "Migration", "Learn"]
+ACCOUNT_PARTS = ["Trips", "Birds found", "Want to see", "Past searches", "Settings"]
 
 
 def links(html: str) -> list[tuple[str, bool]]:
@@ -40,8 +41,23 @@ class HeaderMarkupTests(TestCase):
     def test_signed_in_both_lead_to_the_account(self):
         self.client.force_login(User.objects.create_user("ann", "ann@example.com", "a-long-Password-1"))
         bar, menu = self.parts(reverse("users:account"))
-        self.assertEqual(bar, [(name, False) for name in PAGES] + [("Account", True)])
+        self.assertEqual(bar, [(name, False) for name in PAGES] + [("Account", True)] + [(name, False) for name in ACCOUNT_PARTS])
         self.assertEqual(menu, bar)
+
+    def test_account_s_menu_goes_to_each_part_of_the_account_page_and_signs_out(self):
+        self.client.force_login(User.objects.create_user("ann", "ann@example.com", "a-long-Password-1"))
+        html = self.client.get(reverse("birds:home")).content.decode()
+        bar = re.search(r'<header class="site-nav">.*?</header>', html, re.S).group(0)
+        account = reverse("users:account")
+        for part in ("trips", "found", "saved", "places", "settings"):
+            self.assertIn(f'href="{account}#{part}"', bar)
+            self.assertIn(f'id="{part}"', self.client.get(account).content.decode())
+        self.assertRegex(bar, r'<form method="post" action="%s"><input type="hidden" name="csrfmiddlewaretoken"[^>]*><button type="submit">Sign out</button>'
+                         % reverse("account_logout"))
+        # It opens on hover and on the keyboard's focus; Escape sends it away (js/header.js)
+        css = Path(finders.find("css/birdlens.css")).read_text(encoding="utf-8")
+        self.assertIn(".site-nav .nav-account-box:is(:hover, :focus-within):not(.is-shut) .nav-account-menu", css)
+        self.assertIn('accountBox.classList.add("is-shut")', Path(finders.find("js/header.js")).read_text(encoding="utf-8"))
 
     def test_the_sign_in_page_doesnt_offer_to_sign_in(self):
         bar, menu = self.parts(reverse("account_login"))

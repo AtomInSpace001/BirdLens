@@ -110,12 +110,42 @@
     }
 
     plan.addEventListener("click", function(e) {
+        var want = e.target.closest(".trip-want");
+        if (want) return toggleWant(want);
         var button = e.target.closest(".trip-mark");
         if (!button) return;
         var on = !found[button.dataset.sci];
         mark(button.dataset.sci, button.dataset.common, on);
         said.textContent = button.dataset.common + (on ? " found on this trip." : " taken off the birds you've found.");
     });
+
+    // Want to see, as on the results page: it needs a signal, unlike Found
+    function toggleWant(button) {
+        if (button.getAttribute("aria-disabled") === "true") return;
+        var sci = button.dataset.sci, common = button.dataset.common, on = button.getAttribute("aria-pressed") !== "true";
+        var lists = button.closest(".tile-lists"), note = lists.querySelector(".tile-lists-note");
+        var data = new FormData();
+        data.append("action", on ? "save" : "unsave");
+        data.append("common_name", common);
+        button.setAttribute("aria-disabled", "true");   // not disabled, which would drop the keyboard's focus
+        fetch(CFG.markUrl.replace("SCI", encodeURIComponent(sci)), {
+            method: "POST", body: data, credentials: "same-origin",
+            headers: { "Accept": "application/json", "X-CSRFToken": LeBirdMarks.csrf() }
+        }).then(LeBird.json).then(function(state) {
+            if (note) note.remove();
+            plan.querySelectorAll(".trip-want").forEach(function(b) {
+                if (b.dataset.sci !== sci) return;
+                b.classList.toggle("is-saved", !!state.saved);
+                b.setAttribute("aria-pressed", state.saved ? "true" : "false");
+                b.closest(".trip-bird").classList.toggle("is-wanted", !!state.saved);
+            });
+            said.textContent = common + (state.saved ? " added to the birds you want to see." : " taken off the birds you want to see.");
+        }).catch(function() {
+            if (!note) note = lists.appendChild(el("p", "tile-lists-note is-error"));
+            said.textContent = note.textContent = "Couldn't save that. Check your connection and try again.";
+        }).then(function() { button.removeAttribute("aria-disabled"); });
+    }
+
     window.addEventListener("online", send);
     setInterval(send, 60 * 1000);   // a browser doesn't notice a weak signal getting better
 

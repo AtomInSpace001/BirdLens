@@ -3,9 +3,11 @@
 The birds are the ones on the person's Want to see list that are likely there
 then, and the best of the rest they haven't found: those the trip gives a good
 chance of and few other places do, so Cape May in May is terns and an
-oystercatcher, not its cardinals. The places are the eBird hotspots that
-together give the best chance of seeing those birds: each one added is the one
-that does most for the birds the others are likely to miss. Each day then has a
+oystercatcher, not its cardinals. The shoot's own place comes first: the eBird
+hotspot it's at, or else every hotspot within its radius. The suggested places
+are other hotspots that, with the trip's own, give the best chance of seeing
+those birds: each one added is the one that does most for the birds the others
+are likely to miss, and none is one the trip already goes to. Each day then has a
 place for its morning and one for its evening, matched to when the birds there
 are reported, and how to photograph them in that day's light and wind
 (photo_advice.py).
@@ -52,17 +54,22 @@ WORTH_ADDING = 0.1           # another place adds at least this share of what th
 UNSURE = 10                  # checklists without the bird added to each hotspot's, so a lucky few don't win
 MIN_SHARE = 0.05             # a bird on fewer of a place's checklists isn't a reason to go there
 BIRDS_PER_PLACE = 5
+AT_KM = 0.05                 # a shoot this close to a hotspot is at it: one picked on the map is right on it
+SAME_NAME_KM = 3             # or this close to one of its name, the planner's place being the hotspot's
 BIRDS_PER_VISIT = 3
 
 MORNING = ("before_sunrise", "early", "mid_morning")
 EVENING = ("late", "after_sunset")
 
 
-def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str, str], found: set[str]) -> dict:
+def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str, str], found: set[str],
+               name: str = "", trip_places=()) -> dict:
     """The plan, as templates/users/_trip_plan.html shows it.
 
     wanted: {scientific name: common name} of the birds they want to see; found:
-    the birds they'd already found before the trip, which it leaves out."""
+    the birds they'd already found before the trip, which it leaves out. name:
+    the shoot's place; trip_places: (name, lat, lon) of each of the trip's
+    shoots, this one's too, so the places it suggests are new ones."""
     middle = days[len(days) // 2]
     data = views._score_species(lat, lon, round(radius * KM_PER_MILE), middle)
     cards = views._ranked_cards(data)
@@ -71,14 +78,18 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
               if c["scientific_name"] not in wanted and c["scientific_name"] not in found and _likely(c, data)]
     others.sort(key=lambda b: _worth(b, len(days) * OUTINGS_A_DAY), reverse=True)
     birds = [_bird(c, data, True) for c in cards if c["scientific_name"] in wanted] + others[:OTHERS_SHOWN]
-    hotspots, shares, looked = _hotspots(birds, lat, lon, radius, iso_week(middle))
-    for hotspot in hotspots:
+    named = hotspot_names() or {}
+    at = _hotspot_at(named, name, lat, lon)
+    at_trip = {loc for place in trip_places if (loc := _hotspot_at(named, *place))} | ({at} if at else set())
+    own, hotspots, shares, looked, area = _hotspots(birds, lat, lon, radius, iso_week(middle), named, at, at_trip)
+    for hotspot in ([own] if own else []) + hotspots:
         _best_at(hotspot, birds, shares[hotspot["loc_id"]])
     birds = [b for b in birds if b["likely"] or b["place"]]
     _add_times(birds, lat, lon, middle)
+    here = _place(own, birds, shares[own["loc_id"]], lat, lon) if own else None
     places = [_place(h, birds, shares[h["loc_id"]], lat, lon) for h in hotspots]
     likely = {b["sci"] for b in birds}
-    plan_days = _days(days, places, birds, lat, lon)
+    plan_days = _days(days, ([here] if here else []) + places, birds, lat, lon)
 
     return {
         "wanted": [b for b in birds if b["wanted"]][:WANTED_SHOWN],
@@ -87,6 +98,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
         "unlikely": sorted(({"sci": sci, "common": common} for sci, common in wanted.items() if sci not in likely),
                            key=lambda b: b["common"]),
         "owls": any(b["owl"] for b in birds),
+        "here": _here(here, area, birds, at),
         "places": places,
         "looked_miles": looked if looked > radius else None,
         "days": plan_days,
@@ -173,33 +185,54 @@ def _when(bird: dict, parts) -> float:
 
 # ── Where ────────────────────────────────────────────────────────────────────
 
-def _hotspots(birds: list[dict], lat: float, lon: float, radius: int, wk: int) -> tuple[list[dict], dict, int]:
-    """(the hotspots to go to, the best first; {hotspot: {bird: share of its
-    checklists}}; how many miles out they were looked for)."""
-    named = hotspot_names()
+def _hotspot_at(named: dict, name: str, lat: float, lon: float) -> str | None:
+    """The hotspot a place is at, if any: one of its name close by, or else the
+    nearest within AT_KM."""
+    name, best = (name or "").strip().casefold(), None
+    for loc, h in named.items():
+        if abs(h["lat"] - lat) > 0.05 or abs(h["lon"] - lon) > 0.1:   # well beyond SAME_NAME_KM
+            continue
+        km = distance_km(lat, lon, h["lat"], h["lon"])
+        same = bool(name) and h["name"].strip().casefold() == name
+        if (same and km <= SAME_NAME_KM or km <= AT_KM) and (best is None or (not same, km) < best[0]):
+            best = ((not same, km), loc)
+    return best[1] if best else None
+
+
+def _hotspots(birds: list[dict], lat: float, lon: float, radius: int, wk: int, named: dict,
+              at: str | None, at_trip: set[str]) -> tuple:
+    """(the hotspot the shoot is at, when it has enough checklists; the other
+    hotspots to go to, the best first; {hotspot: {bird: share of its
+    checklists}}; how many miles out they were looked for; ({hotspot:
+    checklists}, {(hotspot, name): reports}) within the shoot's own radius)."""
     birds = [b for b in birds if b["names"]]
     if not named or not birds:
-        return [], {}, radius
+        return None, [], {}, radius, None
     near = sorted(((distance_km(lat, lon, h["lat"], h["lon"]) / KM_PER_MILE, loc) for loc, h in named.items()
-                   if not CLOSED.search(h["name"])))
-    hotspots, shares, miles = [], {}, radius
+                   if loc == at or not CLOSED.search(h["name"])))
+    hotspots, shares, miles, area = [], {}, radius, None
     for miles in (radius, *(m for m in REACH_MILES if m > radius)):
         within = {loc: d for d, loc in near if d <= miles}
         answer = get_rates_at(within, {name for b in birds for name in b["names"]}, wk)
         if answer is None:
-            return [], {}, radius
+            return None, [], {}, radius, None
         checklists, reports = answer
-        if len(checklists) >= ENOUGH_HOTSPOTS or miles == REACH_MILES[-1]:
+        area = area or answer
+        if len(set(checklists) - at_trip) >= ENOUGH_HOTSPOTS or miles == REACH_MILES[-1]:
             break
     for loc, n in checklists.items():
         hotspots.append({"loc_id": loc, "miles": within[loc], "checklists": n, **named[loc]})
         shares[loc] = {b["sci"]: sum(reports.get((loc, name), 0) for name in b["names"]) / n for b in birds}
-    return _choose(birds, hotspots, shares), shares, miles
+    # The trip's own places count as chosen already: the others are there for what they miss
+    trip = [h for h in hotspots if h["loc_id"] in at_trip]
+    own = next((h for h in trip if h["loc_id"] == at), None)
+    return own, _choose(birds, [h for h in hotspots if h["loc_id"] not in at_trip], shares, trip), shares, miles, area
 
 
-def _choose(birds: list[dict], hotspots: list[dict], shares: dict) -> list[dict]:
+def _choose(birds: list[dict], hotspots: list[dict], shares: dict, already=()) -> list[dict]:
     """Up to MAX_PLACES hotspots, each the one that adds most: a bird counts for
-    less once it's likely at a place already chosen."""
+    less once it's likely at a place already chosen, or one in already, the
+    trip's own places, which nothing close to is chosen either."""
     missing = {b["sci"]: WANTED_WEIGHT if b["wanted"] else 1.0 for b in birds}
 
     def chance(h, sci):
@@ -208,18 +241,23 @@ def _choose(birds: list[dict], hotspots: list[dict], shares: dict) -> list[dict]
     def adds(h):
         return sum(weight * chance(h, sci) for sci, weight in missing.items()) / (1 + h["miles"] / HALF_WORTH_MILES)
 
+    def take(h):
+        for sci in missing:
+            missing[sci] *= 1 - chance(h, sci)
+
+    first = max((adds(h) for h in already), default=None) or None
+    for h in already:
+        take(h)
     chosen: list[dict] = []
-    first = None
     while len(chosen) < MAX_PLACES:
-        apart = [h for h in hotspots
-                 if all(distance_km(h["lat"], h["lon"], c["lat"], c["lon"]) >= MIN_APART_KM for c in chosen)]
+        apart = [h for h in hotspots if all(distance_km(h["lat"], h["lon"], c["lat"], c["lon"]) >= MIN_APART_KM
+                                            for c in [*already, *chosen])]
         best = max(apart, key=lambda h: (adds(h), h["loc_id"]), default=None)
         if best is None or adds(best) <= (0 if first is None else WORTH_ADDING * first):
             break
         first = first or adds(best)
         chosen.append(best)
-        for sci in missing:
-            missing[sci] *= 1 - chance(best, sci)
+        take(best)
     return chosen
 
 
@@ -231,9 +269,19 @@ def _best_at(h: dict, birds: list[dict], shares: dict[str, float]) -> None:
             bird["place"] = {"name": h["name"], "rate": rate, "share": percent(rate)}
 
 
-def _place(h: dict, birds: list[dict], shares: dict[str, float], lat: float, lon: float) -> dict:
-    here = sorted((b for b in birds if shares.get(b["sci"], 0) >= MIN_SHARE),
+def _ranked_at(birds: list[dict], shares: dict[str, float]) -> list[dict]:
+    """The birds a place is a reason to go for, those they want to see first, then the commonest there."""
+    return sorted((b for b in birds if shares.get(b["sci"], 0) >= MIN_SHARE),
                   key=lambda b: (b["wanted"], shares[b["sci"]]), reverse=True)
+
+
+def _shown(here: list[dict], shares: dict[str, float]) -> list[dict]:
+    return [{"common": b["common"], "sci": b["sci"], "wanted": b["wanted"], "share": percent(shares[b["sci"]])}
+            for b in here[:BIRDS_PER_PLACE]]
+
+
+def _place(h: dict, birds: list[dict], shares: dict[str, float], lat: float, lon: float) -> dict:
+    here = _ranked_at(birds, shares)
 
     def visit(parts):
         """(how good it is then, the birds to look for)."""
@@ -247,14 +295,30 @@ def _place(h: dict, birds: list[dict], shares: dict[str, float], lat: float, lon
         "name": h["name"],
         "where": f"{far:.0f} mile{'' if round(far) == 1 else 's'} {compass_words(lat, lon, h['lat'], h['lon'])}"
                  if far >= 0.5 else "Right there",
+        "lat": h["lat"],
+        "lon": h["lon"],
         "checklists": h["checklists"],
-        "birds": [{"common": b["common"], "sci": b["sci"], "wanted": b["wanted"], "share": percent(shares[b["sci"]])}
-                  for b in here[:BIRDS_PER_PLACE]],
+        "birds": _shown(here, shares),
         "morning": visit(MORNING),
         "evening": visit(EVENING),
         "ebird_url": f"https://ebird.org/hotspot/{quote(h['loc_id'])}",
         "maps_url": f"https://www.google.com/maps/dir/?api=1&destination={h['lat']},{h['lon']}",
     }
+
+
+def _here(place: dict | None, area, birds: list[dict], at: str | None) -> dict:
+    """The shoot's own place, like a suggested one: at a hotspot, its checklists
+    ({"hotspots": 0}); anywhere else, those of every hotspot within the shoot's
+    radius together. ebird_url when it's at a hotspot, even one with too few."""
+    ebird = f"https://ebird.org/hotspot/{quote(at)}" if at else ""
+    if place:
+        return {"checklists": place["checklists"], "hotspots": 0, "birds": place["birds"], "ebird_url": ebird}
+    checklists, reports = area or ({}, {})
+    total = sum(checklists.values())
+    shares = {b["sci"]: sum(reports.get((loc, name), 0) for loc in checklists for name in b["names"]) / total
+              for b in birds} if total else {}
+    return {"checklists": total, "hotspots": len(checklists), "birds": _shown(_ranked_at(birds, shares), shares),
+            "ebird_url": ebird}
 
 
 # ── When ─────────────────────────────────────────────────────────────────────

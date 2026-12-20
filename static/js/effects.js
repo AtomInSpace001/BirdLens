@@ -261,10 +261,14 @@
         return found ? found[1] : "";
     }
     // The address of a link's bird, or "" when there's nothing to show: it isn't
-    // a bird's link, it has a photo already, or the bird is the one this page is about
+    // a bird's link, it has a photo already, or the bird is the one this page is
+    // about. A bird's name without a link of its own has its address in data-bird
+    // (birds/bird_names.py).
+    var BIRDS = "a[href], [data-bird]";
     function birdOf(link) {
-        if (!link || link.origin !== location.origin || link.querySelector("img")) return "";
-        var bird = birdAt(link.pathname);
+        if (!link) return "";
+        var bird = link.dataset && link.dataset.bird ? birdAt(link.dataset.bird)
+            : link.origin === location.origin && !link.querySelector("img") ? birdAt(link.pathname) : "";
         return bird && bird !== birdAt(location.pathname) ? bird : "";
     }
 
@@ -353,7 +357,7 @@
     function pointAt(target) {
         at.x = mouse.x;
         at.y = mouse.y;
-        var link = target && target.closest ? target.closest("a[href]") : null;
+        var link = target && target.closest ? target.closest(BIRDS) : null;
         if (link !== dismissed) dismissed = null;
         if (link === resting || (link && link === dismissed)) return;
         leave();

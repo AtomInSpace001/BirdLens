@@ -1,9 +1,11 @@
 """A trip's page: its plan, its days, the birds found on it, and the copy the
 browser keeps for when there's no signal."""
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qsl
 
 from django.contrib.staticfiles import finders
 from django.test import SimpleTestCase, TestCase
@@ -23,7 +25,7 @@ def bird(sci, common, **more):
 
 
 def plan(**more):
-    place = {"name": "Marsh Road", "where": "2 miles north", "checklists": 1234, "share": "40%",
+    place = {"name": "Marsh Road", "where": "2 miles north", "checklists": 1234, "share": "40%", "lat": 38.95, "lon": -74.96,
              "ebird_url": "https://ebird.org/hotspot/L1", "maps_url": "https://www.google.com/maps/dir/?api=1&destination=1,2",
              "birds": [{"sci": WILLET, "common": "Willet", "wanted": True, "share": "40%"}]}
     return {
@@ -32,6 +34,8 @@ def plan(**more):
             {"about": "Shorebirds", "birds": ["Willet"], "more": 0, "settings": "1/1600 s.", "approach": "Get low.",
              "ethics": "Never walk toward a flock."}]},
         "unlikely": [], "owls": False, "places": [place], "looked_miles": None, "total_species": 120, "data_note": "",
+        "here": {"checklists": 5678, "hotspots": 12, "ebird_url": "",
+                 "birds": [{"sci": KNOT, "common": "Red Knot", "wanted": False, "share": "9%"}]},
         "days": [{"date": date(2027, 5, 14), "sun": {"civil_dawn": "5:19 AM", "sunrise": "5:49 AM", "sunset": "8:03 PM"},
                   "weather": {}, "light": "", "forecast_from": "May 8",
                   "advice": {"morning": "Face west.", "evening": "Face east.", "iso": "Expect ISO 1600."},
@@ -121,9 +125,12 @@ class TripPlanTests(TripPageMixin, TestCase):
         self.assertContains(response, 'data-sci="Tringa semipalmata" data-common="Willet"')
         self.assertContains(response, "1,234 checklists")
         self.assertContains(response, "Morning at Marsh Road")
-        self.assertContains(response, "Look for Willet, Red Knot and Bald Eagle.")
+        self.assertContains(response, 'Look for <span class="bird-name" data-bird="/species/Tringa%20semipalmata/">Willet</span>, '
+                                      '<span class="bird-name" data-bird="/species/Calidris%20canutus/">Red Knot</span> and')
         self.assertContains(response, "The forecast for this day starts on May 8.")
         self.assertContains(response, "All 120 birds here")
+        # A bird's page, for the shoot's place and days
+        self.assertContains(response, "/species/Tringa%20semipalmata/?lat=38.9372&amp;lon=-74.9651&amp;display_name=Cape%20May")
 
     def test_says_how_to_photograph_them(self):
         response = self.get()
@@ -137,7 +144,7 @@ class TripPlanTests(TripPageMixin, TestCase):
         # Found on the trip itself: still in its plan, marked
         UserBird.objects.create(user=self.user, scientific_name=KNOT, common_name="Red Knot", saved=True, found_on="2027-05-15")
         self.get()
-        lat, lon, radius, days, wanted, found = self.asked
+        lat, lon, radius, days, wanted, found, name, trip_places = self.asked
         self.assertEqual(days, [date(2027, 5, 14), date(2027, 5, 15), date(2027, 5, 16)])
         self.assertEqual(wanted, {WILLET: "Willet", KNOT: "Red Knot"})
         self.assertEqual(found, {EAGLE})
@@ -147,10 +154,42 @@ class TripPlanTests(TripPageMixin, TestCase):
         self.assertContains(response, "Show 1 more on your list")
         self.assertContains(response, "1 bird on your Want to see list isn't likely here then")
 
+    def test_the_shoot_s_own_place_comes_first(self):
+        html = self.get().content.decode()
+        self.assertLess(html.index(">Your shoot</h2>"), html.index(">Birds to go for</h2>"))
+        self.assertIn("May 14 to 16, 2027 · 5,678 checklists at 12 hotspots within 10 miles", html)
+        self.assertIn('<span class="bird-name" data-bird="/species/Calidris%20canutus/">Red Knot</span></span><span class="num">9%', html)
+        self.assertIn("destination=38.9372,-74.9651", html)
+        self.assertEqual(self.asked[6:], ("Cape May, New Jersey, United States",
+                                          [("Cape May, New Jersey, United States", 38.9372, -74.9651)]))
+
+    def test_a_shoot_at_a_hotspot_links_to_it_in_ebird(self):
+        at = {"checklists": 1234, "hotspots": 0, "ebird_url": "https://ebird.org/hotspot/L9", "birds": []}
+        html = self.get(here=at).content.decode()
+        self.assertIn("May 14 to 16, 2027 · 1,234 checklists</p>", html)
+        self.assertIn('href="https://ebird.org/hotspot/L9"', html)
+        self.assertIn("No eBird hotspot here has enough checklists", html)
+
+    def test_suggested_shoots_can_be_added_to_the_trip(self):
+        html = self.get().content.decode()
+        self.assertIn(">Suggested shoots</h2>", html)
+        self.assertNotIn("Where to go", html)
+        add = re.search(r'<a href="(/\?[^"]+)">Add as a shoot', html).group(1)
+        self.assertEqual(dict(parse_qsl(add[2:].replace("&amp;", "&"))), {
+            "place": "Marsh Road", "lat": "38.95", "lon": "-74.96", "radius": "2", "target_date": "2027-05-14",
+            "trip": str(self.trip.pk)})
+
+    def test_a_past_trip_suggests_places_but_not_adding_them(self):
+        self.trip.shoots.update(date=date(2020, 5, 14), end_date=None)
+        self.trip.refresh_span()
+        html = self.get().content.decode()
+        self.assertIn(">Suggested shoots</h2>", html)
+        self.assertNotIn("Add as a shoot", html)
+
     def test_says_so_without_hotspots(self):
         response = self.get(places=[], looked_miles=50)
-        self.assertContains(response, "No eBird hotspot within 50 miles has enough checklists")
-        self.assertNotContains(response, "Directions")
+        self.assertContains(response, "LeBird has no other eBird hotspots to suggest within 50 miles")
+        self.assertNotContains(response, "Open in eBird")
 
     def test_a_trip_of_several_shoots_plans_each_for_its_own_place_and_days(self):
         Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,

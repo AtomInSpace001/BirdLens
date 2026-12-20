@@ -1,5 +1,6 @@
 {% comment %}
 One shoot's plan, in users/_trip_plan.html. Needs: shoot, plan (birds.trip_plan.build_plan),
+suggested (its places, each with add_url to add it to the trip, empty once the trip is over),
 and n, its place on the trip, to keep its ids apart from the other shoots'.
 {% endcomment %}
 <section class="trip-sec" aria-labelledby="trip-birds-h{{ n }}">
@@ -36,21 +37,21 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
 </section>
 
 <section class="trip-sec" aria-labelledby="trip-places-h{{ n }}">
-    <h2 class="heading" id="trip-places-h{{ n }}">Where to go</h2>
-    {% if plan.places %}
-    <p class="trip-note">Together, these eBird hotspots give you the best chance of the birds above. The percentages are how many of each one's checklists reported the bird at this time of year, 2010 to 2025.{% if plan.looked_miles %} Few hotspots within {{ shoot.radius }} miles have enough checklists to compare, so LeBird looked up to {{ plan.looked_miles }} miles out.{% endif %}</p>
+    <h2 class="heading" id="trip-places-h{{ n }}">Suggested shoots</h2>
+    {% if suggested %}
+    <p class="trip-note">With the places already on your trip, these eBird hotspots give you the best chance of the birds above. The percentages are how many of each one's checklists reported the bird at this time of year, 2010 to 2025.{% if plan.looked_miles %} Few other hotspots within {{ shoot.radius }} miles have enough checklists to compare, so LeBird looked up to {{ plan.looked_miles }} miles out.{% endif %}</p>
     <ol class="trip-places">
-        {% for p in plan.places %}
+        {% for p in suggested %}
         <li class="card trip-spot">
             <h3 class="subheading">{{ p.name }}</h3>
             <p class="muted small">{{ p.where }} · {{ p.checklists|floatformat:"0g" }} checklists</p>
-            <ul class="trip-spot-birds">{% for b in p.birds %}<li><span>{% if b.wanted %}<span class="trip-star" title="On your Want to see list">{% icon "bookmark-filled" %}<span class="sr-only">You want to see: </span></span>{% endif %}{{ b.common }}</span><span class="num">{{ b.share }}</span></li>{% endfor %}</ul>
-            <p class="trip-spot-links"><a href="{{ p.maps_url }}" target="_blank" rel="noopener">Directions<span class="sr-only"> to {{ p.name }} (opens in a new tab)</span></a> <a href="{{ p.ebird_url }}" target="_blank" rel="noopener">Open in eBird<span class="sr-only">: {{ p.name }} (opens in a new tab)</span></a></p>
+            {% include "users/_spot_birds.html" with birds=p.birds %}
+            <p class="trip-spot-links">{% if p.add_url %}<a href="{{ p.add_url }}">Add as a shoot<span class="sr-only">: {{ p.name }}</span></a> {% endif %}<a href="{{ p.maps_url }}" target="_blank" rel="noopener">Directions<span class="sr-only"> to {{ p.name }} (opens in a new tab)</span></a> <a href="{{ p.ebird_url }}" target="_blank" rel="noopener">Open in eBird<span class="sr-only">: {{ p.name }} (opens in a new tab)</span></a></p>
         </li>
         {% endfor %}
     </ol>
     {% else %}
-    <p class="trip-note">No eBird hotspot {% if plan.looked_miles %}within {{ plan.looked_miles }} miles {% endif %}has enough checklists at this time of year for LeBird to choose between them. The <a href="{% url 'birds:map' %}">Hotspot map</a> shows the places birders go nearby.</p>
+    <p class="trip-note">LeBird has no other eBird hotspots to suggest {% if plan.looked_miles %}within {{ plan.looked_miles }} miles{% else %}here{% endif %}: none that your trip doesn't go to already has enough checklists at this time of year to choose between them. The <a href="{% url 'birds:map' %}">Hotspot map</a> shows the places birders go nearby.</p>
     {% endif %}
 </section>
 

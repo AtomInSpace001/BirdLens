@@ -1,9 +1,25 @@
 {% comment %}
-A trip's plan, loaded into users/trip.html: each shoot's in turn. Needs: trip,
-parts ({"shoot", "plan", "n"} for each shoot, plan None when it couldn't be
-worked out) and several (more than one shoot). js/trip.js marks the found birds
+A trip's plan, loaded into users/trip.html: its shoots' own places, then each
+shoot's plan in turn. Needs: trip, parts ({"shoot", "plan", "suggested", "n"}
+for each shoot, plan None when it couldn't be worked out) and several (more
+than one shoot). js/trip.js marks the found birds
 and, on the trip, puts the days first with today's marked.
 {% endcomment %}
+<section class="trip-sec" aria-labelledby="trip-here-h">
+    <h2 class="heading" id="trip-here-h">{% if several %}Your shoots{% else %}Your shoot{% endif %}</h2>
+    <p class="trip-note">The places on your trip. The percentages are how many of the checklists there reported the bird at this time of year, 2010 to 2025.</p>
+    <ol class="trip-places">
+        {% for part in parts %}{% with shoot=part.shoot here=part.plan.here %}
+        <li class="card trip-spot trip-here">
+            <h3 class="subheading">{% if several %}<a href="#shoot-{{ part.n }}">{{ shoot.short_name }}</a>{% else %}{{ shoot.short_name }}{% endif %}</h3>
+            <p class="muted small">{{ shoot.when }}{% if here.hotspots %} · {{ here.checklists|floatformat:"0g" }} checklists at {{ here.hotspots }} hotspot{{ here.hotspots|pluralize }} within {{ shoot.radius }} miles{% elif here.checklists %} · {{ here.checklists|floatformat:"0g" }} checklists{% endif %}</p>
+            {% if here.birds %}{% include "users/_spot_birds.html" with birds=here.birds %}{% elif part.plan %}<p class="muted small">No eBird hotspot here has enough checklists at this time of year to say which birds are about.</p>{% endif %}
+            <p class="trip-spot-links"><a href="{{ shoot.directions_url }}" target="_blank" rel="noopener">Directions<span class="sr-only"> to {{ shoot.short_name }} (opens in a new tab)</span></a>{% if here.ebird_url %} <a href="{{ here.ebird_url }}" target="_blank" rel="noopener">Open in eBird<span class="sr-only">: {{ shoot.short_name }} (opens in a new tab)</span></a>{% endif %}</p>
+        </li>
+        {% endwith %}{% endfor %}
+    </ol>
+</section>
+
 {% for part in parts %}
 {% if several %}
 <section class="trip-shoot" id="shoot-{{ part.n }}" aria-labelledby="shoot-{{ part.n }}-h">
@@ -14,7 +30,7 @@ and, on the trip, puts the days first with today's marked.
     </header>
 {% endif %}
 {% if part.plan %}
-{% include "users/_shoot_plan.html" with shoot=part.shoot plan=part.plan n=part.n %}
+{% include "users/_shoot_plan.html" with shoot=part.shoot plan=part.plan suggested=part.suggested n=part.n %}
 {% else %}
 <p class="trip-note">LeBird couldn't plan the shoot at {{ part.shoot.short_name }} just now. Reload the page to try again.</p>
 {% endif %}

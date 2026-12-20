@@ -10,6 +10,9 @@ CI therefore never needs API keys and never depends on a third party being up.
 Tests also never read the developer's local eBird data files or Photo ID
 models: the data folders point at an empty directory, so results don't
 depend on whether the files happen to be on the machine running the tests.
+
+Static addresses are written plain, as production's are before its hashed
+names: core/tests/test_storage.py checks development's change-time addresses.
 """
 import os
 import tempfile
@@ -49,6 +52,10 @@ class HermeticTestRunner(DiscoverRunner):
             PHOTO_ID_DIR=os.path.join(self._empty_data_dir.name, "photo_id"),
             VISITOR_MINUTE_LIMIT=10**9,   # every test is the same visitor
             VISITOR_HOUR_LIMIT=10**9,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
         )
         self._data_patch.enable()
 

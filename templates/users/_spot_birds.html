@@ -1,0 +1,2 @@
+{% comment %}A place's birds and the share of its checklists reporting each, on a trip's place cards. Needs: birds.{% endcomment %}
+<ul class="trip-spot-birds">{% for b in birds %}<li><span>{% if b.wanted %}<span class="trip-star" title="On your Want to see list">{% icon "bookmark-filled" %}<span class="sr-only">You want to see: </span></span>{% endif %}{{ b.common|bird_name:b.sci }}</span><span class="num">{{ b.share }}</span></li>{% endfor %}</ul>

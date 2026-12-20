@@ -178,6 +178,14 @@ class EffectsScriptTests(SimpleTestCase):
             over(link("{DOVE}migration/?week=12")); await wait(2100); return [asked, peeks()];
         """), [[f"{DOVE}photo/"], 1])
 
+    def test_a_bird_s_name_without_a_link_shows_the_bird_too(self):
+        # birds/bird_names.py: <span class="bird-name" data-bird="/species/.../">
+        self.assertEqual(self.run_js(f"""
+            const name = el("span");
+            Object.assign(name, {{dataset: {{bird: "{DOVE}"}}, closest() {{ return name; }}, querySelector() {{ return null; }}}});
+            over(name); await wait(2100); return [asked, peeks()];
+        """), [[f"{DOVE}photo/"], 1])
+
     def test_links_with_nothing_new_to_show_are_left_alone(self):
         out = self.run_js(f"""
             const links = {{
@@ -232,3 +240,20 @@ class EffectsOnPagesTests(TestCase):
         html = self.client.get(reverse("birds:home")).content.decode()
         tag = '<script src="/static/js/effects.js"></script>'
         self.assertIn(tag, html.split("</head>")[0])
+
+
+class BirdNameTests(SimpleTestCase):
+    """{{ name|bird_name }} (birds/bird_names.py): a name the hover photo can find."""
+
+    def render(self, text, **context):
+        from django.template import Context, Template
+        return Template(text).render(Context(context))
+
+    def test_a_known_bird_gets_its_page_s_address(self):
+        self.assertEqual(self.render("{{ n|bird_name }}", n="Willet"),
+                         '<span class="bird-name" data-bird="/species/Tringa%20semipalmata/">Willet</span>')
+        self.assertEqual(self.render("{{ n|bird_name:s }}", n="Odd name", s="Calidris canutus"),
+                         '<span class="bird-name" data-bird="/species/Calidris%20canutus/">Odd name</span>')
+
+    def test_a_name_lebird_doesnt_know_stays_plain_and_safe(self):
+        self.assertEqual(self.render("{{ n|bird_name }}", n="<b>Shorebirds</b>"), "&lt;b&gt;Shorebirds&lt;/b&gt;")

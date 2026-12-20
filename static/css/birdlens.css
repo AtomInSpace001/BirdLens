@@ -224,6 +224,31 @@ html { scroll-padding-top: 80px; }
     font-size: 15px; font-weight: 600; line-height: 1.3; white-space: nowrap;
 }
 .nav-account svg { width: 16px; height: 16px; flex: none; }
+/* Account's menu: in the header it drops down on hover or keyboard focus, under
+   the bar's right end. The box isn't positioned, so the pill (js/header.js)
+   still measures Account against the bar; the menu's clear top edge overlaps the
+   bar's padding, so the pointer can move down to it. */
+.nav-account-list { list-style: none; }
+.nav-account-list :is(a, button) {
+    display: block; width: 100%; padding: 9px 14px; border: 0; border-radius: 12px; background: none;
+    color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; line-height: 1.3; text-align: left;
+    text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.nav-account-list :is(a, button):hover { background: var(--surface-2); color: var(--ink); }
+.nav-account-out { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.site-nav .nav-account-menu {
+    position: absolute; right: 8px; top: calc(100% - 8px); padding-top: 14px; min-width: 200px;
+    opacity: 0; visibility: hidden; transform: translateY(-4px);
+    transition: opacity .18s, transform .18s var(--ease-out), visibility 0s .18s;
+}
+.site-nav .nav-account-list {
+    padding: 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
+    box-shadow: 0 16px 34px -18px rgba(8, 18, 16, .75);
+}
+.site-nav .nav-account-box:is(:hover, :focus-within):not(.is-shut) .nav-account-menu {
+    opacity: 1; visibility: visible; transform: none; transition-delay: 0s;
+}
+@media (prefers-reduced-motion: reduce) { .site-nav .nav-account-menu { transform: none; } }
 :is(.site-links a, .nav-account):hover { background: var(--surface-2); color: var(--ink); }
 :is(.site-links a, .nav-account)[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
@@ -256,9 +281,14 @@ html { scroll-padding-top: 80px; }
     .site-nav.is-live { top: 0; }
     .site-nav-inner, .nav-menu-head { padding: 7px 8px 7px 16px; border-radius: 30px; }
     .site-links { order: 2; flex-wrap: nowrap; overflow-x: auto; width: 100%; margin-left: 0; }
-    .is-live :is(.site-links, .nav-account, .nav-pill) { display: none; }
+    .is-live :is(.site-links, .nav-account, .nav-account-box, .nav-pill) { display: none; }
     :is(.is-live, .nav-menu-head) .nav-menu-btn { display: block; }
 }
+/* In the phone menu, Account's menu is a row of small pills under it */
+.nav-menu .nav-account-menu { margin-top: 14px; }
+.nav-menu .nav-account-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.nav-menu .nav-account-list :is(a, button) { width: auto; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-pill); font-size: 14px; }
+.nav-menu .nav-account-out { margin: 0; padding: 0; border: 0; }
 .nav-menu {
     --from: calc(100% - var(--gutter) - 31px) 42px;   /* the button it opens from */
     position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: none;
@@ -279,7 +309,7 @@ html:has(.nav-menu[open]) { overflow: hidden; }
 @keyframes nav-open { from { clip-path: circle(0 at var(--from)); } to { clip-path: circle(150% at var(--from)); } }
 @keyframes nav-close { from { clip-path: circle(150% at var(--from)); } to { clip-path: circle(0 at var(--from)); } }
 @keyframes nav-link { from { opacity: 0; transform: translateY(22px); } }
-.nav-menu[open] :is(.nav-menu-links li, .nav-account) { animation: nav-link .5s var(--ease-out) .42s backwards; }
+.nav-menu[open] :is(.nav-menu-links li, .nav-account, .nav-account-menu) { animation: nav-link .5s var(--ease-out) .42s backwards; }
 .nav-menu[open] .nav-menu-links li:nth-child(1) { animation-delay: .12s; }
 .nav-menu[open] .nav-menu-links li:nth-child(2) { animation-delay: .17s; }
 .nav-menu[open] .nav-menu-links li:nth-child(3) { animation-delay: .22s; }
@@ -492,7 +522,6 @@ input[type=range] { accent-color: var(--accent); }
     margin-top: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
     color: var(--ink-2); font-size: 16px;
 }
-.results-head .new-search { flex-shrink: 0; margin-top: 30px; }
 
 /* Conditions: light ribbon + weather, in one card */
 .conditions {
@@ -694,10 +723,10 @@ input[type=range] { accent-color: var(--accent); }
         background: var(--surface-2); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 24px 24px;
         box-shadow: var(--shadow-lift);
     }
-    .tile.is-found .tile-more::before { border-color: var(--moss); }
+    :is(.tile, .trip-bird).is-found .tile-more::before { border-color: var(--moss); }
     .tile-more-in { min-height: 0; overflow: hidden; }
-    .tile:is(:hover, :has(:focus-visible)) { z-index: 3; }
-    .tile:is(:hover, :has(:focus-visible)) .tile-more {
+    :is(.tile, .trip-bird):is(:hover, :has(:focus-visible)) { z-index: 3; }
+    :is(.tile, .trip-bird):is(:hover, :has(:focus-visible)) .tile-more {
         grid-template-rows: 1fr; visibility: visible;
         transition: grid-template-rows .38s var(--ease-out) .1s, visibility 0s;   /* not for a pointer only passing */
     }
@@ -1408,9 +1437,16 @@ input[type=range] { accent-color: var(--accent); }
 .trip-hero .back-link { margin-bottom: 22px; }
 .trip-hero .lede { margin-top: 14px; }
 .trip-change { margin-top: 18px; }
-.trip-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 18px; }
+.trip-actions { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 18px; }
 .trip-actions .trip-change { margin-top: 0; }
-.trip-actions .trip-change[open] { flex-basis: 100%; order: 2; }   /* its form gets the room */
+.trip-actions .trip-change[open] { flex-basis: 100%; }   /* its form gets the room */
+/* Add a shoot stays to the right of the days button while its form is open */
+.trip-actions > .trip-change > summary { anchor-name: --trip-days; }
+@supports (anchor-name: --a) {
+    .trip-actions:has(> .trip-change[open]) > .trip-add {
+        position: absolute; position-anchor: --trip-days; top: anchor(top); left: calc(anchor(right) + 10px);
+    }
+}
 .trip-add { margin-top: 18px; }
 .trip-actions .trip-add { margin-top: 0; }
 .trip-add svg { width: 16px; height: 16px; flex: none; }
@@ -1443,8 +1479,25 @@ input[type=range] { accent-color: var(--accent); }
 .trip-all { margin-top: 18px; }
 
 .trip-birds { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin-top: 18px; }
-.trip-bird { display: flex; flex-direction: column; padding: 10px; background: var(--surface); border: 1px solid transparent; border-radius: 24px; }
+/* A trip's bird: the results page's card (.tile), with its marks and buttons */
+.trip-bird {
+    position: relative; z-index: 0; display: flex; flex-direction: column; padding: 10px;
+    background: var(--surface); border: 1px solid transparent; border-radius: 24px; transition: border-color .12s, background-color .12s;
+}
+.trip-bird:is(:hover, :has(:focus-visible)) { border-color: var(--line); background: var(--surface-2); }
 .trip-bird.is-found { border-color: rgba(181, 214, 143, .45); }
+.trip-bird.is-found:is(:hover, :has(:focus-visible)) { border-color: var(--moss); }
+.trip-bird .tile-more::before { inset: -18px -1px -8px; }   /* the card's padding, out to its edge */
+.trip-bird :is(.trip-found-mark, .trip-want-mark), .trip-bird.is-found .trip-want { display: none; }   /* over .tile-mark's own */
+.trip-bird.is-found .trip-found-mark, .trip-bird.is-wanted:not(.is-found) .trip-want-mark { display: inline-flex; }
+.trip-want-on, .trip-want-off { display: contents; }   /* the icon is the button's own */
+.trip-want:not(.is-saved) .trip-want-on, .trip-want.is-saved .trip-want-off { display: none; }
+/* No pointer to rest on a phone, and it's there the trip is used: the buttons show outright */
+@media not ((hover: hover) and (pointer: fine)) {
+    .trip-bird .tile-more { display: block; margin-top: auto; }
+    .trip-bird .tile-lists { padding: 0 0 2px; justify-content: flex-start; }
+    .trip-bird .tile-lists .list-btn { flex: 0 1 auto; padding: 0 14px; }
+}
 .trip-bird-link { display: block; color: var(--ink); text-decoration: none; border-radius: 16px; }
 .trip-bird-link .tile-photo { display: block; }
 .trip-bird-name { display: block; margin: 12px 8px 0; font-family: var(--serif); font-size: 24px; line-height: 1.1; }
@@ -1452,9 +1505,6 @@ input[type=range] { accent-color: var(--accent); }
 .trip-bird-link:hover .trip-bird-name { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
 .trip-bird-facts { list-style: none; display: grid; gap: 3px; margin: 8px 8px 14px; font-size: 14px; line-height: 1.4; color: var(--ink-2); }
 .trip-bird-facts b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.trip-mark { align-self: start; margin: auto 8px 8px; min-height: 40px; font-size: 14px; }
-.trip-mark:not(.is-found) svg { display: none; }
-.trip-mark:not(.is-found, :hover) { border-color: color-mix(in srgb, var(--ink-2) 45%, transparent); }
 .is-before .trip-mark { display: none; }   /* nothing to mark before the trip */
 .trip-unlikely { margin-top: 8px; }
 .trip-unlikely-list { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 4px 0 8px; list-style: none; }
@@ -1520,7 +1570,7 @@ input[type=range] { accent-color: var(--accent); }
     .trip-bird-link .tile-photo { grid-row: 1 / 4; aspect-ratio: 1; align-self: start; }
     .trip-bird-name { margin: 6px 4px 0 0; font-size: 22px; }
     .trip-bird-facts { margin: 6px 4px 10px 0; }
-    .trip-mark { margin: 0 0 6px; justify-self: start; }
+    .trip-bird .tile-more { grid-column: 2; }
     .trip-bird .tile-credit { font-size: 10px; padding: 16px 7px 6px; }
     .trip-outings { grid-template-columns: minmax(0, 1fr); }
 }
@@ -1571,9 +1621,8 @@ input[type=range] { accent-color: var(--accent); }
 .tile-want { color: var(--accent); }
 .found-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; color: var(--ink-2); }
 
-/* Results: Save trip beside New search */
+/* Results: Create trip and Add to trip */
 .results-actions { display: flex; flex-wrap: wrap; gap: 10px; flex-shrink: 0; margin-top: 30px; }
-.results-head .results-actions .new-search { margin-top: 0; }
 .save-trip svg { width: 16px; height: 16px; flex: none; }
 .save-trip.is-saved { border-color: var(--accent); color: var(--accent); }
 .save-trip.is-saved:hover { color: var(--accent-hover); }
@@ -1683,7 +1732,6 @@ input[type=range] { accent-color: var(--accent); }
     .moving-where .select { width: 100%; }
     .search-row:not(.search-pill) { flex-direction: column; }
     .results-head { flex-direction: column; gap: 4px; }
-    .results-head .new-search { margin-top: 12px; }
     .species-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .tile { border-radius: 20px; }
     .tile-link { padding: 6px; border-radius: 19px; }
@@ -2021,6 +2069,9 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
 .page :is(section, [id]) { scroll-margin-top: 20px; }
 .page .card > .heading[id] { scroll-margin-top: calc(var(--card-pad) + 20px); }   /* the card's edge, not its heading's */
 
+/* A bird's name with no link of its own (birds/bird_names.py): a faint dotted
+   line says its photo shows when the pointer rests on it */
+.bird-name { text-decoration: underline dotted rgba(201, 214, 207, .45); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* A look at the bird: its photo, while the pointer rests on its link (js/effects.js).
    Over maps (1000) and menus, under the page loader. */
 .bird-peek {
