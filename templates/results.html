@@ -75,7 +75,7 @@
             <button type="submit" class="btn btn-quiet save-trip">{% icon "bookmark" %}Create trip</button>
         </form>
         {% endif %}
-        <p class="sr-only" id="trip-said" role="status"></p>
+        <p class="trip-said" id="trip-said" role="status"></p>
     </div>
 </header>
 
@@ -126,12 +126,13 @@
         <p class="w-now">{{ weather.condition }}{% if weather.temperature_f is not None %}, <span class="num">{{ weather.temperature_f }}°F</span>{% endif %}</p>
         <span class="status status-{{ weather.photo_quality|lower }}">{{ weather.photo_quality }} for photography</span>
         <dl class="facts">
-            {% if weather.feels_like_f is not None %}<dt>Feels like</dt><dd>{{ weather.feels_like_f }}°F</dd>{% endif %}
-            <dt>Wind</dt><dd>{{ weather.wind_mph }} mph{% if weather.wind_direction %} {{ weather.wind_direction }}{% endif %}</dd>
+            {# Always the cloud and the rain; the rest only when it's out of the ordinary (weather.py) #}
             <dt>Cloud cover</dt><dd>{{ weather.cloud_cover }}%</dd>
             <dt>Chance of rain</dt><dd>{{ weather.rain_prob }}%</dd>
-            {% if weather.humidity is not None %}<dt>Humidity</dt><dd>{{ weather.humidity }}%</dd>{% endif %}
-            {% if weather.visibility_mi is not None %}<dt>Visibility</dt><dd>{{ weather.visibility_mi }} mi</dd>{% endif %}
+            {% if weather.shows.feels_like %}<dt>Feels like</dt><dd>{{ weather.feels_like_f }}°F</dd>{% endif %}
+            {% if weather.shows.wind %}<dt>Wind</dt><dd>{{ weather.wind_mph }} mph{% if weather.wind_direction %} {{ weather.wind_direction }}{% endif %}</dd>{% endif %}
+            {% if weather.shows.humidity %}<dt>Humidity</dt><dd>{{ weather.humidity }}%</dd>{% endif %}
+            {% if weather.shows.visibility %}<dt>Visibility</dt><dd>{{ weather.visibility_mi }} mi</dd>{% endif %}
         </dl>
         {% if weather.insights %}
         <ul class="tips">
@@ -173,7 +174,7 @@
         {# A pin on the search's own centre, the point the radius is measured from #}
         <a class="place-map-link" href="https://www.google.com/maps/search/?api=1&amp;query={{ lat }}%2C{{ lon }}" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 14.5s4.75-4.2 4.75-8a4.75 4.75 0 0 0-9.5 0c0 3.8 4.75 8 4.75 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="6.5" r="1.6" fill="currentColor"/></svg>Open in Google Maps<span class="sr-only"> (opens in a new tab)</span></a>
     </div>
-    <p class="place-status" id="place-status">Looking up this place…</p>
+    <p class="place-status waiting" id="place-status">Looking up this place…</p>
     <div class="place-body" id="place-body" hidden>
         <div class="place-main" id="place-main"></div>
         <div class="place-lands" id="place-lands" hidden></div>
@@ -583,6 +584,7 @@ document.addEventListener("DOMContentLoaded", function() {
         // Not disabled, which would drop the keyboard's focus
         var buttons = card.querySelectorAll(".tile-lists button");
         buttons.forEach(function(b) { b.setAttribute("aria-disabled", "true"); });
+        LeBird.busy(pressed, true);   // redrawn when it's saved
         fetch("{% url 'users:bird_update' 'SCI' %}".replace("SCI", encodeURIComponent(sci)), {
             method: "POST", body: data, credentials: "same-origin",
             headers: {"Accept": "application/json", "X-CSRFToken": document.querySelector('meta[name="csrf-token"]').content}
@@ -605,6 +607,7 @@ document.addEventListener("DOMContentLoaded", function() {
             })
             .catch(function() {
                 buttons.forEach(function(b) { b.removeAttribute("aria-disabled"); });
+                LeBird.busy(pressed, false);
                 var lists = card.querySelector(".tile-lists"), note = lists.querySelector(".tile-lists-note");
                 if (!note) note = lists.appendChild(LeBird.el("p", "tile-lists-note is-error"));
                 listsSaid.textContent = note.textContent = "Couldn't save that. Check your connection and try again.";
@@ -749,15 +752,21 @@ document.addEventListener("DOMContentLoaded", function() {
                 return LeBird.json(r);
             });
     }
+    function say(words) {   // shown, and read out; each new line fades in
+        said.classList.remove("is-new");
+        void said.offsetWidth;
+        said.textContent = words;
+        said.classList.add("is-new");
+    }
     function done(answer, button) {
         if (menu) menu.open = false;
         chooser.hidden = true;
-        var link = LeBird.el("a", "btn btn-quiet save-trip is-saved");
+        var link = LeBird.el("a", "btn btn-quiet save-trip is-saved is-new");
         link.href = answer.url;
         link.innerHTML = '{% icon "bookmark-filled" %}Open your trip plan';
         chooser.after(link);
         link.focus();
-        said.textContent = answer.said || "";
+        say(answer.said || "");
         if (!answer.undo_url) return;
         var undo = LeBird.el("button", "btn btn-quiet trip-undo", "Undo");
         undo.type = "button";
@@ -766,16 +775,19 @@ document.addEventListener("DOMContentLoaded", function() {
         undo.addEventListener("click", function() {
             clearTimeout(timer);
             undo.disabled = true;
+            LeBird.busy(undo, true);
             post(answer.undo_url, new FormData()).then(function() {
                 link.remove();
                 undo.remove();
                 chooser.hidden = false;
                 button.disabled = false;
+                LeBird.busy(button, false);
                 (menu ? menu.querySelector("summary") : button).focus();
-                said.textContent = "Undone. This search isn't on that trip any more.";
+                say("Undone. This search isn't on that trip any more.");
             }).catch(function() {
                 undo.disabled = false;
-                said.textContent = "Couldn't undo that. Check your connection and try again.";
+                LeBird.busy(undo, false);
+                say("Couldn't undo that. Check your connection and try again.");
             });
         });
     }
@@ -784,11 +796,13 @@ document.addEventListener("DOMContentLoaded", function() {
             e.preventDefault();
             var button = form.querySelector("button");
             button.disabled = true;
+            LeBird.busy(button, true);
             if (error) error.hidden = true;
             post(form.getAttribute("action"), new FormData(form))
                 .then(function(answer) { done(answer, button); })
                 .catch(function(problem) {
                     button.disabled = false;
+                    LeBird.busy(button, false);
                     if (problem && problem.said && error) { error.textContent = problem.said; error.hidden = false; }
                     else form.submit();   // the plain form, which comes back to this page
                 });

@@ -335,7 +335,7 @@
         if (state.chosen) q.box = Math.min(state.chosen.score, 1);
         results.setAttribute("aria-busy", "true");
         results.innerHTML = "";
-        results.appendChild(el("p", "pid-working", "Identifying…"));
+        results.appendChild(el("p", "pid-working waiting", "Identifying…"));
         post(IDENTIFY_URL + "?" + new URLSearchParams(q).toString(), state.crop, "image/png").then(function (data) {
             if (mine !== askSeq) return;
             show(data);
@@ -494,6 +494,7 @@
         var note = el("span", "form-status");
         btn.addEventListener("click", function () {
             btn.disabled = true;
+            LeBird.busy(btn, true);
             note.textContent = "";
             var day = dateInput.value || LeBird.today();
             var body = new URLSearchParams({action: "found", common_name: g.common, found_on: day, keep_earliest: "1"});
@@ -510,6 +511,7 @@
                     : "Added to your found birds, on " + s.found_on_text));
             }).catch(function () {
                 btn.disabled = false;
+                LeBird.busy(btn, false);
                 note.textContent = "That didn't save. Try again.";
             });
         });

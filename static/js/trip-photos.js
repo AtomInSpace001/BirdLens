@@ -93,6 +93,7 @@
         var over = files.length - MOST, seen = [], skipped = { day: 0, unreadable: 0, bird: 0 }, problem = null;
         files = files.slice(0, MOST);
         pick.classList.add("is-busy");
+        LeBird.busy(pick, true);
         input.disabled = true;
         answers.replaceChildren();
         for (var i = 0; i < files.length && !problem; i++) {
@@ -106,6 +107,7 @@
         }
         input.disabled = false;
         pick.classList.remove("is-busy");
+        LeBird.busy(pick, false);
         var notes = [];
         if (problem) notes.push(problem);
         if (skipped.day) notes.push(count(skipped.day, "photo") + " not taken on these days left out.");

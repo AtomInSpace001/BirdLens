@@ -117,11 +117,36 @@ window.LeBird = (function() {
         link.addEventListener("click", function(e) { e.preventDefault(); history.back(); });
     }
 
+    // A line saying what's loading: it shows a ring once it's taken 2.5 s (birdlens.css,
+    // "Waiting"), until its words change. Lines marked .waiting in a page's markup are
+    // watched from the start.
+    function wait(line) {
+        if (!line) return;
+        line.classList.add("waiting");
+        var watch = new MutationObserver(function() {
+            line.classList.remove("waiting");
+            watch.disconnect();
+        });
+        watch.observe(line, { childList: true, characterData: true, subtree: true });
+    }
+    if (typeof document !== "undefined") {   // not in the tests' Node, which has no page
+        document.addEventListener("DOMContentLoaded", function() {
+            document.querySelectorAll(".waiting").forEach(wait);
+        });
+    }
+    // A button (or list, or label) busy saving or loading: a ring after 2.5 s
+    function busy(thing, on) {
+        if (!thing) return;
+        if (on) thing.setAttribute("aria-busy", "true");
+        else thing.removeAttribute("aria-busy");
+    }
+
     return {
         MONTHS: ["January", "February", "March", "April", "May", "June", "July",
                  "August", "September", "October", "November", "December"],
         esc: esc, day: day, today: today, two: two, press: press, json: json, why: why, el: el,
-        checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl, backLink: backLink
+        checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl, backLink: backLink,
+        wait: wait, busy: busy
     };
 }());
 </script>

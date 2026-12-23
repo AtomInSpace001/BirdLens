@@ -112,7 +112,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     {% else %}
     <p class="best-place">Across the US: where and when it's likeliest. Pick a place to see its best weeks and time of day there.</p>
     {% endif %}
-    <p class="guide-status" id="best-status">Reading past years' eBird checklists…</p>
+    <p class="guide-status waiting" id="best-status">Reading past years' eBird checklists…</p>
     <dl class="best-facts" id="best-facts" hidden>
         {% if lat is None and places_anywhere %}
         <div class="best-row" id="best-place-row" hidden>
@@ -173,7 +173,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 {% if lat is None and places_anywhere %}
 <section class="card data-section where-to-go" id="where-to-go" aria-labelledby="where-to-go-h">
     <h2 class="heading" id="where-to-go-h">Where to go</h2>
-    <p class="guide-status" id="places-status">Ranking eBird hotspots across the US…</p>
+    <p class="guide-status waiting" id="places-status">Ranking eBird hotspots across the US…</p>
     <ol class="hotspots" id="places" hidden></ol>
     <button type="button" class="link-btn hotspots-more" id="places-more" aria-expanded="false" aria-controls="places" hidden></button>
 </section>
@@ -183,7 +183,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 {% if not sensitive %}
 <section class="card data-section season" id="season" aria-labelledby="season-h" data-nav="When to see it">
     <h2 class="heading" id="season-h">{% if wide_miles %}When to see it within {{ wide_miles }} miles{% elif lat is not None %}When to see it here{% else %}When to see it across the US{% endif %}</h2>
-    <p class="guide-status" id="season-status">Reading past years' eBird checklists…</p>
+    <p class="guide-status waiting" id="season-status">Reading past years' eBird checklists…</p>
     <div id="season-body" hidden>
         <p class="season-summary" id="season-summary"></p>
         <p class="season-trip" id="season-trip"></p>
@@ -216,7 +216,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 <section class="card data-section time-of-day" id="time" aria-labelledby="time-h" data-nav="Time of day">
     <h2 class="heading" id="time-h">What time of day</h2>
     {% if not sensitive %}
-    <p class="guide-status" id="time-status">Reading past years' eBird checklists…</p>
+    <p class="guide-status waiting" id="time-status">Reading past years' eBird checklists…</p>
     <div id="time-body" hidden>
         <p class="season-summary" id="time-summary"></p>
         <div class="tod-chart" id="tod-chart" tabindex="0" role="img" aria-describedby="time-help"></div>
@@ -238,7 +238,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 {% if lat is not None and not sensitive %}
 <section class="card data-section nearby" id="nearby" aria-labelledby="nearby-h">
     <h2 class="heading" id="nearby-h">Where nearby</h2>
-    <p class="guide-status" id="nearby-status">Reading past years' eBird checklists…</p>
+    <p class="guide-status waiting" id="nearby-status">Reading past years' eBird checklists…</p>
     <div id="nearby-body" hidden>
         <p class="nearby-lede" id="nearby-lede"></p>
         <div class="nearby-map" id="nearby-map"></div>
@@ -252,7 +252,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         </div>
     </div>
     <h3 class="subheading nearby-list-h">Hotspots where it's reported most</h3>
-    <p class="guide-status" id="hotspots-status">Reading past years' eBird checklists…</p>
+    <p class="guide-status waiting" id="hotspots-status">Reading past years' eBird checklists…</p>
     <ol class="hotspots" id="hotspots" hidden></ol>
     <button type="button" class="link-btn hotspots-more" id="hotspots-more" aria-expanded="false" aria-controls="hotspots" hidden></button>
     {% if roosting %}
@@ -279,7 +279,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 {# ── Listen ────────────────────────────────────────────────────────────────── #}
 <section class="card data-section listen" id="listen" aria-labelledby="listen-h">
     <h2 class="heading" id="listen-h">Listen</h2>
-    <p class="guide-status" id="listen-status">Finding recordings…</p>
+    <p class="guide-status waiting" id="listen-status">Finding recordings…</p>
     <ul class="sounds" id="sounds" hidden></ul>
     <div class="wiki-passage" id="wiki-voice" hidden></div>
     <p class="playback-note">Learn its voice before you go: most birds are heard before they're seen. Don't play recordings to call birds in, especially in spring and summer when they're nesting.</p>
@@ -984,15 +984,16 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         if (known) { go(known.lat, known.lon, known.name, known.kind); return; }
         goBtn.disabled = true;
         goBtn.textContent = "Finding…";
+        LeBird.busy(goBtn, true);
         Places.lookUp(q)
             .then(function(place) {
                 if (place) { go(place.lat, place.lon, place.name, place.kind); return; }
-                goBtn.disabled = false;
+                goBtn.disabled = false; LeBird.busy(goBtn, false);
                 goBtn.textContent = "Show";
                 status.textContent = "No US place matches “" + q + "”. Try a city, park or street address.";
             })
             .catch(function(e) {
-                goBtn.disabled = false;
+                goBtn.disabled = false; LeBird.busy(goBtn, false);
                 goBtn.textContent = "Show";
                 status.textContent = LeBird.why(e, "Couldn't reach the place search. Check your connection and try again.");
             });
@@ -1028,6 +1029,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
             data.append(button.name, button.value);
             var buttons = form.querySelectorAll("button");
             buttons.forEach(function(b) { b.disabled = true; });
+            LeBird.busy(button, true);   // redrawn when it's saved
             fetch(form.getAttribute("action"), {method: "POST", body: data, credentials: "same-origin",
                                 headers: {"Accept": "application/json"}})
                 .then(LeBird.json)
@@ -1040,6 +1042,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
                 })
                 .catch(function() {
                     buttons.forEach(function(b) { b.disabled = false; });
+                    LeBird.busy(button, false);
                     status.classList.add("is-error");
                     status.textContent = "Couldn't save that. Check your connection and try again.";
                 });

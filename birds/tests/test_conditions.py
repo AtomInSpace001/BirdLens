@@ -241,6 +241,8 @@ class GetWeatherTests(SimpleTestCase):
         self.assertEqual((result["temperature_f"], result["feels_like_f"]), (50, 45))
         self.assertEqual((result["wind_mph"], result["wind_direction"]), (6, "NE"))
         self.assertEqual(result["visibility_mi"], 10.0)
+        # A light wind, 81% humidity and clear air are ordinary; feeling 5 °F colder isn't
+        self.assertEqual(result["shows"], {"wind": False, "humidity": False, "visibility": False, "feels_like": True})
         self.assertEqual(result["photo_quality"], "Excellent")
         self.assertTrue(result["is_live"])
         self.assertIn("current", self.get.call_args.kwargs["params"])
@@ -259,6 +261,7 @@ class GetWeatherTests(SimpleTestCase):
         self.assertEqual(result["temperature_f"], 52)
         self.assertEqual((result["wind_mph"], result["wind_direction"]), (20, "W"))
         self.assertEqual(result["rain_prob"], 80)
+        self.assertTrue(result["shows"]["wind"])   # 20 mph
         self.assertEqual(result["photo_quality"], "Poor")
         self.assertFalse(result["is_live"])
 

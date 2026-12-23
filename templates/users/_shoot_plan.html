@@ -75,7 +75,7 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
             <div class="trip-day-head">
                 <h3 class="subheading"><span class="trip-day-name">{{ d.date|date:"l" }}</span> <span class="trip-day-date">{{ d.date|date:"F j" }}</span></h3>
                 {% if d.weather %}
-                <p class="trip-weather">{{ d.weather.condition }}{% if d.weather.temperature_f is not None %}, {{ d.weather.temperature_f }}&nbsp;°F{% endif %}, {{ d.weather.wind_direction }} wind {{ d.weather.wind_mph }}&nbsp;mph, {{ d.weather.rain_prob }}% chance of rain. {{ d.weather.photo_quality }} for photos.</p>
+                <p class="trip-weather">{{ d.weather.condition }}{% if d.weather.temperature_f is not None %}, {{ d.weather.temperature_f }}&nbsp;°F{% endif %},{% if d.weather.shows.wind %} {{ d.weather.wind_direction }} wind {{ d.weather.wind_mph }}&nbsp;mph,{% endif %} {{ d.weather.cloud_cover }}% cloud, {{ d.weather.rain_prob }}% chance of rain. {{ d.weather.photo_quality }} for photos.</p>
                 {% elif d.forecast_from %}
                 <p class="trip-weather">The forecast for this day starts on {{ d.forecast_from }}.</p>
                 {% endif %}

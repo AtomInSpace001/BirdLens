@@ -54,7 +54,7 @@
 {% if search %}
 <section class="quiz" id="quiz" aria-labelledby="quiz-h">
     <h2 class="sr-only" id="quiz-h">Quiz</h2>
-    <p class="guide-status" id="quiz-status" role="status">Finding the likely birds and their recordings. The first time for a place can take 10 to 20 seconds.</p>
+    <p class="guide-status waiting" id="quiz-status" role="status">Finding the likely birds and their recordings. The first time for a place can take 10 to 20 seconds.</p>
 
     {# Start: a button press, so the browser lets the first recording play #}
     <div class="quiz-card" id="quiz-start" hidden>
@@ -67,6 +67,7 @@
         <div class="quiz-progress">
             <span id="quiz-count" class="num"></span>
             <span id="quiz-score" class="muted num"></span>
+            <label class="quiz-cues"><input type="checkbox" id="quiz-cues" checked> Answer sounds</label>
         </div>
         <p class="quiz-prompt">Which bird is this?</p>
         <audio id="quiz-audio" controls preload="auto"></audio>
@@ -92,8 +93,9 @@
 
 <section class="card data-section" id="study" aria-labelledby="study-h" hidden>
     <h2 class="heading" id="study-h">Study the sounds</h2>
-    <p class="muted">The birds in this quiz, likeliest first. <span id="study-missed-note" hidden>The ones you missed are marked.</span></p>
+    <p class="muted" id="study-note">The birds in this quiz, likeliest first.</p>
     <ul class="study-list" id="study-list"></ul>
+    <button type="button" class="link-btn study-all" id="study-all" aria-expanded="false" aria-controls="study-list" hidden></button>
     <p class="playback-note">These recordings are for learning at home. Don't play them to call birds in, especially in spring and summer when they're nesting. <a href="{% url 'birds:learn_article' 'ethics' %}">Why</a>.</p>
 </section>
 {% endif %}
@@ -155,8 +157,38 @@
         if (played && played.catch) played.catch(function() {});  // the player is there if autoplay is refused
     }
 
+    // Answer sounds: two rising notes for right, one falling note for wrong. Made here,
+    // so there are no sound files; the switch turns them off, remembered in this browser.
+    var cues = document.getElementById("quiz-cues"), CUES_KEY = "lebird-quiz-cues", tones = null;
+    try { cues.checked = localStorage.getItem(CUES_KEY) !== "off"; } catch (e) {}
+    cues.addEventListener("change", function() {
+        try { localStorage.setItem(CUES_KEY, cues.checked ? "on" : "off"); } catch (e) {}
+    });
+    function cue(ok) {
+        var Context = window.AudioContext || window.webkitAudioContext;
+        if (!cues.checked || !Context) return;
+        tones = tones || new Context();   // made on a press, so the browser lets it play
+        if (tones.state === "suspended") tones.resume();
+        var start = tones.currentTime + .01;
+        // [pitch, when, pitch it falls to]
+        (ok ? [[660, 0], [990, .11]] : [[330, 0, 220]]).forEach(function(note) {
+            var at = start + note[1], length = ok ? .18 : .34;
+            var tone = tones.createOscillator(), level = tones.createGain();
+            tone.type = ok ? "sine" : "triangle";
+            tone.frequency.setValueAtTime(note[0], at);
+            if (note[2]) tone.frequency.exponentialRampToValueAtTime(note[2], at + length);
+            level.gain.setValueAtTime(0, at);
+            level.gain.linearRampToValueAtTime(.14, at + .015);
+            level.gain.exponentialRampToValueAtTime(.001, at + length);
+            tone.connect(level).connect(tones.destination);
+            tone.start(at);
+            tone.stop(at + length + .02);
+        });
+    }
+
     function answer(i) {
         var q = round[at], picked = q.choices[i], ok = picked === q.bird;
+        cue(ok);
         if (ok) right++;
         else missed[q.bird.scientific_name] = true;
         Array.prototype.forEach.call(choicesBox.children, function(btn, j) {
@@ -200,11 +232,14 @@
             '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p></div>";
     }
 
+    // The birds to study: after a round with misses, the ones missed (likeliest first),
+    // with the rest a press away; otherwise all of them
     function renderStudy() {
-        var anyMissed = false;
-        document.getElementById("study-list").innerHTML = birds.map(function(b) {
+        var gotWrong = birds.filter(function(b) { return missed[b.scientific_name]; });
+        var order = gotWrong.concat(birds.filter(function(b) { return !missed[b.scientific_name]; }));
+        var list = document.getElementById("study-list");
+        list.innerHTML = order.map(function(b) {
             var wasMissed = !!missed[b.scientific_name];
-            anyMissed = anyMissed || wasMissed;
             return '<li class="study-bird' + (wasMissed ? " is-missed" : "") + '">' +
                 (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="72" height="72" loading="lazy">' : '<span class="study-nophoto"></span>') +
                 '<div class="study-body"><p class="study-name"><a href="' + esc(b.detail_url) + '">' + esc(b.common_name) + "</a>" +
@@ -219,7 +254,15 @@
                     : "") +
                 "</div></li>";
         }).join("");
-        document.getElementById("study-missed-note").hidden = !anyMissed;
+        document.getElementById("study-note").textContent = gotWrong.length
+            ? (gotWrong.length === 1 ? "The bird you missed" : "The " + gotWrong.length + " birds you missed") +
+              ", to listen to again. The rest of the quiz's birds are under the button."
+            : "The birds in this quiz, likeliest first.";
+        // A fresh button each round, as fold gives it a press of its own
+        var old = document.getElementById("study-all"), button = old.cloneNode(false);
+        old.replaceWith(button);
+        LeBirdFx.fold(list, button, gotWrong.length || birds.length,
+                      { more: "Show all " + birds.length + " birds", less: "Show only the ones you missed" });
         document.getElementById("study").hidden = false;
     }
 
@@ -342,15 +385,16 @@
         if (known) { go(known.lat, known.lon, known.name, known.kind); return; }
         goBtn.disabled = true;
         goBtn.textContent = "Finding…";
+        LeBird.busy(goBtn, true);
         Places.lookUp(q)
             .then(function(place) {
                 if (place) { go(place.lat, place.lon, place.name, place.kind); return; }
-                goBtn.disabled = false;
+                goBtn.disabled = false; LeBird.busy(goBtn, false);
                 goBtn.textContent = "Start";
                 status.textContent = "No US place matches “" + q + "”. Try a city, park, county or state.";
             })
             .catch(function(e) {
-                goBtn.disabled = false;
+                goBtn.disabled = false; LeBird.busy(goBtn, false);
                 goBtn.textContent = "Start";
                 status.textContent = LeBird.why(e, "Couldn't reach the place search. Check your connection and try again.");
             });

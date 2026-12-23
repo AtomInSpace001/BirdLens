@@ -468,6 +468,39 @@ input[type=range] { accent-color: var(--accent); }
 .loader-note { color: var(--ink-2); font-size: 14px; }
 
 @keyframes bl-spin { to { transform: rotate(360deg); } }
+
+/* Waiting: anything still loading after 2.5 s says so with a turning ring, so a slow
+   answer never looks stuck (a quick one shows nothing).
+   - .waiting: a line saying what's loading ("Reading past years…"), until its words
+     change (LeBird.wait)
+   - .busy-zone[aria-busy="true"]: a list being replaced, dimmed under a ring
+   - a button or a picker's label with aria-busy="true" (LeBird.busy): saving, its
+     words making way for a ring */
+@keyframes lb-late { from { opacity: 0; } }
+@keyframes lb-mute { to { color: transparent; } }
+@keyframes lb-dim { to { opacity: .45; } }
+@keyframes lb-hide { to { opacity: 0; } }
+.waiting::before {
+    content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 10px; vertical-align: -2px;
+    border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor;
+    animation: bl-spin .8s linear infinite, lb-late .2s 2.5s backwards;
+}
+.busy-zone { position: relative; }
+.busy-zone[aria-busy="true"] > * { animation: lb-dim .2s 2.5s forwards; }
+.busy-zone[aria-busy="true"]::before {
+    content: ""; position: absolute; z-index: 2; top: 24px; left: 50%; width: 28px; height: 28px; margin-left: -14px;
+    border-radius: 50%; border: 3px solid color-mix(in srgb, var(--ink) 25%, transparent); border-top-color: var(--accent);
+    animation: bl-spin .8s linear infinite, lb-late .2s 2.5s backwards;
+}
+:is(button, .btn, label)[aria-busy="true"] { position: relative; animation: lb-mute .2s 2.5s forwards; }
+:is(button, .btn, label)[aria-busy="true"] > * { animation: lb-hide .2s 2.5s forwards; }   /* words with colours of their own, and icons */
+:is(button, .btn, label)[aria-busy="true"]::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -10px 0 0 -10px;
+    border-radius: 50%; border: 2px solid color-mix(in srgb, var(--spin, var(--ink)) 30%, transparent);
+    border-top-color: var(--spin, var(--ink));
+    animation: bl-spin .8s linear infinite, lb-late .2s 2.5s backwards;
+}
+.btn-primary { --spin: var(--on-accent); }
 .bl-spinner-sm {
     display: inline-block; width: 14px; height: 14px; border-radius: 50%;
     border: 2px solid rgba(31, 49, 46, .3); border-top-color: currentColor;
@@ -1238,7 +1271,10 @@ input[type=range] { accent-color: var(--accent); }
 }
 .quiz-card .btn { margin-top: 18px; }
 .quiz-card > p + p { margin-top: 8px; }
-.quiz-progress { display: flex; justify-content: space-between; gap: 12px; font-family: var(--mono); font-size: 13px; }
+.quiz-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-family: var(--mono); font-size: 13px; }
+.quiz-cues { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.quiz-cues input { width: 16px; height: 16px; accent-color: var(--accent); }
+.study-all { margin-top: 12px; }
 .quiz-prompt { margin-top: 14px; font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.1; }
 #quiz-audio { display: block; width: 100%; margin-top: 14px; }
 .quiz-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
@@ -1756,19 +1792,33 @@ input[type=range] { accent-color: var(--accent); }
     background: none; border: 0; border-radius: 10px; cursor: pointer;
 }
 .add-to-btn:hover, .add-to-btn:focus-visible { background: var(--surface-2); }
+/* The trip being added to stays lit while it saves, its words kept; a slow save's ring comes at its end */
+.add-to-btn[aria-busy="true"] { background: var(--surface-2); cursor: progress; padding-right: 42px; }
+.add-to-btn[aria-busy="true"], .add-to-btn[aria-busy="true"] > * { animation: none; }
+.add-to-btn[aria-busy="true"]::after { left: auto; right: 14px; margin: -10px 0 0; }
 .add-to-name { font-weight: 600; }
 .add-to-this { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 .add-to-when { font-size: 14px; color: var(--ink-2); }
 .add-to-effect { font-size: 13px; color: var(--accent); }
 /* A trip it can't go on: it says why, and can't be pressed */
-.add-to-btn:disabled { cursor: not-allowed; }
-.add-to-btn:disabled :is(.add-to-name, .add-to-when) { color: var(--ink-2); opacity: .7; }
-.add-to-btn:disabled .add-to-effect { color: var(--ink-2); }
-.add-to-btn:disabled:hover { background: none; }
+.add-to-btn:disabled:not([aria-busy]) { cursor: not-allowed; }
+.add-to-btn:disabled:not([aria-busy]) :is(.add-to-name, .add-to-when) { color: var(--ink-2); opacity: .7; }
+.add-to-btn:disabled:not([aria-busy]) .add-to-effect { color: var(--ink-2); }
+.add-to-btn:disabled:not([aria-busy]):hover { background: none; }
 .add-to-new { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .add-to-new .add-to-name { display: inline-flex; align-items: center; gap: 6px; }
 .add-to-new svg { width: 14px; height: 14px; flex: none; }
 .trip-undo { animation: fx-fade .3s ease backwards; }
+/* The menu drops in from its button; once added, the trip's link arrives, and a line says what was added */
+.add-to-trip[open] .add-to-panel { animation: fx-drop .22s var(--ease-out); }
+/* and fades out quickly on Close: the shared .4s fold (Motion, below) hid it only at its end, as it floats
+   over the page and has nothing to shrink, so it hung there fully shown */
+.add-to-trip::details-content { transition-duration: .15s; }
+.add-to-trip:not([open]) .add-to-panel { opacity: 0; transition: opacity .15s ease; }
+.save-trip.is-new { animation: fx-pop .3s var(--ease-out) backwards; }
+.trip-said { flex-basis: 100%; font-size: 14px; color: var(--ink-2); }
+.trip-said:empty { margin-top: -10px; }   /* no gap under the buttons until it says something */
+.trip-said.is-new { animation: fx-fade .4s ease backwards; }
 .add-to-error { padding: 8px 12px 10px; font-size: 14px; color: var(--ink-2); }
 /* On a phone the buttons wrap anywhere: the menu opens in the page, under them */
 @media (max-width: 760px) {
@@ -2366,6 +2416,12 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
         animation-duration: .01ms !important; animation-iteration-count: 1 !important;
         transition-duration: .01ms !important; scroll-behavior: auto !important;
         animation-delay: 0s !important;
+    }
+    /* Waiting still waits its 2.5 s, as a ring that doesn't turn */
+    .waiting::before, .busy-zone[aria-busy="true"]::before, .busy-zone[aria-busy="true"] > *,
+    :is(button, .btn, label)[aria-busy="true"], :is(button, .btn, label)[aria-busy="true"]::after,
+    :is(button, .btn, label)[aria-busy="true"] > * {
+        animation-delay: 2.5s !important;
     }
     @view-transition { navigation: none; }
 }

@@ -131,6 +131,7 @@
         data.append("action", on ? "save" : "unsave");
         data.append("common_name", common);
         button.setAttribute("aria-disabled", "true");   // not disabled, which would drop the keyboard's focus
+        LeBird.busy(button, true);
         fetch(CFG.markUrl.replace("SCI", encodeURIComponent(sci)), {
             method: "POST", body: data, credentials: "same-origin",
             headers: { "Accept": "application/json", "X-CSRFToken": LeBirdMarks.csrf() }
@@ -146,7 +147,7 @@
         }).catch(function() {
             if (!note) note = lists.appendChild(el("p", "tile-lists-note is-error"));
             said.textContent = note.textContent = "Couldn't save that. Check your connection and try again.";
-        }).then(function() { button.removeAttribute("aria-disabled"); });
+        }).then(function() { button.removeAttribute("aria-disabled"); LeBird.busy(button, false); });
     }
 
     window.addEventListener("online", send);

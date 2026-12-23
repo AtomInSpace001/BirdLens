@@ -225,7 +225,7 @@
     <section class="slider-section card" id="slider-section" style="display:none;" aria-labelledby="month-h">
         <div class="season-head">
             <h2 class="subheading" id="month-h">Seasonal view: <span id="month-label">—</span></h2>
-            <span id="loading-msg" class="loading-msg" style="display:none;">Loading…</span>
+            <span id="loading-msg" class="loading-msg waiting" style="display:none;">Loading…</span>
         </div>
         <input type="range" id="month-slider" min="1" max="12" value="6" aria-label="Month" />
         <div class="month-names" aria-hidden="true">
@@ -974,6 +974,7 @@ document.getElementById("panel-body").addEventListener("click", function(e) {
     if (retry) {
         retry.disabled = true;
         retry.textContent = "Trying again…";
+        LeBird.busy(retry, true);   // redrawn with the answer
         loadSeasonalData(parseInt(retry.getAttribute("data-month"), 10));
         return;
     }

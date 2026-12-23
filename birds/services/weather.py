@@ -25,6 +25,13 @@ FORECAST_DAYS = 7  # Open-Meteo forecasts today plus the next 6 days
 
 WINDY_MPH = 18        # at or above this, birds stay in cover (rated Poor)
 RAIN_LIKELY_PCT = 50  # chance of rain at which a shower is more likely than not
+# Temperature, cloud cover and the chance of rain always show. Wind, humidity,
+# visibility and feels-like show only when they're out of the ordinary for a shoot:
+NOTABLE_WIND_MPH = 12  # breezy: small birds get restless (generate_insights' tips start here)
+HUMID_PCT = 85         # muggy: a cold lens fogs over
+DRY_PCT = 25           # very dry air
+HAZY_MI = 6            # haze or fog softens distant birds
+FEELS_APART_F = 5      # feels-like this far from the temperature
 # The weather codes (WMO_LABEL) below
 FOG = (45, 48)
 DRIZZLE = 51           # from here up, something is falling
@@ -361,6 +368,13 @@ def _described(weather_code: int, cloud_cover: int, wind_kmh: float, wind_dir: i
         "humidity":       humidity,
         "rain_prob":      rain_prob,
         "visibility_mi":  vis_mi,
+        # Which of the others are worth showing
+        "shows": {
+            "wind":       wind_mph >= NOTABLE_WIND_MPH,
+            "humidity":   humidity is not None and (humidity >= HUMID_PCT or humidity <= DRY_PCT),
+            "visibility": vis_mi is not None and vis_mi < HAZY_MI,
+            "feels_like": feels_f is not None and temp_f is not None and abs(feels_f - temp_f) >= FEELS_APART_F,
+        },
         "weather_code":   weather_code,
         "photo_quality":  _photo_quality(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m),
         "is_live":        is_live,

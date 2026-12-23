@@ -146,6 +146,20 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
     def test_no_weather_note_when_the_forecast_loads(self):
         self.assertEqual(self.get().context["weather_note"], "")
 
+    def test_weather_always_shows_cloud_and_rain_and_the_rest_when_notable(self):
+        ordinary = self.get().content.decode()
+        for row in ("<dt>Cloud cover</dt>", "<dt>Chance of rain</dt>"):
+            self.assertIn(row, ordinary)
+        for row in ("<dt>Wind</dt>", "<dt>Humidity</dt>", "<dt>Visibility</dt>", "<dt>Feels like</dt>"):
+            self.assertNotIn(row, ordinary)
+        self.mocks["get_weather"].return_value = {
+            **WEATHER, "wind_mph": 23, "humidity": 95, "visibility_mi": 2.1, "feels_like_f": 38,
+            "shows": {"wind": True, "humidity": True, "visibility": True, "feels_like": True}}
+        notable = self.get()
+        for row in ("<dt>Wind</dt><dd>23 mph NE</dd>", "<dt>Humidity</dt><dd>95%</dd>",
+                    "<dt>Visibility</dt><dd>2.1 mi</dd>", "<dt>Feels like</dt><dd>38°F</dd>"):
+            self.assertContains(notable, row, html=True)
+
     def test_windy_forecast_demotes_the_best_times(self):
         self.mocks["get_weather"].return_value = {**WEATHER, "wind_mph": 23, "photo_quality": "Poor"}
         suggestions = self.get().context["shoot_suggestions"]

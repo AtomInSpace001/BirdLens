@@ -36,7 +36,7 @@
 <script src="{% static 'js/section-nav.js' %}" defer></script>
 {% if over %}{% include "users/_trip_found.html" %}{% endif %}
 <div id="trip-plan" aria-busy="true">
-    <p class="trip-loading" role="status">Choosing your birds, places and times…</p>
+    <p class="trip-loading waiting" role="status">Choosing your birds, places and times…</p>
     <div class="trip-birds" aria-hidden="true">{% for i in "123456" %}<div class="sk-tile"><div class="sk sk-photo"></div></div>{% endfor %}</div>
 </div>
 {% if not over %}{% include "users/_trip_found.html" %}{% endif %}

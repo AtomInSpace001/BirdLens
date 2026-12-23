@@ -50,6 +50,34 @@ function showLoader(msg, note) {
 window.addEventListener("pageshow", function(e) {
     if (e.persisted) document.getElementById("page-loader").classList.remove("visible");
 });
+// Any LeBird page still on its way 2.5 s after a click or a form says so. Not for a
+// link to another site or tab, a jump within this page, or a click a page's own
+// script has taken over (it shows its own).
+(function() {
+    var SLOW_MS = 2500, timer = null;
+    function slow() {
+        clearTimeout(timer);
+        timer = setTimeout(function() { showLoader("Loading…", "\u00a0"); }, SLOW_MS);
+    }
+    function stop() {
+        clearTimeout(timer);
+        document.getElementById("page-loader").classList.remove("visible");
+    }
+    document.addEventListener("click", function(e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var a = e.target.closest && e.target.closest("a[href]");
+        if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+        var to = new URL(a.href, location.href);
+        if (to.origin !== location.origin) return;
+        if (to.pathname === location.pathname && to.search === location.search) return;   // this page
+        slow();
+    });
+    document.addEventListener("submit", function(e) {
+        if (!e.defaultPrevented && (!e.target.target || e.target.target === "_self")) slow();
+    });
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("pageshow", function(e) { if (e.persisted) stop(); });
+}());
 // Effects ("Motion and effects" in birdlens.css): photos fade in once they have loaded
 document.documentElement.classList.add("fx-js");
 function fxShown(e) { if (e.target.tagName === "IMG") e.target.classList.add("fx-shown"); }

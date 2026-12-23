@@ -65,6 +65,7 @@ window.BirdLensPhotoPlace = function (id, onChange, words) {
         if (known) { use(known); return; }
         button.disabled = true;
         button.textContent = "Finding…";
+        LeBird.busy(button, true);
         Places.lookUp(q).then(function (place) {
             status.textContent = place ? "" : "No US place matches “" + q + "”. Try a city, park or street address.";
             if (place) { search.fill(place); use(place); }
@@ -73,6 +74,7 @@ window.BirdLensPhotoPlace = function (id, onChange, words) {
         }).then(function () {
             button.disabled = false;
             button.textContent = "Use";
+            LeBird.busy(button, false);
         });
     });
     none.addEventListener("click", function () { set(null); });
