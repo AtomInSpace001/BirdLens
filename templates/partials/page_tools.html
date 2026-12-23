@@ -49,7 +49,55 @@ window.LeBird = (function() {
         }
         return "Recorded by " + esc(s.recordist) + (s.place ? " in " + esc(s.place) : "") + ". " +
             (withPage ? link(s.page, s.catalogue) + ", " : "") +
-            (s.licence_url ? link(s.licence_url, s.licence) : esc(s.licence)) + ".";
+            (s.licence_url ? link(s.licence_url, s.licence) : esc(s.licence)) + "." +
+            (s.shortened ? " Shortened by LeBird." : "");   // the licences ask that changes be said
+    }
+    // A recording to play: its spectrogram, when LeBird has one, over the player. While it plays
+    // a line moves across the picture, and a press on the picture plays from there (below).
+    function soundPlayer(s, extra) {
+        return '<div class="sound-player">' +
+            (s.spectrogram ? '<div class="sound-spec"><img src="' + esc(s.spectrogram) +
+                '" alt="" width="400" height="100" loading="lazy"></div>' : "") +
+            '<audio controls preload="none" src="' + esc(s.file) + '"' + (extra || "") + "></audio></div>";
+    }
+    if (typeof document !== "undefined") {
+        // The line follows the sound, every frame while it plays
+        var playing = [];
+        function place(audio) {
+            var spec = audio.closest(".sound-player") && audio.closest(".sound-player").querySelector(".sound-spec");
+            if (spec && audio.duration) {
+                spec.style.setProperty("--at", Math.min(1, audio.currentTime / audio.duration));
+                spec.classList.add("is-placed");
+            }
+            if (spec) spec.classList.toggle("is-playing", !audio.paused);
+        }
+        function frame() {
+            playing.forEach(place);
+            if (playing.length) requestAnimationFrame(frame);
+        }
+        document.addEventListener("play", function(e) {
+            if (!(e.target instanceof HTMLAudioElement)) return;
+            if (playing.indexOf(e.target) < 0 && playing.push(e.target) === 1) requestAnimationFrame(frame);
+        }, true);
+        ["pause", "ended", "seeked", "emptied"].forEach(function(type) {
+            document.addEventListener(type, function(e) {
+                if (!(e.target instanceof HTMLAudioElement)) return;
+                if (type !== "seeked") playing = playing.filter(function(a) { return a !== e.target; });
+                if (type === "emptied") {
+                    var player = e.target.closest(".sound-player"), spec = player && player.querySelector(".sound-spec");
+                    if (spec) { spec.style.removeProperty("--at"); spec.classList.remove("is-playing", "is-placed"); }
+                } else place(e.target);
+            }, true);
+        });
+        document.addEventListener("click", function(e) {
+            var spec = e.target.closest && e.target.closest(".sound-spec");
+            var audio = spec && spec.parentNode.querySelector("audio");
+            if (!audio) return;
+            var at = (e.clientX - spec.getBoundingClientRect().left) / spec.offsetWidth;
+            function go() { audio.currentTime = Math.max(0, Math.min(1, at)) * audio.duration; audio.play(); }
+            if (audio.duration) go();
+            else { audio.preload = "auto"; audio.addEventListener("loadedmetadata", go, { once: true }); audio.load(); }
+        });
     }
 
     // "Plan a shoot here": the planner with the place, 2 miles and the day (today without
@@ -145,7 +193,8 @@ window.LeBird = (function() {
         MONTHS: ["January", "February", "March", "April", "May", "June", "July",
                  "August", "September", "October", "November", "December"],
         esc: esc, day: day, today: today, two: two, press: press, json: json, why: why, el: el,
-        checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl, backLink: backLink,
+        checklists: checklists, soundCredit: soundCredit, soundPlayer: soundPlayer, plannerUrl: plannerUrl,
+        backLink: backLink,
         wait: wait, busy: busy
     };
 }());

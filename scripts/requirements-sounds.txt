@@ -1,0 +1,14 @@
+# Only for scripts/build_sounds.py, in an environment of its own:
+#   python -m venv sounds-env
+#   sounds-env/Scripts/python -m pip install -r scripts/requirements-sounds.txt
+#   sounds-env/Scripts/python scripts/build_sounds.py
+# LeBird itself only serves the files it writes. birdnet (MIT) downloads BirdNET's
+# model (CC BY-NC-SA 4.0) from Zenodo on first use; av (BSD) brings ffmpeg's
+# libraries (LGPL) to read and write the audio. Pinned to the versions of the
+# measured build.
+birdnet==1.8.0
+ai-edge-litert==2.5.0
+av==19.1.0
+numpy==2.5.5
+pillow==13.0.0
+requests==2.34.2

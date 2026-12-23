@@ -50,6 +50,7 @@ class HermeticTestRunner(DiscoverRunner):
         self._data_patch = override_settings(
             BIRDLENS_DATA_DIR=self._empty_data_dir.name,
             PHOTO_ID_DIR=os.path.join(self._empty_data_dir.name, "photo_id"),
+            SOUNDS_DIR=os.path.join(self._empty_data_dir.name, "sounds"),
             VISITOR_MINUTE_LIMIT=10**9,   # every test is the same visitor
             VISITOR_HOUR_LIMIT=10**9,
             STORAGES={

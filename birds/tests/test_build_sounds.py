@@ -1,0 +1,186 @@
+"""scripts/build_sounds.py's parts that need neither BirdNET nor PyAV: the candidates it takes from
+iNaturalist and xeno-canto, how it scores and picks recordings, where it cuts a clip, and how it
+draws a spectrogram."""
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+from django.test import SimpleTestCase
+
+from birds.directory import all_birds
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "build_sounds.py"
+spec = importlib.util.spec_from_file_location("build_sounds", SCRIPT)
+build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build)
+
+LABEL = "Turdus migratorius_American Robin"
+
+
+def obs(id, licence="cc-by-nc", url="https://static.inaturalist.org/sounds/1.m4a", **more):
+    return {"id": id, "uri": f"https://www.inaturalist.org/observations/{id}", "place_guess": "Duvall, WA",
+            "user": {"login": "someone", "name": "A Recordist"},
+            "sounds": [{"file_url": url, "license_code": licence}], **more}
+
+
+def window(start, target=0.0, other=0.0, noise=0.0):
+    return {"start": start, "target": target, "other": other, "noise": noise}
+
+
+def candidate(score, recordist, confirmed=True):
+    return {"score": score, "recordist": recordist, "confirmed": confirmed}
+
+
+class CandidateTests(SimpleTestCase):
+    def test_every_bird_on_the_us_list(self):
+        birds = build.us_birds()
+        self.assertEqual({b["sci"] for b in birds}, {b.scientific_name for b in all_birds()})
+        self.assertIn({"sci": "Turdus migratorius", "common": "American Robin"}, birds)
+
+    def test_an_inaturalist_sound_keeps_its_credit_and_licence(self):
+        [c] = build.from_inaturalist([obs(5)])
+        self.assertEqual(c["key"], "inat-5")
+        self.assertEqual((c["recordist"], c["place"], c["catalogue"]), ("A Recordist", "Duvall, WA", "iNaturalist 5"))
+        self.assertEqual((c["licence"], c["licence_url"]),
+                         ("CC BY-NC 4.0", "https://creativecommons.org/licenses/by-nc/4.0/"))
+        self.assertEqual(build.inat_licence("cc0"), ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"))
+
+    def test_sounds_without_a_cc_licence_or_a_file_are_passed_over(self):
+        self.assertEqual(build.from_inaturalist([obs(1, licence=None), obs(2, url=None), obs(3, sounds=[])]), [])
+
+    def test_a_xeno_canto_recording_says_song_or_call(self):
+        [c] = build.from_xeno_canto([{"id": "9", "file": "https://xeno-canto.org/9/download", "rec": "B. Birder",
+                                      "loc": "Cape May", "cnt": "United States", "type": "song",
+                                      "lic": "//creativecommons.org/licenses/by-nc-sa/4.0/"}])
+        self.assertEqual((c["key"], c["label"], c["catalogue"], c["place"]),
+                         ("xc-9", "Song", "XC9", "Cape May, United States"))
+        self.assertEqual(c["licence"], "CC BY-NC-SA 4.0")
+
+    def test_no_derivatives_licences_are_kept_whole(self):
+        self.assertTrue(build.no_changes("CC BY-NC-ND 4.0"))
+        self.assertTrue(build.no_changes("CC BY-ND 4.0"))
+        self.assertFalse(build.no_changes("CC BY-NC-SA 4.0"))
+        self.assertFalse(build.no_changes("CC0"))
+
+
+class ScoringTests(SimpleTestCase):
+    def test_birdnets_windows_split_this_bird_others_and_noise(self):
+        [first, second] = build.segments([(0.0, LABEL, 0.9), (0.0, "Melospiza melodia_Song Sparrow", 0.4),
+                                          (3.0, "Engine_Engine", 0.6), (3.0, LABEL, 0.2)], LABEL)
+        self.assertEqual((first["target"], first["other"], first["noise"]), (0.9, 0.4, 0.0))
+        self.assertEqual((second["target"], second["noise"]), (0.2, 0.6))
+
+    def test_a_clear_recording_beats_a_noisy_one_birdnet_is_as_sure_of(self):
+        windows = [window(s, target=0.9) for s in (0, 3, 6, 9)]
+        clear, confirmed = build.score(windows, 12, clarity=50)
+        noisy, _ = build.score(windows, 12, clarity=22)
+        self.assertTrue(confirmed)
+        self.assertGreater(clear, 2 * noisy)
+
+    def test_louder_other_birds_and_engines_count_against_it(self):
+        alone, _ = build.score([window(s, target=0.9) for s in (0, 3, 6, 9)], 12, clarity=45)
+        crowded, _ = build.score([window(s, target=0.6, other=0.9) for s in (0, 3, 6, 9)], 12, clarity=45)
+        noisy, _ = build.score([window(s, target=0.9, noise=0.8) for s in (0, 3, 6, 9)], 12, clarity=45)
+        self.assertLess(crowded, alone)
+        self.assertLess(noisy, alone)
+
+    def test_a_few_seconds_counts_for_less(self):
+        short, _ = build.score([window(0, target=0.9)], 2, clarity=45)
+        longer, _ = build.score([window(s, target=0.9) for s in (0, 3, 6)], 9, clarity=45)
+        self.assertLess(short, longer)
+
+    def test_unheard_by_birdnet_it_is_unconfirmed_and_judged_on_its_background(self):
+        value, confirmed = build.score([window(0, target=0.2)], 10, clarity=50)
+        self.assertFalse(confirmed)
+        self.assertGreater(value, 0)
+        self.assertEqual(build.score([], 10, clarity=50)[1], False)
+
+    def test_three_confirmed_first_from_different_recordists(self):
+        picked = build.pick([candidate(0.9, "A"), candidate(0.8, "A"), candidate(0.7, "B"),
+                             candidate(0.95, "C", confirmed=False), candidate(0.6, "D")])
+        self.assertEqual([(c["score"], c["recordist"]) for c in picked], [(0.9, "A"), (0.7, "B"), (0.6, "D")])
+
+    def test_poor_ones_are_left_out_unless_nothing_is_better(self):
+        self.assertEqual(len(build.pick([candidate(0.6, "A"), candidate(0.1, "B")])), 1)
+        self.assertEqual([c["score"] for c in build.pick([candidate(0.1, "A"), candidate(0.05, "B")])], [0.1])
+        self.assertEqual(build.pick([candidate(0, "A")]), [])
+
+    def test_the_clip_starts_where_the_bird_is_clearest(self):
+        windows = [window(s, target=0.9 if 30 <= s < 50 else 0.1) for s in range(0, 90, 3)]
+        start = build.clearest_window(windows, 90)
+        self.assertTrue(28 <= start <= 31, start)
+        self.assertEqual(build.clearest_window(windows, 15), 0.0)   # shorter than a clip: from the start
+
+    def test_lengths_read_as_minutes_and_seconds(self):
+        self.assertEqual((build.length_text(9.6), build.length_text(84)), ("0:10", "1:24"))
+
+
+class BudgetTests(SimpleTestCase):
+    """Downloads stay well inside iNaturalist's limits on media (5 GB an hour, 24 GB a day)."""
+
+    def setUp(self):
+        self.now, self.slept = 0.0, []
+        self.fetcher = build.Fetcher(clock=lambda: self.now, sleep=self.sleep)
+
+    def sleep(self, seconds):
+        self.slept.append(round(seconds))
+        self.now += seconds
+
+    def test_an_hours_share_then_a_wait(self):
+        gb = 1 << 30
+        self.fetcher.within_budget(gb)
+        self.fetcher.counted(gb)
+        self.now = 600
+        self.fetcher.within_budget(gb)   # 2 GB in the hour: still room
+        self.fetcher.counted(gb)
+        self.assertEqual(self.slept, [])
+        self.now = 1200
+        self.fetcher.within_budget(gb)   # a third would pass 2 GB: wait until the first is an hour old
+        self.assertEqual(self.slept, [2401])
+        self.assertLessEqual(build.HOURLY_BYTES, 5 << 30)
+
+    def test_a_run_stops_at_its_share(self):
+        self.fetcher.total = build.RUN_BYTES - 10
+        with self.assertRaises(build.OutOfBudget):
+            self.fetcher.within_budget(build.MAX_DOWNLOAD)
+        self.assertLess(build.RUN_BYTES, 24 << 30)
+
+
+class SpectrogramTests(SimpleTestCase):
+    def test_a_whistle_shows_as_a_bright_line_at_its_pitch(self):
+        rate = 44100
+        t = np.arange(rate * 2) / rate
+        # Whistled for a third of each half second, as a song comes and goes (one held all through
+        # would count as hum)
+        on = (t % 0.5) < 0.17
+        audio = 0.5 * np.sin(2 * np.pi * 4000 * t) * on + 0.001 * np.random.default_rng(1).standard_normal(len(t))
+        image = build.spectrogram_image(audio.astype(np.float32), rate)
+        self.assertEqual(image.size, build.SPEC_SIZE)
+        column = np.asarray(image.convert("L"))[:, 30]   # during the first whistle
+        brightest = int(column.argmax())   # rows count down from the top
+        expected = (1 - (4000 / build.SPEC_TOP_HZ) ** build.SPEC_STRETCH) * (build.SPEC_SIZE[1] - 1)
+        self.assertLess(abs(brightest - expected), 4)
+        self.assertLess(np.median(column), 80)   # the rest stays the card's dark colour
+
+    def test_a_tone_all_the_way_through_is_hum_and_turned_down(self):
+        rate = 44100
+        t = np.arange(rate * 2) / rate
+        whistles = 0.3 * np.sin(2 * np.pi * 3000 * t) * ((t % 0.5) < 0.17)
+        hum = 0.3 * np.sin(2 * np.pi * 6000 * t)
+        image = np.asarray(build.spectrogram_image((whistles + hum).astype(np.float32), rate).convert("L"))
+        row = lambda hz: int(round((1 - (hz / build.SPEC_TOP_HZ) ** build.SPEC_STRETCH) * (build.SPEC_SIZE[1] - 1)))  # noqa: E731
+        self.assertGreater(image[row(3000), 30], image[row(6000), 30] + 60)
+
+    def test_low_voices_get_room(self):
+        # An owl's 400 Hz hoot sits about a tenth of the way up, not in the bottom few pixels
+        self.assertGreater((400 / build.SPEC_TOP_HZ) ** build.SPEC_STRETCH, 0.09)
+
+    def test_a_noisy_recording_has_less_clarity(self):
+        rate = 44100
+        rng = np.random.default_rng(2)
+        t = np.arange(rate * 3) / rate
+        song = np.sin(2 * np.pi * 3000 * t) * (np.sin(2 * np.pi * 2 * t) > 0)
+        clean = build.clarity_db((song + 0.001 * rng.standard_normal(len(t))).astype(np.float32), rate)
+        noisy = build.clarity_db((song + 0.3 * rng.standard_normal(len(t))).astype(np.float32), rate)
+        self.assertGreater(clean, 45)
+        self.assertLess(noisy, 30)

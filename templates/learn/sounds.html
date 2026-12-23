@@ -70,7 +70,10 @@
             <label class="quiz-cues"><input type="checkbox" id="quiz-cues" checked> Answer sounds</label>
         </div>
         <p class="quiz-prompt">Which bird is this?</p>
-        <audio id="quiz-audio" controls preload="auto"></audio>
+        <div class="sound-player">
+            <div class="sound-spec" id="quiz-spec" hidden><img id="quiz-spec-img" alt="" width="400" height="100"></div>
+            <audio id="quiz-audio" controls preload="auto"></audio>
+        </div>
         <p class="sound-credit" id="quiz-credit"></p>
         <div class="quiz-choices" id="quiz-choices" role="group" aria-label="Answers"></div>
         <div class="quiz-answer" id="quiz-answer" role="status" aria-live="polite" hidden></div>
@@ -147,6 +150,10 @@
         document.getElementById("quiz-count").textContent = "Question " + (at + 1) + " of " + round.length;
         document.getElementById("quiz-score").textContent = at ? right + " right so far" : "";
         audio.src = q.sound.file;
+        // Its spectrogram, when LeBird has one: the sound's shape, which shows how it goes, not whose it is
+        var spec = document.getElementById("quiz-spec");
+        spec.hidden = !q.sound.spectrogram;
+        if (q.sound.spectrogram) document.getElementById("quiz-spec-img").src = q.sound.spectrogram;
         document.getElementById("quiz-credit").innerHTML = LeBird.soundCredit(q.sound, false);
         choicesBox.innerHTML = q.choices.map(function(b, i) {
             return '<button type="button" class="quiz-choice" data-i="' + i + '">' + esc(b.common_name) + "</button>";
@@ -228,7 +235,7 @@
     }
     function studySound(s) {
         return '<div class="study-sound">' + (kind(s) ? '<span class="small">' + esc(kind(s)) + "</span>" : "") +
-            '<audio controls preload="none" src="' + esc(s.file) + '"></audio>' +
+            LeBird.soundPlayer(s) +
             '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p></div>";
     }
 

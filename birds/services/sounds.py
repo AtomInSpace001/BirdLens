@@ -1,13 +1,20 @@
-"""Recordings of a bird's song and calls for its species page.
+"""Recordings of a bird's song and calls for its species page and the sound quiz.
 
-From xeno-canto (labelled song/call, graded A-E) when XENO_CANTO_API_KEY is
-set; otherwise, or when xeno-canto fails, from iNaturalist observations
-with sounds. The key stays on the server: answers carry only the file and
-page links, the recordist and the licence.
+First from LeBird's own (scripts/build_sounds.py, in SOUNDS_DIR): three a bird,
+chosen with BirdNET for a clear voice, cut to their clearest 20 seconds, each
+with a spectrogram, served from LeBird itself. A bird not there yet comes from
+xeno-canto (labelled song/call, graded A-E) when XENO_CANTO_API_KEY is set;
+otherwise, or when xeno-canto fails, from iNaturalist observations with sounds.
+The key stays on the server: answers carry only the file and page links, the
+recordist and the licence.
 """
+import json
 import re
+import threading
+from pathlib import Path
 
 from django.conf import settings
+from django.urls import reverse
 
 from core.lookups import LookupCache, get_json
 
@@ -31,6 +38,9 @@ def get_sounds(scientific_name: str) -> dict | None:
     sound {"label", "file", "page", "recordist", "place", "licence",
     "licence_url", "length"}, or None when neither source has any.
     """
+    own = _from_library(scientific_name)
+    if own:
+        return own
     key = settings.XENO_CANTO_API_KEY
     if key:
         sounds = _lookups.lookup(("xeno-canto", scientific_name), _xeno_canto, scientific_name, key)
@@ -40,6 +50,59 @@ def get_sounds(scientific_name: str) -> dict | None:
     if sounds:
         return {"source": "iNaturalist", "sounds": sounds}
     return None
+
+
+# ── LeBird's own ─────────────────────────────────────────────────────────────
+
+_library = {"mtime": None, "birds": {}, "files": frozenset()}
+_library_lock = threading.Lock()
+
+
+def _library_birds() -> dict:
+    """sounds.json's birds, read again whenever the file changes; {} without one."""
+    path = Path(settings.SOUNDS_DIR) / "sounds.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return {}
+    with _library_lock:
+        if _library["mtime"] != mtime:
+            try:
+                birds = json.loads(path.read_text(encoding="utf-8")).get("birds") or {}
+            except (OSError, ValueError):
+                birds = {}
+            files = {s.get(k) for kept in birds.values() for s in kept for k in ("file", "spectrogram")}
+            _library.update(mtime=mtime, birds=birds, files=frozenset(f for f in files if f))
+        return _library["birds"]
+
+
+def library_file(name: str) -> Path | None:
+    """The path of one of the library's files, by its name in sounds.json; None for any other name."""
+    _library_birds()
+    if name not in _library["files"]:
+        return None
+    return Path(settings.SOUNDS_DIR) / name
+
+
+def _from_library(scientific_name: str) -> dict | None:
+    kept = _library_birds().get(scientific_name)
+    if not kept:   # not built yet, or the build found nothing clear enough: ask the sites
+        return None
+    sounds = [{
+        "label": s.get("label") or "Recording",
+        "file": reverse("birds:sound_file", args=[s["file"]]),
+        "spectrogram": reverse("birds:sound_file", args=[s["spectrogram"]]) if s.get("spectrogram") else "",
+        "page": s["page"],
+        "recordist": s.get("recordist") or "Unknown recordist",
+        "place": s.get("place") or "",
+        "catalogue": s.get("catalogue") or "",
+        "licence": s.get("licence") or "",
+        "licence_url": s.get("licence_url") or "",
+        "length": s.get("length") or "",
+        "shortened": bool(s.get("shortened")),
+    } for s in kept[:MAX_SOUNDS]]
+    sources = sorted({s.get("source") or "iNaturalist" for s in kept[:MAX_SOUNDS]})
+    return {"source": " and ".join(sources), "sounds": sounds, "picked": True}
 
 
 # ── xeno-canto ───────────────────────────────────────────────────────────────

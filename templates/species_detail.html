@@ -850,12 +850,13 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         result.sounds.forEach(function(s) {
             html += '<li class="sound"><p class="sound-head"><span class="sound-label">' + esc(s.label) + "</span>" +
                 (s.length ? ' <span class="muted num">' + esc(s.length) + "</span>" : "") + "</p>" +
-                '<audio controls preload="none" src="' + esc(s.file) + '"></audio>' +
+                LeBird.soundPlayer(s) +
                 '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p></li>";
         });
         var list = show("sounds", true);
         list.innerHTML = html;
-        status.textContent = "Recordings from " + result.source + ".";
+        status.textContent = "Recordings from " + result.source +
+            (result.picked ? ", picked by LeBird for a clear voice." : ".");
         status.classList.add("sound-source");
     }
 

@@ -146,6 +146,7 @@ class WhichPagesTests(SimpleTestCase):
         "birds:home", "birds:bird_index", "birds:migration", "birds:learn", "birds:ear_training", "birds:news_headlines",
         "birds:learn_article", "birds:map", "birds:species_ebird", "locations:suggest",
         "photo_id:identify", "photo_id:find", "photo_id:identify_photo", "photo_id:rank", "photo_id:sort", "photo_id:model_file",
+        "birds:sound_file",
     }
 
     def test_every_page_that_works_hard_is_limited(self):

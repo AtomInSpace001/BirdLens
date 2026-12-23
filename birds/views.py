@@ -1,20 +1,23 @@
 import logging
+import re
 import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from django.core.cache import cache
-from django.http import Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.cache import patch_cache_control
 from django.views.decorators.cache import cache_control
 from django.views.decorators.gzip import gzip_page
+from django.views.decorators.http import require_safe
 
 import requests
 
@@ -46,7 +49,7 @@ from birds.field_guide import (
 from birds.photo_advice import START, for_birds, for_day, shoot_subjects
 from birds.services.news import get_headlines
 from birds.services.solar import get_sun_times
-from birds.services.sounds import get_sounds
+from birds.services.sounds import get_sounds, library_file
 from birds.services.weather import (
     FORECAST_DAYS,
     get_light_suggestions,
@@ -1473,6 +1476,52 @@ def ear_training_data_view(request):
         "choices": learn.QUIZ_CHOICES,
         "enough": len(birds) >= learn.QUIZ_CHOICES,
     })
+
+
+SOUND_TYPES = {".m4a": "audio/mp4", ".webp": "image/webp"}
+
+
+def _byte_range(header: str, size: int):
+    """(first, last) bytes asked for by a Range header such as "bytes=0-1" or "bytes=500-";
+    None when there's no single range to answer; "unsatisfiable" past the end."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header.strip())
+    if not match or match.groups() == ("", ""):
+        return None
+    first, last = match.groups()
+    if first == "":   # the last N bytes
+        first, last = max(0, size - int(last)), size - 1
+    else:
+        first, last = int(first), min(int(last), size - 1) if last else size - 1
+    if first >= size or first > last:
+        return "unsatisfiable"
+    return first, last
+
+
+@require_safe
+def sound_file_view(request, name):
+    """One of LeBird's own recordings (.m4a) or its spectrogram (.webp), by its name in
+    sounds.json; nothing else in the folder. Kept for good: a recording's name never changes.
+    Answers range requests, which Safari needs before it will play audio."""
+    path = library_file(name)
+    content_type = SOUND_TYPES.get(Path(name).suffix)
+    if path is None or content_type is None or not path.is_file():
+        raise Http404("No such recording")
+    size = path.stat().st_size
+    wanted = _byte_range(request.headers.get("Range", ""), size)
+    if wanted == "unsatisfiable":
+        response = HttpResponse(status=416)
+        response["Content-Range"] = f"bytes */{size}"
+    elif wanted:
+        first, last = wanted
+        with open(path, "rb") as f:
+            f.seek(first)
+            response = HttpResponse(f.read(last - first + 1), status=206, content_type=content_type)
+        response["Content-Range"] = f"bytes {first}-{last}/{size}"
+    else:
+        response = FileResponse(open(path, "rb"), content_type=content_type)
+    response["Accept-Ranges"] = "bytes"
+    response["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 
 
 # ── Map page ─────────────────────────────────────────────────────────────────

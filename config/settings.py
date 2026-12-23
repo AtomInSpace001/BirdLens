@@ -329,6 +329,11 @@ BIRDLENS_DATA_DIR = os.environ.get("BIRDLENS_DATA_DIR") or str(Path.home() / "Bi
 # first use (about 360 MB more in use, 440 MB committed) and identifies
 # PHOTO_ID_PARALLEL photos at a time, each on PHOTO_ID_THREADS threads.
 PHOTO_ID_DIR = os.environ.get("PHOTO_ID_DIR") or str(Path(BIRDLENS_DATA_DIR) / "photo_id")
+
+# LeBird's own recordings from scripts/build_sounds.py: three a bird, chosen for a clear
+# voice, each with its spectrogram, listed in sounds.json. Birds it doesn't have yet are
+# looked up on xeno-canto or iNaturalist as before.
+SOUNDS_DIR = os.environ.get("SOUNDS_DIR") or str(Path(BIRDLENS_DATA_DIR) / "sounds")
 PHOTO_ID_THREADS = int(os.environ.get("PHOTO_ID_THREADS", "2"))
 PHOTO_ID_PARALLEL = int(os.environ.get("PHOTO_ID_PARALLEL", "1"))
 # Per person (or address) and hour: photos the server runs the models on, and

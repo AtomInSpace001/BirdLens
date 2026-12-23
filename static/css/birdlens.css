@@ -1104,6 +1104,22 @@ input[type=range] { accent-color: var(--accent); }
 .sound-head { display: flex; gap: 8px; align-items: baseline; }
 .sound-label { font-weight: 600; }
 .sound audio { display: block; width: 100%; margin-top: 10px; }
+/* A recording's spectrogram (scripts/build_sounds.py), drawn in the card's colours, over its player:
+   a line crosses it as it plays, and a press plays from there (LeBird.soundPlayer) */
+.sound-player { margin-top: 10px; }
+.sound .sound-player audio { margin-top: 0; }
+.sound-spec:not([hidden]) + audio { margin-top: 6px; }
+.sound-spec {
+    --at: 0;   /* how far it has played, 0 to 1, set as it plays */
+    position: relative; overflow: hidden; cursor: pointer;
+    border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+}
+.sound-spec img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 1; }
+.sound-spec::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--at) * 100%); width: 2px; margin-left: -1px;
+    background: var(--ink); box-shadow: 0 0 6px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .2s;
+}
+.sound-spec.is-placed::after { opacity: .9; }   /* once played or pressed, until the player empties */
 .sound-credit { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
 .guide-status.sound-source { font-size: 14px; }
 .playback-note {
@@ -1276,7 +1292,8 @@ input[type=range] { accent-color: var(--accent); }
 .quiz-cues input { width: 16px; height: 16px; accent-color: var(--accent); }
 .study-all { margin-top: 12px; }
 .quiz-prompt { margin-top: 14px; font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.1; }
-#quiz-audio { display: block; width: 100%; margin-top: 14px; }
+.quiz-card .sound-player { margin-top: 14px; }
+#quiz-audio { display: block; width: 100%; }
 .quiz-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
 .quiz-choice {
     min-height: 56px; padding: 10px 20px; text-align: left; font-size: 16px; font-weight: 700; cursor: pointer;
@@ -1308,7 +1325,8 @@ input[type=range] { accent-color: var(--accent); }
 .study-name a:hover { color: var(--accent-hover); }
 .study-when { margin-top: 2px; font-size: 14px; font-weight: 600; }
 .study-sound { margin-top: 10px; }
-.study-sound audio { display: block; width: 100%; max-width: 420px; margin-top: 4px; }
+.study-sound .sound-player { max-width: 420px; margin-top: 4px; }
+.study-sound audio { display: block; width: 100%; }
 .study-more { margin-top: 10px; }
 .study-more summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 /* Coral text is too faint on a tile, so the word stays in ink and the outline carries the colour */
