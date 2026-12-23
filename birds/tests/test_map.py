@@ -72,7 +72,7 @@ class MapPageTests(SimpleTestCase):
         self.assertIn("if (trip) q.trip = trip;", planner)
         self.assertIn('<a class="hs-pop-link" href="\' + esc(LeBird.plannerUrl(h.locName, h.lat, h.lng)) + \'">'
                       "Plan a shoot here</a>", self.html)
-        self.assertNotIn(reverse("birds:results"), self.html)
+        self.assertNotIn(reverse("birds:results") + "?", self.html)   # no link to a search's results
 
     def test_the_species_group_filters_the_hotspots(self):
         change = self.html.split('groupMenu.addEventListener("change"', 1)[1][:120]

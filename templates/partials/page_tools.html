@@ -61,11 +61,67 @@ window.LeBird = (function() {
         return "{% url 'birds:home' %}?" + new URLSearchParams(q).toString();
     }
 
+    // Each page notes its title in this tab, so a Back link on the next page can name it
+    var TITLE_KEY = "lebird-title:";
+    try { sessionStorage.setItem(TITLE_KEY + location.pathname + location.search, document.title.replace(/ — LeBird$/, "")); }
+    catch (e) {}   // storage refused: Back links say less
+    function titleOf(url) {
+        try { return sessionStorage.getItem(TITLE_KEY + url.pathname + url.search); } catch (e) { return null; }
+    }
+    // Which paths a rule is for: one page, the pages under one, or those of one kind
+    // (sample's hole, where a bird's name or a trip's number goes)
+    function exact(path) { return function(p) { return p === path; }; }
+    function under(path) { return function(p) { return p.indexOf(path) === 0; }; }
+    function like(sample, hole, fill) {
+        var parts = sample.split(hole).map(function(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); });
+        var re = new RegExp("^" + parts.join(fill) + "$");
+        return function(p) { return re.test(p); };
+    }
+    function says(words) { return function() { return words; }; }
+    // The pages worth going back to, and what to call each. Any other (signing in,
+    // say) isn't: there a Back link keeps its own page.
+    var BACK_TO = [
+        [exact("{% url 'birds:home' %}"), says("Back to Plan a shoot")],
+        [exact("{% url 'birds:results' %}"), function(from) {
+            return "Back to birds near " + (from.searchParams.get("display_name") || "your search");
+        }],
+        [exact("{% url 'birds:bird_index' %}"), says("Back to Birds")],
+        [exact("{% url 'birds:map' %}"), says("Back to the hotspot map")],
+        [exact("{% url 'birds:migration' %}"), says("Back to Migration")],
+        [like("{% url 'birds:species_migration' 'SCI' %}", "SCI", "[^/]+"), says("Back to the migration map")],
+        [like("{% url 'birds:species_detail' 'SCI' %}", "SCI", "[^/]+"), function(from) {
+            var title = titleOf(from);
+            return title ? "Back to " + title : "Back";
+        }],
+        [exact("{% url 'birds:ear_training' %}"), says("Back to the sound quiz")],
+        [under("{% url 'birds:learn' %}"), says("Back to Learn")],
+        [under("{% url 'photo_id:identify' %}"), says("Back to Photo ID")],
+        [like("{% url 'users:trip' 0 %}", "0", "\\d+"), says("Back to your trip")],
+        [exact("{% url 'users:account' %}"), says("Back to your account")]
+    ];
+    // A Back link: back to the LeBird page this one was opened from, saying which. It
+    // keeps its own link when there's no such page to go back to: none before it, a tab
+    // with no history, a page not in BACK_TO, or one skip(path) says would only lead
+    // back here. From the page it links to anyway, it keeps its own words.
+    function backLink(link, skip) {
+        if (!link || history.length < 2) return;
+        var from;
+        try { from = new URL(document.referrer); } catch (e) { return; }
+        if (from.origin !== location.origin || from.href === location.href) return;
+        if (skip && skip(from.pathname)) return;
+        if (from.pathname !== new URL(link.getAttribute("href"), location.href).pathname) {
+            var rule = BACK_TO.filter(function(r) { return r[0](from.pathname); })[0];
+            if (!rule) return;
+            link.textContent = rule[1](from);
+        }
+        link.addEventListener("click", function(e) { e.preventDefault(); history.back(); });
+    }
+
     return {
         MONTHS: ["January", "February", "March", "April", "May", "June", "July",
                  "August", "September", "October", "November", "December"],
         esc: esc, day: day, today: today, two: two, press: press, json: json, why: why, el: el,
-        checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl
+        checklists: checklists, soundCredit: soundCredit, plannerUrl: plannerUrl, backLink: backLink
     };
 }());
 </script>

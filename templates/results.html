@@ -2,6 +2,10 @@
 {% load static %}
 {% block title %}Birds near {{ display_name }} — LeBird{% endblock %}
 
+{% block head %}
+{% include "partials/map_head.html" %}
+{% endblock %}
+
 {% block content %}
 {% if error %}
 <h1 class="title">This search is missing a place</h1>
@@ -12,7 +16,7 @@
 {# ── Heading ─────────────────────────────────────────────────────────────── #}
 <header class="results-head">
     <div>
-        <p class="kicker">Your trip</p>
+        <p class="kicker">Your search</p>
         <h1 class="title">Birds near {{ display_name }}</h1>
         <div class="results-sub">
             <span>{{ season }}, {{ target_date_display }}.</span>
@@ -173,6 +177,11 @@
     <div class="place-body" id="place-body" hidden>
         <div class="place-main" id="place-main"></div>
         <div class="place-lands" id="place-lands" hidden></div>
+    </div>
+    <div class="place-map-part" id="place-map-part" hidden>
+        <h3 class="subheading place-sub">Trails and the view from above</h3>
+        <p class="place-map-lede" id="place-map-lede"></p>
+        <div class="place-map" id="place-map"></div>
     </div>
     <p class="place-sources" id="place-sources" hidden></p>
 </section>
@@ -796,6 +805,7 @@ document.addEventListener("DOMContentLoaded", function() {
     var main    = document.getElementById("place-main");
     var lands   = document.getElementById("place-lands");
     var sources = document.getElementById("place-sources");
+    var LANDS_SHOWN = 3;   // parks and refuges listed before "Show all"
 
     var esc = LeBird.esc;
     function miles(n) { return n + (n === 1 ? " mile" : " miles"); }
@@ -859,7 +869,7 @@ document.addEventListener("DOMContentLoaded", function() {
                     esc(day) + ", added up over the years 2010 to 2025.</p>";
             }
             if (p.public_lands.length) {
-                list += '<ul class="lands">';
+                list += '<ul class="lands" id="lands-list">';
                 p.public_lands.forEach(function(land) {
                     var links = (land.lat != null && land.lon != null
                         ? '<a href="' + esc(LeBird.plannerUrl(land.name, land.lat, land.lon, tripDate)) + '">Plan a shoot here</a>' : "") +
@@ -871,11 +881,17 @@ document.addEventListener("DOMContentLoaded", function() {
                         (land.checklists != null ? '<span class="land-count">' + esc(LeBird.checklists(land.checklists)) + "</span>" : "") +
                         '<span class="land-links">' + links + "</span></li>";
                 });
-                list += "</ul>";
+                list += "</ul>" +
+                    '<button type="button" class="link-btn lands-more" id="lands-more" aria-expanded="false" aria-controls="lands-list" hidden></button>';
             } else {
                 list += '<p class="place-none">No parks or refuges on record within ' + esc(miles(p.radius_miles)) + ".</p>";
             }
             lands.innerHTML = list;
+            // The first few, then the rest on asking
+            if (p.public_lands.length) {
+                LeBirdFx.fold(document.getElementById("lands-list"), document.getElementById("lands-more"), LANDS_SHOWN,
+                              { more: "Show all " + p.public_lands.length, less: "Show fewer" });
+            }
             lands.hidden = false;
             credits.push("Public lands: USGS PAD-US");
             if (counted) credits.push("Checklists: eBird Basic Dataset, June 2026");
@@ -883,11 +899,95 @@ document.addEventListener("DOMContentLoaded", function() {
 
         if (!html && p.public_lands == null) { section.hidden = true; return; }
         if (!html) main.hidden = true;
+        showMap(p);
         body.classList.toggle("no-lands", lands.hidden);
         sources.textContent = credits.join(". ") + ".";
         sources.hidden = false;
         status.hidden = true;
         body.hidden = false;
+    }
+
+    // The map: the search's ring and the parks in it, on a trail map or from above. Built
+    // when it nears the screen, so its tiles load only for those who scroll to it.
+    var INK_ON_MAP = "#1c302d", PARK_FILL = "#e3a13b";
+    function showMap(p) {
+        if (!window.L) return;
+        var part = document.getElementById("place-map-part");
+        var parks = (p.public_lands || []).filter(function(land) { return land.lat != null && land.lon != null; });
+        document.getElementById("place-map-lede").textContent = "The dashed ring is your search, " + miles(p.radius_miles) +
+            " around" + (parks.length ? "; the gold dots are its parks and refuges" : "") +
+            ". Trails shows the footpaths; Aerial shows the ground from above (in the US).";
+        part.hidden = false;
+        if (!("IntersectionObserver" in window)) { buildMap(p, parks); return; }
+        var near = new IntersectionObserver(function(entries) {
+            if (!entries[0].isIntersecting) return;
+            near.disconnect();
+            buildMap(p, parks);
+        }, { rootMargin: "400px 0px" });
+        near.observe(part);
+    }
+    function buildMap(p, parks) {
+        var map = L.map("place-map", { scrollWheelZoom: false, zoomSnap: 0.25 });
+        map.on("focus", function() { map.scrollWheelZoom.enable(); });
+        map.on("blur", function() { map.scrollWheelZoom.disable(); });
+        var views = {
+            trails: L.tileLayer("https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png", {
+                attribution: LeBirdMap.ATTRIBUTION, maxZoom: 18, referrerPolicy: "strict-origin-when-cross-origin"
+            }),
+            // USGS orthoimagery: public domain, the US only, sharp to zoom 16
+            aerial: L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", {
+                attribution: 'Aerial imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>',
+                maxNativeZoom: 16, maxZoom: 18, referrerPolicy: "strict-origin-when-cross-origin"
+            })
+        };
+        var ring = L.circle([{{ lat }}, {{ lon }}], {
+            radius: p.radius_miles * LeBirdMap.KM_PER_MILE * 1000, weight: 2, dashArray: "6 6", fill: false, interactive: false
+        }).addTo(map);
+        L.circleMarker([{{ lat }}, {{ lon }}], { radius: 5, color: "#ffffff", weight: 2, fillColor: INK_ON_MAP, fillOpacity: 1 })
+            .bindTooltip(esc("{{ display_name|escapejs }}")).addTo(map);   // the map takes text as HTML
+        var pins = parks.map(function(land) {
+            var popup = '<div class="hs-pop-name">' + esc(land.name) + "</div>" +
+                '<div class="hs-pop-meta">' + esc(land.type) + (land.restricted ? " · limited access, check the rules before you go" : "") + "</div>" +
+                '<div class="hs-pop-links"><a class="hs-pop-link" href="' + esc(LeBird.plannerUrl(land.name, land.lat, land.lon, tripDate)) +
+                '">Plan a shoot here</a><a class="hs-pop-link" href="' + esc(mapsUrl(land)) + '" target="_blank" rel="noopener">Google Maps' +
+                '<span class="sr-only"> (opens in a new tab)</span></a></div>';
+            return L.circleMarker([land.lat, land.lon], { radius: 6, weight: 2, fillColor: PARK_FILL, fillOpacity: 1 })
+                .bindTooltip(esc(land.name)).bindPopup(popup, { className: "hs-popup", maxWidth: 260 }).addTo(map);
+        });
+        // Dark lines on the trail map, white ones on the photo
+        function show(name) {
+            Object.keys(views).forEach(function(k) { if (k !== name) map.removeLayer(views[k]); });
+            views[name].addTo(map);
+            var line = name === "aerial" ? "#ffffff" : INK_ON_MAP;
+            map.getContainer().classList.toggle("is-aerial", name === "aerial");   // open water has no photo
+            ring.setStyle({ color: line });
+            pins.forEach(function(pin) { pin.setStyle({ color: line }); });
+            buttons.forEach(function(b) { b.setAttribute("aria-pressed", String(b.dataset.view === name)); });
+        }
+        var buttons = [];
+        var pick = L.control({ position: "topright" });
+        pick.onAdd = function() {
+            var bar = L.DomUtil.create("div", "map-views");
+            bar.setAttribute("role", "group");
+            bar.setAttribute("aria-label", "Map view");
+            bar.innerHTML = '<button type="button" data-view="trails">Trails</button><button type="button" data-view="aerial">Aerial</button>';
+            buttons = Array.prototype.slice.call(bar.querySelectorAll("button"));
+            L.DomEvent.disableClickPropagation(bar);
+            bar.addEventListener("click", function(e) {
+                var b = e.target.closest("button");
+                if (b) show(b.dataset.view);
+            });
+            return bar;
+        };
+        pick.addTo(map);
+        show("trails");
+        // The ring and every park in view. The ring's box is worked out without the map: a ring
+        // has no bounds until the map has a view
+        var box = L.latLng({{ lat }}, {{ lon }}).toBounds(2 * p.radius_miles * LeBirdMap.KM_PER_MILE * 1000);
+        parks.forEach(function(land) { box.extend([land.lat, land.lon]); });
+        function fit() { map.fitBounds(box, { padding: [8, 8] }); }
+        fit();
+        LeBirdMap.backButton(map, "{{ display_name|escapejs }}", fit);
     }
 
     fetch("{% url 'birds:place_profile' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}&target_date={{ target_date }}")

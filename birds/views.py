@@ -81,7 +81,7 @@ from core.geo import KM_PER_MILE, distance_km, on_map
 from core.limits import limited
 from core.lookups import ServiceBusy, ask, run_all
 from users.lists import found_and_saved, state_for
-from users.models import Shoot, Trip
+from users.models import Shoot, Trip, UserBird
 from sightings.services.local_rates import (
     MIN_WEEK_CHECKLISTS,
     RENAMED,
@@ -103,7 +103,7 @@ from sightings.services.migration import (
     has_migration_data,
 )
 from sightings.services.hotspot_rates import MIN_CHECKLISTS as MIN_HOTSPOT_CHECKLISTS
-from sightings.services.hotspot_rates import get_group_counts, get_hotspot_rates
+from sightings.services.hotspot_rates import get_group_counts, get_hotspot_rates, get_rates_at
 from sightings.services.taxonomy import get_species_code, get_taxonomy
 from sightings.services.time_of_day import get_time_of_day, season_of
 
@@ -902,6 +902,12 @@ def _time_words(tod: dict | None) -> dict | None:
 # most this many hotspots
 NEARBY_KM = 50
 NEARBY_HOTSPOTS = 20
+# Under each, the other birds on your Want to see list reported there on at
+# least ALSO_MIN of its checklists, the likeliest ALSO_SHOWN of them by name;
+# looked up for at most ALSO_BIRDS of them
+ALSO_MIN = 0.05
+ALSO_SHOWN = 3
+ALSO_BIRDS = 200
 
 
 def _nearby_weeks(local_year, target_date) -> dict:
@@ -955,6 +961,45 @@ def _hotspots(lat, lon, names, wk, extent_km):
     return found[:NEARBY_HOTSPOTS]
 
 
+def _wanted_birds(user, scientific_name) -> list[dict]:
+    """The other birds on someone's Want to see list (saved, not found yet)
+    that hotspots can be measured for: [{"sci", "common", "names"}]. Sensitive
+    birds are left out, as eBird hides where they're seen. [] when signed out."""
+    if not user.is_authenticated:
+        return []
+    wanted = []
+    birds = (UserBird.objects.filter(user=user, saved=True, found_on__isnull=True)
+             .exclude(scientific_name=scientific_name).values_list("scientific_name", "common_name")[:ALSO_BIRDS])
+    for sci, common in birds:
+        names = _dataset_names(sci, common)
+        if names and not _is_sensitive(names):
+            wanted.append({"sci": sci, "common": common, "names": names})
+    return wanted
+
+
+def _with_wanted(hotspots, wanted, wk):
+    """Gives each hotspot "also": the wanted birds reported on at least
+    ALSO_MIN of its checklists in the same weeks, the likeliest first, at most
+    ALSO_SHOWN as [{"sci", "common", "rate"}]; and "also_more", how many more
+    there are. Hotspots are returned unchanged with no wanted birds, or when
+    the figures can't be read."""
+    if not hotspots or not wanted:
+        return hotspots
+    answer = get_rates_at([h["loc_id"] for h in hotspots], {name for b in wanted for name in b["names"]}, wk)
+    if answer is None:
+        return hotspots
+    reports = answer[1]
+    for h in hotspots:
+        here = []
+        for b in wanted:
+            rate = sum(reports.get((h["loc_id"], name), 0) for name in b["names"]) / h["checklists"]
+            if rate >= ALSO_MIN:
+                here.append({"sci": b["sci"], "common": b["common"], "rate": round(rate, 4)})
+        here.sort(key=lambda b: (-b["rate"], b["common"]))
+        h["also"], h["also_more"] = here[:ALSO_SHOWN], max(0, len(here) - ALSO_SHOWN)
+    return hotspots
+
+
 EBIRD_SPECIES_URL = "https://ebird.org/species/"
 EBIRD_EXPLORE_URL = "https://ebird.org/explore"   # eBird's species search
 
@@ -993,11 +1038,14 @@ def species_guide_view(request, scientific_name):
     sensitive = _is_sensitive(names)
     extent_km = max(NEARBY_KM, radius_km)
     nearby_weeks = _Shared(lambda: _nearby_weeks(local_year, target_date))
+    # Read here: the jobs run in other threads, away from the request's database connection
+    wanted = _wanted_birds(request.user, scientific_name) if lat is not None and not sensitive else []
     if lat is not None:
         jobs["season"] = lambda: _season(local_year, target_date)
         if not sensitive:
             jobs["squares"] = lambda: _squares(lat, lon, names, nearby_weeks(), extent_km)
-            jobs["hotspots"] = lambda: _hotspots(lat, lon, names, nearby_weeks()["week"], extent_km)
+            jobs["hotspots"] = lambda: _with_wanted(_hotspots(lat, lon, names, nearby_weeks()["week"], extent_km),
+                                                    wanted, nearby_weeks()["week"])
             jobs["weeks"] = nearby_weeks
     else:
         jobs["national_season"] = lambda: _national_season(national_year, target_date)
@@ -1332,16 +1380,52 @@ def learn_article_view(request, slug):
     })
 
 
-def ear_training_view(request):
-    """Ear-training quiz page; its birds load from ear_training_data_view."""
+# The quiz page's own place picker: its radii in miles, out to a region's, and its months
+QUIZ_RADII = [5, 10, 20, 50, 100]
+
+
+def _quiz_months(today: date) -> list[dict]:
+    """The When choices of the quiz page's picker: this week, then the middle of
+    each of the next eleven months, as {"date", "label"}."""
+    months = [{"date": today.isoformat(), "label": "This week"}]
+    year, month = today.year, today.month
+    for _ in range(11):
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        day = date(year, month, 15)
+        months.append({"date": day.isoformat(), "label": day.strftime("%B %Y")})
+    return months
+
+
+def _quiz_search(request) -> dict | None:
+    """The quiz's search: as any search, but its radius may be one of the quiz's
+    wider ones, to learn the birds of a whole region."""
     search = _search_from(request)
-    context = {"search": search}
     if search:
-        query = _search_query(search)
+        raw = request.GET.get("radius", "")
+        if raw.isdigit() and int(raw) in QUIZ_RADII:
+            search["radius"] = int(raw)
+    return search
+
+
+def _shoot_query(search: dict) -> str:
+    """A quiz search's query for the planner's pages, whose radius goes to 20 miles."""
+    return _search_query({**search, "radius": min(search["radius"], max(RADIUS_OPTIONS))})
+
+
+def ear_training_view(request):
+    """Ear-training quiz page; its birds load from ear_training_data_view. A place
+    can be picked here (from=learn), out to a region's 100 miles, or come from a
+    search's results."""
+    search = _quiz_search(request)
+    today = date.today()
+    context = {"search": search, "radii": QUIZ_RADII, "months": _quiz_months(today)}
+    if search:
         context.update({
-            "query": query,
-            "results_url": f"{reverse('birds:results')}?{query}",
+            "query": _search_query(search),
+            "picked_here": request.GET.get("from") == "learn",
+            "results_url": f"{reverse('birds:results')}?{_shoot_query(search)}",
             "target_date_display": long_date(search["target_date"]),
+            "this_week": abs((search["target_date"] - today).days) <= 3,
         })
     return render(request, "learn/sounds.html", context)
 
@@ -1355,7 +1439,7 @@ QUIZ_WORKERS = 6
 def ear_training_data_view(request):
     """JSON: the likeliest birds at a search that have recordings, best first,
     each with up to three recordings. The page builds the questions."""
-    search = _search_from(request)
+    search = _quiz_search(request)
     if search is None:
         return JsonResponse({"error": "A place (lat, lon) is required"}, status=400)
     radius_km = round(search["radius"] * KM_PER_MILE)
@@ -1366,7 +1450,7 @@ def ear_training_data_view(request):
         timeout=QUIZ_TIMEOUT,
         workers=QUIZ_WORKERS,
     )
-    query = _search_query(search)
+    query = _shoot_query(search)
     birds = []
     for card in candidates:
         result = found.get(card["scientific_name"])

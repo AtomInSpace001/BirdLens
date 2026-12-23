@@ -10,20 +10,16 @@
 
 {% block content %}
 {% if lat is not None %}
-<a class="back-link"
+<a class="back-link" id="back-link"
    href="{% url 'birds:results' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">Back to birds near {{ display_name }}</a>
 {% else %}
 <a class="back-link" id="back-link" href="{% url 'birds:map' %}">Back to the hotspot map</a>
-<script>
-// Opened from another LeBird page: go back to it as it was
-(function() {
-    var link = document.getElementById("back-link");
-    if (document.referrer.indexOf(location.origin + "/") !== 0) return;
-    link.textContent = "Back";
-    link.addEventListener("click", function(e) { e.preventDefault(); history.back(); });
-}());
-</script>
 {% endif %}
+<script>
+// Back where it was opened from. Not to this bird's own migration map, though: that
+// would only bring you back here.
+LeBird.backLink(document.getElementById("back-link"), function(path) { return path === location.pathname + "migration/"; });
+</script>
 
 <article class="species-hero">
     <figure class="species-figure">
@@ -292,22 +288,23 @@
     {% endif %}
 </section>
 
-{# ── Field notes: LeBird notes now, Wikipedia passages when they load ──── #}
-<section class="card data-section field-notes" id="where-to-look" aria-labelledby="where-h">
-    <h2 class="heading" id="where-h">Where to look</h2>
+{# ── In the field: where to look, what it does, photographing it. LeBird notes now, #}
+{# Wikipedia passages when they load. Each part keeps the id it had as a section of its own. #}
+<section class="card data-section field-notes" id="in-the-field" aria-labelledby="field-h" data-nav="In the field">
+    <h2 class="heading" id="field-h">In the field</h2>
+    <div class="field-part" id="where-to-look">
+    <h3 class="subheading" id="where-h">Where to look</h3>
     <p class="note-text">{{ field_notes.where_to_look }}</p>
     <div class="wiki-passage" id="wiki-habitat" hidden></div>
-</section>
-
-<section class="card data-section field-notes" id="behavior" aria-labelledby="behavior-h">
-    <h2 class="heading" id="behavior-h">Behavior</h2>
+    </div>
+    <div class="field-part" id="behavior">
+    <h3 class="subheading" id="behavior-h">What it does</h3>
     <p class="note-text">{{ field_notes.watch_for }}</p>
     <div class="wiki-passage" id="wiki-behavior" hidden></div>
     <div class="wiki-passage" id="wiki-diet" hidden></div>
-</section>
-
-<section class="card data-section field-notes" id="photographing" aria-labelledby="photo-h" data-nav="Photographing">
-    <h2 class="heading" id="photo-h">Photographing it</h2>
+    </div>
+    <div class="field-part" id="photographing">
+    <h3 class="subheading" id="photo-h">Photographing it</h3>
     <dl class="photo-notes">
         <dt>Approach</dt><dd>{{ field_notes.approach }}</dd>
         <dt>Camera settings</dt><dd>{{ field_notes.settings }}</dd>
@@ -319,6 +316,7 @@
         <a href="{% url 'birds:learn_article' 'fieldcraft' %}">Finding and approaching birds</a>,
         <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first: ethics in the field</a>.
     </p>
+    </div>
 </section>
 
 <section class="card prose-section" id="about" aria-labelledby="about-h" data-nav="About">
@@ -443,10 +441,12 @@
         });
     }
     // A hotspot's page on eBird, and its pin on Google Maps
-    function hotspotLinks(h) {
-        return '<a href="https://ebird.org/hotspot/' + encodeURIComponent(h.loc_id) +
+    // cls: the links' class, for a map popup's
+    function hotspotLinks(h, cls) {
+        var c = cls ? ' class="' + cls + '"' : "";
+        return '<a' + c + ' href="https://ebird.org/hotspot/' + encodeURIComponent(h.loc_id) +
             '" target="_blank" rel="noopener">Open in eBird</a>' +
-            '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(h.lat + "," + h.lon) +
+            '<a' + c + ' href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(h.lat + "," + h.lon) +
             '" target="_blank" rel="noopener">Google Maps</a>';
     }
 
@@ -664,7 +664,7 @@
     }
 
     // ── Where nearby: past years' squares on a map and hotspots, in its best weeks ──
-    var INK_ON_MAP = "#1c302d";
+    var INK_ON_MAP = "#1c302d", SPOT_FILL = "#f5cc72";
     var nearbyMap = null;
     function binColor(rate) {
         var percent = rate * 100, BINS = LeBirdMap.SHARES;
@@ -753,7 +753,7 @@
         LeBirdMap.backButton(map, "{{ display_name|escapejs }}", function() { map.fitBounds(bounds, { padding: [8, 8] }); });
     }
     // A long list starts short; its button opens it and folds it again
-    var HOTSPOTS_SHOWN = 5, PLACES_SHOWN = 3;
+    var HOTSPOTS_SHOWN = 3, PLACES_SHOWN = 3;
     // spots: the guide's Where nearby, its hotspots the likeliest first
     function renderHotspots(spots) {
         var status = document.getElementById("hotspots-status"), list = spots.hotspots;
@@ -771,16 +771,33 @@
         var date = spots.day || "{{ target_date }}", html = "";
         status.textContent = (list.length === 1 ? "The hotspot" : "The " + list.length + " hotspots") + " within " +
             miles(spots.km) + " where it's reported most: the share of each one's eBird checklists that reported it in " +
-            weeks + ", 2010 to 2025. LeBird counts a hotspot with at least 50 checklists in these weeks.";
+            weeks + ", 2010 to 2025. LeBird counts a hotspot with at least 50 checklists in these weeks." +
+            (list.some(function(h) { return h.also && h.also.length; })
+                ? " Under a hotspot, the other birds on your Want to see list reported on at least 5% of its checklists in the same weeks."
+                : "");
         list.forEach(function(h) {
             var share = "Reported on " + finePct(h.rate) + " of " + LeBird.checklists(h.checklists).toLowerCase();
+            var also = (h.also || []).map(function(b) { return esc(b.common) + " " + finePct(b.rate); }).join(", ");
+            if (also && h.also_more) also += ", +" + h.also_more + " more";
             html += '<li class="hotspot"><p class="hotspot-name">' + esc(h.name) + "</p>" +
                 '<p class="hotspot-meta">' + esc(share) + " · " + miles(h.distance_km) + " away</p>" +
+                (also ? '<p class="hotspot-meta hotspot-also">Also on your Want to see list: ' + also + "</p>" : "") +
                 '<p class="hotspot-links">' + hotspotLinks(h) +
                 '<a href="' + esc(LeBird.plannerUrl(h.name, h.lat, h.lon, date)) + '">Plan a shoot here</a></p></li>';
             if (nearbyMap) {
-                L.circleMarker([h.lat, h.lon], { radius: 5, color: INK_ON_MAP, weight: 2, fillColor: "#f5cc72", fillOpacity: 1 })
-                    .bindTooltip(esc(h.name) + ": " + esc(share.charAt(0).toLowerCase() + share.slice(1))).addTo(nearbyMap);
+                // Its popup, as the hotspot map's: what it's like for this bird, and where to go from it
+                var popup = '<div class="hs-pop-name">' + esc(h.name) + "</div>" +
+                    '<div class="hs-pop-stat"><span class="hs-pop-swatch" style="background:' + SPOT_FILL + '"></span>' +
+                    '<span class="hs-pop-num">' + finePct(h.rate) + '</span><span class="hs-pop-label">of its checklists reported it in ' +
+                    (spots.best_weeks ? "its best weeks" : "your trip's weeks") + "</span></div>" +
+                    '<div class="hs-pop-meta">' + esc(LeBird.checklists(h.checklists)) + " · " + miles(h.distance_km) + " away</div>" +
+                    (also ? '<div class="hs-pop-meta">Also on your Want to see list: ' + also + "</div>" : "") +
+                    '<div class="hs-pop-links"><a class="hs-pop-link" href="' + esc(LeBird.plannerUrl(h.name, h.lat, h.lon, date)) +
+                    '">Plan a shoot here</a>' + hotspotLinks(h, "hs-pop-link") + "</div>";
+                L.circleMarker([h.lat, h.lon], { radius: 5, color: INK_ON_MAP, weight: 2, fillColor: SPOT_FILL, fillOpacity: 1 })
+                    .bindTooltip(esc(h.name) + ": " + esc(share.charAt(0).toLowerCase() + share.slice(1)))
+                    .bindPopup(popup, { className: "hs-popup", maxWidth: 260 })
+                    .addTo(nearbyMap);
             }
         });
         var listEl = show("hotspots", true);

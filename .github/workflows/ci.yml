@@ -76,6 +76,10 @@ jobs:
             tests: users
           - feature: Photo ID
             tests: photo_id
+          # Every main page in Chromium at phone and desktop widths
+          - feature: Pages in a browser
+            tests: birds.tests.test_page_checks
+            browser: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -85,10 +89,26 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Install Playwright and Chromium
+        if: matrix.browser
+        run: |
+          pip install "$(grep '^playwright==' requirements-dev.txt)"
+          python -m playwright install --with-deps chromium
       # Page tests also check each page's inline JavaScript with Node.js,
       # which the runner image already has.
       - name: Run ${{ matrix.feature }} tests
+        env:
+          PAGE_CHECKS_REQUIRED: ${{ matrix.browser && '1' || '' }}
+          PAGE_CHECK_SHOTS: ${{ matrix.browser && 'page-shots' || '' }}
         run: python manage.py test ${{ matrix.tests }} --verbosity 2
+      - name: Keep the page screenshots
+        if: matrix.browser && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-screenshots
+          path: page-shots/
+          if-no-files-found: ignore
+          retention-days: 14
 
   lint:
     name: Lint

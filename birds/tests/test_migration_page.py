@@ -58,7 +58,7 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
     def test_without_a_search_it_starts_at_this_week_and_goes_back_to_the_bird(self):
         response = self.client.get(migration_url())
         self.assertEqual(self.page_data(response)["startWeek"], min(date.today().isocalendar().week, 52))
-        self.assertContains(response, f'<a class="back-link" href="{reverse("birds:species_detail", args=[HAWK[0]])}">'
+        self.assertContains(response, f'<a class="back-link" id="back-link" href="{reverse("birds:species_detail", args=[HAWK[0]])}">'
                                       "Back to Broad-winged Hawk</a>", html=True)
 
     def test_a_search_is_pinned_and_starts_the_slider_at_the_trip(self):
@@ -68,7 +68,7 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(data["startFrom"], "trip")
         self.assertEqual(data["place"], {"lat": 38.935, "lon": -74.906, "name": "Cape May, New Jersey"})
         # Back to the bird's page for the same search
-        back = response.content.decode().split('class="back-link" href="')[1].split('"')[0].replace("&amp;", "&")
+        back = response.content.decode().split('class="back-link" id="back-link" href="')[1].split('"')[0].replace("&amp;", "&")
         self.assertEqual(urlsplit(back).path, reverse("birds:species_detail", args=[HAWK[0]]))
         self.assertEqual({k: v[0] for k, v in parse_qs(urlsplit(back).query).items()}, SEARCH)
 
@@ -76,7 +76,7 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
         response = self.client.get(migration_url(), {"week": "17"})
         data = self.page_data(response)
         self.assertEqual((data["startWeek"], data["startFrom"]), (17, "picked"))
-        self.assertContains(response, f'<a class="back-link" href="{reverse("birds:migration")}?week=17">'
+        self.assertContains(response, f'<a class="back-link" id="back-link" href="{reverse("birds:migration")}?week=17">'
                                       "Back to Migration</a>", html=True)
         # ... and the bird's own page is a link away
         self.assertContains(response, f'<a href="{reverse("birds:species_detail", args=[HAWK[0]])}">'

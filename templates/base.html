@@ -38,8 +38,12 @@
 </div>
 
 <script>
-function showLoader(msg) {
+// note: the small print under it, when the page coming isn't a search's
+function showLoader(msg, note) {
+    var small = document.querySelector("#page-loader .loader-note");
+    if (!small.dataset.usual) small.dataset.usual = small.textContent;
     document.getElementById("loader-msg").textContent = msg || "Loading…";
+    small.textContent = note || small.dataset.usual;
     document.getElementById("page-loader").classList.add("visible");
 }
 // Hide the loader if the browser restores this page from its back/forward cache

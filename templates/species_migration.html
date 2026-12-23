@@ -74,7 +74,8 @@
 {% endblock %}
 
 {% block content %}
-<a class="back-link" href="{{ back_url }}">{{ back_text }}</a>
+<a class="back-link" id="back-link" href="{{ back_url }}">{{ back_text }}</a>
+<script>LeBird.backLink(document.getElementById("back-link"));   // back where it was opened from</script>
 
 <header class="mig-head">
     <p class="kicker">Migration map</p>

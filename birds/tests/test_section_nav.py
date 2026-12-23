@@ -139,6 +139,7 @@ class SectionNavPageTests(StubbedSourcesMixin, TestCase):
         self.assertIn(NAV, html)
         self.assertIn("js/section-nav.js", html)
         for part in ('id="best" aria-labelledby="best-h" data-nav="Best chance"', 'data-nav="When to see it"',
+                     'id="in-the-field" aria-labelledby="field-h" data-nav="In the field"',
                      'id="where-to-look"', 'id="photographing"', 'id="about"'):
             self.assertIn(part, html)
         # The row comes after the bird's photo and names, before its first section

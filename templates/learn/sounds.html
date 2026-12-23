@@ -3,21 +3,52 @@
 {% block title %}Learn the sounds{% if search %} of {{ search.display_name }}{% endif %} — LeBird{% endblock %}
 
 {% block content %}
-{% if search %}
-<a class="back-link" href="{{ results_url }}">Back to birds near {{ search.display_name }}</a>
+{% if search and not picked_here %}
+<a class="back-link" id="back-link" href="{{ results_url }}">Back to birds near {{ search.display_name }}</a>
+<script>LeBird.backLink(document.getElementById("back-link"));   // back where it was opened from</script>
 {% else %}
 <a class="back-link" href="{% url 'birds:learn' %}">All Learn guides</a>
 {% endif %}
 
 <header class="learn-hero">
-    <p class="kicker">Ear training</p>
+    <p class="kicker">Sound ID</p>
     <h1 class="title">Learn the sounds{% if search %} of {{ search.display_name }}{% endif %}</h1>
     {% if search %}
-    <p class="lede">Hear a recording of one of the birds most likely there on {{ target_date_display }}, and pick which bird it is. Most birds are heard before they're seen, so this is the fastest way to find more of them.</p>
+    <p class="lede">Hear a recording of one of the birds most likely within {{ search.radius }} miles of {{ search.display_name }} {% if this_week %}this week{% else %}on {{ target_date_display }}{% endif %}, and pick which bird it is. Most birds are heard before they're seen, so this is the fastest way to find more of them.</p>
+    <p class="sound-change"><button type="button" class="link-btn" id="change-place" aria-expanded="false" aria-controls="place-picker">Change place</button></p>
     {% else %}
-    <p class="lede">Ear training uses the birds most likely at a place you're planning to visit. Search for a place, then choose <strong>Learn their sounds</strong> on its results page.</p>
-    <p><a class="btn btn-primary" href="{% url 'birds:home' %}">Pick a place</a></p>
+    <p class="lede">Hear the birds most likely at a place, and pick which one is singing. Pick a town or a park, or a whole state or county and up to 100 miles around it.</p>
     {% endif %}
+
+    {# A place, how far around it, and when: this page again, quizzing on that place's birds #}
+    <form class="place-picker" id="place-picker" autocomplete="off" novalidate{% if search %} hidden{% endif %}>
+        <label class="sr-only" for="place-input">Place to learn the sounds of</label>
+        <div class="search-row search-pill">
+            <div class="combo">
+                <input id="place-input" class="text-input" type="text" placeholder="City, park, county or state"
+                       aria-autocomplete="list" aria-controls="place-suggestions">
+                <div id="place-suggestions" class="suggestions" role="listbox" aria-label="Matching places"></div>
+            </div>
+            <button type="submit" class="btn btn-primary" id="place-go">Start</button>
+        </div>
+        <div class="plan-options">
+            <fieldset>
+                <legend class="sr-only">How far around it</legend>
+                <span aria-hidden="true">Within</span>
+                <div class="chip-group">
+                    {% for r in radii %}<button type="button" class="chip place-radius" data-radius="{{ r }}" aria-pressed="false">{{ r }}</button>{% endfor %}
+                </div>
+                <span>miles</span>
+            </fieldset>
+            <label class="date-field">
+                <span>in</span>
+                <select id="place-when" aria-label="When">
+                    {% for m in months %}<option value="{{ m.date }}">{{ m.label }}</option>{% endfor %}
+                </select>
+            </label>
+        </div>
+        <p class="form-status" id="place-status" role="status"></p>
+    </form>
 </header>
 
 {% if search %}
@@ -50,7 +81,11 @@
         <p class="muted" id="quiz-result-note"></p>
         <div class="quiz-actions">
             <button type="button" class="btn btn-primary" id="quiz-again">Go again</button>
+            {% if picked_here %}
+            <a class="btn btn-quiet" href="{% url 'birds:ear_training' %}">Pick another place</a>
+            {% else %}
             <a class="btn btn-quiet" href="{{ results_url }}">Back to the birds</a>
+            {% endif %}
         </div>
     </div>
 </section>
@@ -231,4 +266,95 @@
 }());
 </script>
 {% endif %}
+{% include "partials/place_search.html" %}
+<script>
+// Pick a place (or another one): this page again, quizzing on that place's birds
+(function() {
+    var Places = window.BirdLensPlaces;
+    var form = document.getElementById("place-picker");
+    var input = document.getElementById("place-input");
+    var status = document.getElementById("place-status");
+    var when = document.getElementById("place-when");
+    var goBtn = document.getElementById("place-go");
+    var toggle = document.getElementById("change-place");
+    var radius = "{% if search %}{{ search.radius }}{% else %}20{% endif %}";   // miles
+    var chosen = false;   // picked a chip, so the kind of place picked doesn't change it
+    // A whole state, county or park: the miles that take in most of it
+    var AREAS = { state: "100", county: "50", national_park: "50" };
+
+    if (toggle) {
+        toggle.addEventListener("click", function() {
+            var open = toggle.getAttribute("aria-expanded") !== "true";
+            LeBirdFx.unfold(form, open);
+            toggle.setAttribute("aria-expanded", open ? "true" : "false");
+            if (open) input.focus();
+        });
+    }
+    {% if search and not this_week %}
+    // The month already asked about, when it's one of the choices
+    (function() {
+        var month = "{{ search.target_date|date:'Y-m' }}";
+        Array.prototype.forEach.call(when.options, function(o) {
+            if (o.index && o.value.slice(0, 7) === month) when.value = o.value;
+        });
+    }());
+    {% endif %}
+
+    var chips = Array.prototype.slice.call(form.querySelectorAll(".place-radius"));
+    function selectRadius(r) {
+        radius = String(r);
+        chips.forEach(function(b) { LeBird.press(b, b.dataset.radius === radius); });
+    }
+    chips.forEach(function(b) {
+        b.addEventListener("click", function() { chosen = true; selectRadius(b.dataset.radius); });
+    });
+    selectRadius(radius);
+    var startRadius = radius;
+
+    // kind: the place search's type for the place (state, county...), if it has one
+    function go(lat, lon, name, kind) {
+        if (!chosen && AREAS[kind]) selectRadius(AREAS[kind]);
+        var miles = parseInt(radius, 10);
+        // Past searches are for the planner too, whose radius goes to 20 miles
+        Places.record({name: name, lat: lat, lon: lon, radius: Math.min(miles, 20), date: when.value});
+        if (window.showLoader) showLoader("Finding the birds near " + name.split(",")[0] + "…", "Their recordings come next.");
+        var query = { lat: lat, lon: lon, display_name: name, radius: miles, target_date: when.value, from: "learn" };
+        window.location.href = "{% url 'birds:ear_training' %}?" + new URLSearchParams(query).toString();
+    }
+
+    var search = Places.attach({
+        input: input,
+        list: document.getElementById("place-suggestions"),
+        // The place goes in the box; a state or county shows its wider radius here already
+        onPick: function(p) {
+            status.textContent = "";
+            if (!chosen) selectRadius(AREAS[p.kind] || startRadius);
+        }
+    });
+    input.addEventListener("input", function() { status.textContent = ""; });
+
+    form.addEventListener("submit", function(e) {
+        e.preventDefault();
+        var q = input.value.trim();
+        if (!q) { status.textContent = "Type a place first."; input.focus(); return; }
+        search.close();
+        var known = search.chosen();
+        if (known) { go(known.lat, known.lon, known.name, known.kind); return; }
+        goBtn.disabled = true;
+        goBtn.textContent = "Finding…";
+        Places.lookUp(q)
+            .then(function(place) {
+                if (place) { go(place.lat, place.lon, place.name, place.kind); return; }
+                goBtn.disabled = false;
+                goBtn.textContent = "Start";
+                status.textContent = "No US place matches “" + q + "”. Try a city, park, county or state.";
+            })
+            .catch(function(e) {
+                goBtn.disabled = false;
+                goBtn.textContent = "Start";
+                status.textContent = LeBird.why(e, "Couldn't reach the place search. Check your connection and try again.");
+            });
+    });
+}());
+</script>
 {% endblock %}

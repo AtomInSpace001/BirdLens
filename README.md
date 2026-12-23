@@ -4,7 +4,7 @@
 
 A bird photography app that lets you plan your next birding trip with bird, weather, and other information.
 
-Pick a place and a day, and LeBird ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it, whatever day you searched: its best weeks, its best time of day and the hotspots nearby that report it most in those weeks, for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, lessons on bird photography and bird sounds, and bird news and facts.
+Pick a place and a day, and LeBird ranks the birds you're likely to see, shows when the light is best, and links each bird to a page about finding and photographing it. Each bird's page leads with your best chance to see it, whatever day you searched: its best weeks, its best time of day and the hotspots nearby that report it most in those weeks (with the other birds on your Want to see list reported at each), for any place you pick, a wide area such as a state or county, or across the lower 48. It also has a hotspot map, a migration map for every bird, a searchable list of US birds, lessons on bird photography, a quiz on the sounds of the birds of any place out to 100 miles, and bird news and facts.
 
 Photo ID names the bird in a photo, and can sort a whole folder of photos into a folder for each bird.
 
@@ -39,7 +39,10 @@ Optional keys and data (see [.env.example](.env.example) for every setting):
 ```sh
 python manage.py test        # never touches the network: every outside service is mocked
 ruff check .
+python -m playwright install chromium   # once, for the page checks
 ```
+
+The page checks ([birds/tests/test_page_checks.py](birds/tests/test_page_checks.py)) open every main page in Chromium at phone and desktop widths. They check for script errors, a missing stylesheet or font, pages wider than the screen, folds that don't open and close cleanly, and section links that land under the header. Set `PAGE_CHECK_SHOTS` to a folder to keep each page's screenshot. Without Playwright's Chromium they use Google Chrome, and without either they're skipped.
 
 CI runs each feature's tests as its own job (see [.github/workflows/ci.yml](.github/workflows/ci.yml)). It also builds the production setup and the Docker image, and runs [scripts/smoke_test.py](scripts/smoke_test.py) against each: sign up, mark a bird found, delete the account.
 

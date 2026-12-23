@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 from django.test import TestCase
 from django.urls import reverse
 
-from birds import learn
+from birds import learn, views
 
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result
 
@@ -161,8 +161,47 @@ class EarTrainingTests(StubbedSourcesMixin, TestCase):
 
     def test_quiz_page_without_a_place_asks_for_one(self):
         response = self.client.get(reverse("birds:ear_training"))
-        self.assertContains(response, "Pick a place")
+        # Its own picker: no need to plan a shoot first
+        self.assertContains(response, 'id="place-input"')
+        self.assertContains(response, 'data-radius="100"')
+        self.assertContains(response, 'id="place-when"')
+        self.assertContains(response, "All Learn guides")
+        self.assertNotContains(response, 'id="change-place"')
         self.assertNotContains(response, reverse("birds:ear_training_data"))
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_the_picker_offers_this_week_then_eleven_months(self):
+        months = views._quiz_months(date(2026, 12, 23))
+        self.assertEqual(len(months), 12)
+        self.assertEqual(months[0], {"date": "2026-12-23", "label": "This week"})
+        self.assertEqual(months[1], {"date": "2027-01-15", "label": "January 2027"})
+        self.assertEqual(months[-1], {"date": "2027-11-15", "label": "November 2027"})
+
+    def test_a_place_picked_here_leads_back_to_learn(self):
+        response = self.client.get(reverse("birds:ear_training"), {**SEARCH, "from": "learn"})
+        self.assertContains(response, f'<a class="back-link" href="{reverse("birds:learn")}">All Learn guides</a>', html=True)
+        self.assertNotContains(response, f'{reverse("birds:results")}?')   # nothing leads to the results
+        self.assertContains(response, "Pick another place")
+        self.assertContains(response, 'id="change-place"')
+        self.assertContains(response, "most likely within 5 miles of Cape May, New Jersey this week")
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_a_region_quizzes_on_its_birds(self):
+        data = self.quiz(radius="100")
+        self.assertEqual(self.mocks["fetch_species_counts"].call_args.args[2], round(100 * 1.609344))
+        # A bird's page and the results ask no farther than a shoot's 20 miles
+        url = urlsplit(data["birds"][0]["detail_url"])
+        self.assertEqual(parse_qs(url.query)["radius"], ["20"])
+
+    def test_a_region_page_says_how_far_and_asks_for_it(self):
+        response = self.client.get(reverse("birds:ear_training"), {**SEARCH, "radius": "100", "from": "learn"})
+        self.assertContains(response, "most likely within 100 miles of Cape May, New Jersey this week")
+        self.assertIn("radius=100", response.context["query"])
+        self.assertIn("radius=20", response.context["results_url"])
+
+    def test_a_radius_it_doesnt_offer_is_a_shoots_default(self):
+        self.quiz(radius="1000")
+        self.assertEqual(self.mocks["fetch_species_counts"].call_args.args[2], round(5 * 1.609344))
 
 
 class LinksIntoLearnTests(StubbedSourcesMixin, TestCase):

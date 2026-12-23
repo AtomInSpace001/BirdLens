@@ -88,7 +88,9 @@
 
     function show() {
         plan.classList.toggle("is-before", !begun());
-        var names = Object.keys(found).sort(function(a, b) { return found[a].common.localeCompare(found[b].common); });
+        // Found on this trip: its own days. A bird marked before it is found all the same, and its card says so
+        var names = Object.keys(found).filter(function(sci) { return found[sci].day >= CFG.first && found[sci].day <= CFG.last; })
+            .sort(function(a, b) { return found[a].common.localeCompare(found[b].common); });
         foundList.replaceChildren.apply(foundList, names.map(function(sci) {
             var item = el("li", "trip-found-bird"), link = el("a", "", found[sci].common);
             link.href = birdUrl(sci);
@@ -96,7 +98,7 @@
             return item;
         }));
         foundNone.hidden = names.length > 0;
-        foundNone.textContent = !begun() ? "From " + dayWords(CFG.first) + ", each bird here has a button to mark it as found." :
+        foundNone.textContent = !begun() ? "Birds you mark as found from " + dayWords(CFG.first) + " are listed here." :
             "None yet. Press “Mark as found” on a bird here, or on any bird's page.";
         if (photos) photos.hidden = !begun();
         foundCount.textContent = names.length ? names.length : "";
@@ -116,7 +118,8 @@
         if (!button) return;
         var on = !found[button.dataset.sci];
         mark(button.dataset.sci, button.dataset.common, on);
-        said.textContent = button.dataset.common + (on ? " found on this trip." : " taken off the birds you've found.");
+        said.textContent = button.dataset.common + (!on ? " taken off the birds you've found." :
+            begun() ? " found on this trip." : " added to the birds you've found.");
     });
 
     // Want to see, as on the results page: it needs a signal, unlike Found

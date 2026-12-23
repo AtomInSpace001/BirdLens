@@ -126,6 +126,7 @@ class StubbedSourcesMixin:
     wide_miles: int | None = 75        # wide_radius_miles' answer (a page with area=wide)
     hotspot_rates: dict | None = None  # get_hotspot_rates' answer; None without the data files
     named_hotspots: dict | None = None  # hotspot_names' answer; None without the names file
+    rates_at: tuple | None = None      # get_rates_at's answer (other wanted birds at Where nearby's hotspots)
     best_places: dict | None = None    # get_best_places' answer (a bird page with no place)
     has_best_places = True             # places_available's answer (whether a bird page offers Where to go)
 
@@ -161,6 +162,7 @@ class StubbedSourcesMixin:
             "wide_radius_miles": {"return_value": self.wide_miles},
             "get_hotspot_rates": {"return_value": self.hotspot_rates},
             "hotspot_names": {"return_value": self.named_hotspots},
+            "get_rates_at": {"return_value": self.rates_at},
             "get_best_places": {"return_value": self.best_places},
             "places_available": {"return_value": self.has_best_places},
         }

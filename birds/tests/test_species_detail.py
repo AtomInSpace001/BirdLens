@@ -12,6 +12,8 @@ from django.urls import reverse
 from birds import views
 from birds.field_guide import best_weeks_words
 from sightings.services.local_rates import searched_cells, week_window
+from users.models import UserBird
+from users.tests.test_accounts import make_user
 
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result
 
@@ -646,6 +648,39 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertIsNone(spots["squares"])
         self.assertEqual(spots["hotspots"], HOTSPOTS)
 
+    def test_hotspots_name_your_other_wanted_birds_there(self):
+        user = make_user()
+        self.client.force_login(user)
+        for sci, common, more in (("Tringa semipalmata", "Willet", {}), ("Arenaria interpres", "Ruddy Turnstone", {}),
+                                  ("Calidris alba", "Sanderling", {}), ("Calidris canutus", "Red Knot", {}),
+                                  ("Calidris alpina", "Dunlin", {}),
+                                  (HAWK[0], HAWK[1], {}),                                 # this page's bird
+                                  ("Limosa fedoa", "Marbled Godwit", {"found_on": date(2026, 5, 1)}),  # found already
+                                  ("Strix nebulosa", "Great Gray Owl", {})):               # eBird hides where
+            UserBird.objects.create(user=user, scientific_name=sci, common_name=common, saved=True, **more)
+        self.mocks["get_rates_at"].return_value = ({"L2": 100}, {
+            ("L2", "Willet"): 50, ("L2", "Ruddy Turnstone"): 40, ("L2", "Sanderling"): 35, ("L2", "Red Knot"): 35,
+            ("L2", "Dunlin"): 4})   # under 5%: not worth naming
+        hotspot = self.guide()["spots"]["hotspots"][0]
+        self.assertEqual(hotspot["also"], [{"sci": "Tringa semipalmata", "common": "Willet", "rate": 0.5},
+                                           {"sci": "Arenaria interpres", "common": "Ruddy Turnstone", "rate": 0.4},
+                                           {"sci": "Calidris canutus", "common": "Red Knot", "rate": 0.35}])
+        self.assertEqual(hotspot["also_more"], 1)   # Sanderling
+        (loc_ids, names, wk), _ = self.mocks["get_rates_at"].call_args
+        self.assertEqual((loc_ids, names), (["L2"], {"Willet", "Ruddy Turnstone", "Sanderling", "Red Knot", "Dunlin"}))
+        self.assertEqual(wk, self.guide()["spots"]["week"])
+
+    def test_hotspots_look_as_before_without_wanted_birds(self):
+        self.assertEqual(self.guide()["spots"]["hotspots"], HOTSPOTS)   # signed out
+        self.client.force_login(make_user())
+        self.assertEqual(self.guide()["spots"]["hotspots"], HOTSPOTS)   # nothing on the list
+        self.mocks["get_rates_at"].assert_not_called()
+        UserBird.objects.create(user=make_user("bo@example.com"), scientific_name="Calidris alba",
+                                common_name="Sanderling", saved=True)
+        self.client.force_login(UserBird.objects.get().user)
+        self.mocks["get_rates_at"].return_value = None   # the files can't be read
+        self.assertEqual(self.guide()["spots"]["hotspots"], HOTSPOTS)
+
     def test_the_range_year_fails_on_its_own(self):
         self.mocks["get_national_season"].side_effect = RuntimeError("broke")
         guide = self.guide(lat=None, lon=None)
@@ -675,9 +710,10 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
 
     def test_sections_appear_in_trip_planning_order(self):
         html = self.client.get(species_url(HAWK[0]), SEARCH).content.decode()
-        order = ["Your best chance", "When to see it here", "What time of day", "Listen", "Where to look",
-                 "Behavior", "Photographing it", "About this species"]
-        positions = [html.index(f">{heading}</h2>") for heading in order]
+        order = [">Your best chance</h2>", ">When to see it here</h2>", ">What time of day</h2>", ">Listen</h2>",
+                 ">In the field</h2>", ">Where to look</h3>", ">What it does</h3>", ">Photographing it</h3>",
+                 ">About this species</h2>"]
+        positions = [html.index(heading) for heading in order]
         self.assertEqual(positions, sorted(positions))
 
     def test_family_notes_are_shown(self):
@@ -919,8 +955,9 @@ class GeneralSpeciesPageTests(StubbedSourcesMixin, TestCase):
 
     def test_still_a_field_guide(self):
         response = self.page()
-        for heading in ("Listen", "Where to look", "Behavior", "Photographing it", "About this species"):
-            self.assertContains(response, f">{heading}</h2>")
+        for heading in (">Listen</h2>", ">In the field</h2>", ">Where to look</h3>", ">What it does</h3>",
+                        ">Photographing it</h3>", ">About this species</h2>"):
+            self.assertContains(response, heading)
         assert_inline_scripts_parse(self, response.content.decode())
 
     def test_uses_the_ebird_name(self):
