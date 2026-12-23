@@ -21,18 +21,22 @@ def ebird_key() -> dict:
     return {"X-eBirdApiToken": settings.EBIRD_API_KEY}
 
 
+# The farthest eBird's recent sightings reach around a point; it refuses more
+EBIRD_MAX_DIST_KM = 50
+
+
 def fetch_recent_sightings(lat: float, lon: float, radius_km: int = 25) -> list[dict]:
     """
-    Fetch up to 500 bird sightings within radius_km, last 14 days.
-    Higher maxResults gives a more representative checklist sample for frequency scoring.
-    Raises requests.RequestException on failure.
+    Fetch up to 500 bird sightings within radius_km (at most EBIRD_MAX_DIST_KM),
+    last 14 days. Higher maxResults gives a more representative checklist sample
+    for frequency scoring. Raises requests.RequestException on failure.
     """
     params = {
         "lat": lat,
         "lng": lon,
         "maxResults": 500,
         "back": 14,
-        "dist": radius_km,
+        "dist": min(radius_km, EBIRD_MAX_DIST_KM),
         "fmt": "json",
     }
     return ask(EBIRD_URL, params=params, headers=ebird_key(), timeout=15).json()

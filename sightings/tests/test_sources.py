@@ -69,6 +69,14 @@ class EbirdTests(SimpleTestCase):
         self.assertEqual(kwargs["headers"], {**HEADERS, "X-eBirdApiToken": "test-key"})
         self.assertEqual((kwargs["params"]["dist"], kwargs["params"]["back"]), (16, 14))
 
+    @override_settings(EBIRD_API_KEY="test-key")
+    @mock.patch("core.lookups.requests.get")
+    def test_fetch_asks_no_farther_than_ebird_reaches(self, get):
+        # A wide area's 75 miles is 121 km; eBird answers up to 50
+        get.return_value = fake_response([])
+        fetch_recent_sightings(38.9, -74.9, 121)
+        self.assertEqual(get.call_args.kwargs["params"]["dist"], 50)
+
     @mock.patch("core.lookups.requests.get")
     def test_fetch_raises_on_http_errors(self, get):
         get.return_value = fake_response(error=requests.HTTPError("401 Unauthorized"))
