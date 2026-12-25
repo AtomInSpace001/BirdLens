@@ -60,10 +60,10 @@ MAX_DOWNLOAD = 8 << 20   # bytes: longer recordings than this are skipped
 API_GAP_S = 1.1          # between questions to iNaturalist's or xeno-canto's API
 FILE_GAP_S = 0.3         # between file downloads
 # iNaturalist may block for good past 5 GB of media an hour or 24 GB a day (its API's recommended
-# practices), so a run keeps well inside: 2 GB an hour, and it stops after 15 GB, to carry on
-# another day. All 1,428 birds take about 10 GB.
+# practices), so a run keeps well inside: 2 GB an hour, and it stops after 20 GB, to carry on
+# another day. All 1,428 birds take about 16 GB.
 HOURLY_BYTES = 2 << 30
-RUN_BYTES = 15 << 30
+RUN_BYTES = 20 << 30
 CLIP_S = 20              # a clip's length; recordings up to KEEP_WHOLE_S are kept whole
 KEEP_WHOLE_S = 25
 ND_LONGEST_S = 45        # a no-changes (ND) recording longer than this isn't used
