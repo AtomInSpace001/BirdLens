@@ -73,14 +73,15 @@
         try { bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { return { skip: "unreadable" }; }
         try {
             var w = bitmap.width, h = bitmap.height;
-            var found = await post(CFG.findUrl, await PID.canvasBlob(PID.finderCopy(bitmap, w, h), "image/png"), "image/png");
+            var copy = PID.finderCopy(bitmap, w, h);
+            var found = await post(CFG.findUrl + PID.sizeQuery(copy), PID.rawPixels(copy), PID.RAW_TYPE);
             var bird = PID.pickBird((found.birds || []).map(function(b) { return { score: b.score, box: PID.photoBox(b.box, w, h) }; }));
             var square = PID.frameSquare(bitmap, bird ? bird.box : null, w, h);
             var day = within(exif.date || TRIP.dayFound(), CFG.first, CFG.last);
             var here = exif.lat !== null && exif.lat !== undefined ? PID.roundPlace(exif.lat, exif.lon) : shootOn(day, CFG.shoots);
             var q = { date: day, lat: here.lat, lon: here.lon, refs: 0 };
             if (bird) q.box = Math.min(bird.score, 1);
-            var said = await post(CFG.identifyUrl + "?" + new URLSearchParams(q), await PID.canvasBlob(square, "image/png"), "image/png");
+            var said = await post(CFG.identifyUrl + "?" + new URLSearchParams(q), PID.rawPixels(square), PID.RAW_TYPE);
             if (said.verdict === "none") return { skip: "bird" };
             return { day: day, thumb: square.toDataURL("image/jpeg", 0.85), sure: said.verdict === "sure", guesses: said.guesses };
         } finally { bitmap.close(); }

@@ -24,6 +24,8 @@ window.BirdLensPhotoId = (function () {
     // The bird finder's input: the photo scaled to fit 640 x 640 from the top left,
     // grey (114) beyond it, blue-green-red 0-255; "bird" is COCO class 14
     var DETECT_SIZE = 640;
+    // How the photo copies go to the server: raw pixels (rawPixels)
+    var RAW_TYPE = "application/octet-stream";
     var PAD = 114;
     var BIRD_CLASS = 14;
     // A found bird is framed in a square a little larger than its box
@@ -158,9 +160,8 @@ window.BirdLensPhotoId = (function () {
     }
 
     // The photo (an ImageBitmap, width x height) scaled to fit 640 x 640, for
-    // the bird finder. The one-photo page sends it to the server as a PNG,
-    // which keeps every pixel, so the server's finder sees what the sort
-    // page's finder sees.
+    // the bird finder. The one-photo page sends its raw pixels to the server
+    // (rawPixels), so the server's finder sees what the sort page's finder sees.
     function finderCopy(source, width, height) {
         var fit = letterbox(width, height);
         var canvas = newCanvas(fit.width, fit.height);
@@ -537,6 +538,24 @@ window.BirdLensPhotoId = (function () {
     }
 
     // A canvas as an image file's bytes
+    // A canvas's pixels as raw bytes, red, green and blue for each, row by row:
+    // what photo_id/views.py reads, so the server never decodes an image file
+    function rawPixels(canvas) {
+        var rgba = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+        var rgb = new Uint8Array(canvas.width * canvas.height * 3);
+        for (var i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+            rgb[j] = rgba[i];
+            rgb[j + 1] = rgba[i + 1];
+            rgb[j + 2] = rgba[i + 2];
+        }
+        return new Blob([rgb], {type: RAW_TYPE});
+    }
+
+    // The finder copy's size, for find/ to read its raw pixels by
+    function sizeQuery(canvas) {
+        return "?w=" + canvas.width + "&h=" + canvas.height;
+    }
+
     function canvasBlob(canvas, type, quality) {
         return new Promise(function (resolve, reject) {
             canvas.toBlob(function (b) { b ? resolve(b) : reject(new Error("The photo couldn't be read.")); }, type, quality);
@@ -551,6 +570,7 @@ window.BirdLensPhotoId = (function () {
         modelInput: modelInput, detectorInput: detectorInput,
         findBirds: findBirds, planFiles: planFiles, folderName: folderName, freeName: freeName,
         groups: groups, sortPhotos: sortPhotos, undoSort: undoSort, logCsv: logCsv, canvasBlob: canvasBlob,
+        rawPixels: rawPixels, sizeQuery: sizeQuery, RAW_TYPE: RAW_TYPE,
     };
 }());
 </script>

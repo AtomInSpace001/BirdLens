@@ -2,7 +2,6 @@
 bird finder and identify calls (sizes, formats, limits, CSRF), the sort
 page's rank call, and the model files it downloads."""
 import base64
-import io
 import json
 import re
 from datetime import date
@@ -15,8 +14,6 @@ from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
-from PIL import Image
-
 from birds.tests.helpers import assert_inline_scripts_parse
 from core.limits import store, visitor
 from photo_id import views
@@ -32,10 +29,13 @@ RANK = reverse("photo_id:rank")
 SORT = reverse("photo_id:sort")
 
 
-def image_bytes(width, height, fmt="PNG", colour=(90, 120, 60)) -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", (width, height), colour).save(buffer, fmt)
-    return buffer.getvalue()
+def pixels(width, height, colour=(90, 120, 60)) -> bytes:
+    """Raw RGB pixels, row by row, as the browser sends them."""
+    return bytes(colour) * (width * height)
+
+
+# A black 4 x 4 PNG: an image file, which the views no longer read
+PNG_4 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADElEQVR42mNgIB0AAAA0AAFIo31vAAAAAElFTkSuQmCC")
 
 
 def unit_summary() -> np.ndarray:
@@ -65,7 +65,7 @@ class ViewTestCase(PhotoIdFolder, TestCase):
         self._photos.stop()
         super().tearDown()
 
-    def post_image(self, url, body, content_type="image/png", **extra):
+    def post_image(self, url, body, content_type="application/octet-stream", **extra):
         return self.client.post(url, data=body, content_type=content_type, **extra)
 
 
@@ -133,33 +133,43 @@ class SortPageTests(ViewTestCase):
 class FindTests(ViewTestCase):
     def test_birds_come_back_as_shares_of_the_copys_size(self):
         self.detector.output = finder_output()
-        response = self.post_image(FIND, image_bytes(400, 300))
+        response = self.post_image(FIND + "?w=400&h=300", pixels(400, 300))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Cache-Control"], "private, no-store")
         birds = response.json()["birds"]
         self.assertEqual(len(birds), 2)
         self.assertEqual(birds[0], {"score": 0.72, "box": [0.17, 0.5133, 0.25, 0.5667]})
 
-    def test_a_jpeg_copy_is_read_too(self):
-        response = self.post_image(FIND, image_bytes(400, 300, "JPEG"), "image/jpeg")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"birds": []})
+    def test_each_pixel_reaches_the_finder_where_it_was(self):
+        body = bytearray(pixels(400, 300))
+        body[(1 * 400 + 2) * 3:(1 * 400 + 2) * 3 + 3] = bytes([250, 10, 20])   # row 1, column 2
+        self.assertEqual(self.post_image(FIND + "?w=400&h=300", bytes(body)).status_code, 200)
+        images = self.detector.fed[0]["images"]   # blue, green, red, channels first
+        self.assertEqual(list(images[0, :, 1, 2]), [20, 10, 250])
+        self.assertEqual(list(images[0, :, 0, 0]), [60, 120, 90])
 
-    def test_anything_but_a_small_png_or_jpeg_is_refused(self):
-        self.assertEqual(self.post_image(FIND, b"not a photo").status_code, 400)
-        self.assertEqual(self.post_image(FIND, image_bytes(100, 100, "GIF"), "image/gif").status_code, 400)
-        self.assertEqual(self.post_image(FIND, image_bytes(700, 20)).status_code, 400)
+    def test_anything_but_the_right_number_of_pixels_is_refused(self):
+        self.assertEqual(self.post_image(FIND + "?w=400&h=300", b"not a photo").status_code, 400)
+        self.assertEqual(self.post_image(FIND + "?w=400&h=300", pixels(400, 299)).status_code, 400)
+        self.assertEqual(self.post_image(FIND, pixels(400, 300)).status_code, 400)
+        self.assertEqual(self.post_image(FIND + "?w=x&h=300", pixels(400, 300)).status_code, 400)
+        self.assertEqual(self.post_image(FIND + "?w=700&h=20", pixels(700, 20)).status_code, 400)
+        self.assertEqual(self.post_image(FIND + "?w=0&h=0", b"").status_code, 400)
+        self.assertEqual(self.post_image(FIND + "?w=4&h=4", PNG_4, "image/png").status_code, 400)
         self.assertEqual(self.post_image(FIND, b"x" * (views.MAX_FIND_BYTES + 1)).status_code, 413)
         self.assertEqual(self.detector.fed, [])
 
+    def test_a_640_pixel_square_fits(self):
+        self.assertEqual(self.post_image(FIND + "?w=640&h=640", pixels(640, 640)).status_code, 200)
+
     def test_without_the_models_the_call_says_so(self):
         (self.folder / "manifest.json").unlink()
-        self.assertEqual(self.post_image(FIND, image_bytes(400, 300)).status_code, 503)
+        self.assertEqual(self.post_image(FIND + "?w=400&h=300", pixels(400, 300)).status_code, 503)
 
 
 class IdentifyTests(ViewTestCase):
     def test_the_likeliest_birds_with_their_pages_and_photos(self):
-        response = self.post_image(IDENTIFY + "?date=2026-12-07&box=0.9", image_bytes(224, 224))
+        response = self.post_image(IDENTIFY + "?date=2026-12-07&box=0.9", pixels(224, 224))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Cache-Control"], "private, no-store")
         data = response.json()
@@ -174,48 +184,49 @@ class IdentifyTests(ViewTestCase):
         self.assertEqual(self.vision.fed[0]["pixels"].shape, (1, 3, 224, 224))
 
     def test_the_sort_page_leaves_out_the_reference_photos(self):
-        response = self.post_image(IDENTIFY + "?date=2026-12-07&box=0.9&refs=0", image_bytes(224, 224))
+        response = self.post_image(IDENTIFY + "?date=2026-12-07&box=0.9&refs=0", pixels(224, 224))
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("photo", response.json()["guesses"][0])
         views.get_taxon_profile.assert_not_called()
 
     def test_the_place_is_rounded_to_about_10_km_again(self):
-        self.post_image(IDENTIFY + "?lat=47.6789&lon=-122.0123&date=2026-12-07", image_bytes(224, 224))
+        self.post_image(IDENTIFY + "?lat=47.6789&lon=-122.0123&date=2026-12-07", pixels(224, 224))
         self.rates.assert_called_once_with(47.7, -122.0, ranking.RADIUS_KM, date(2026, 12, 7))
 
     def test_a_day_in_the_future_or_a_place_off_the_map_is_ignored(self):
-        data = self.post_image(IDENTIFY + "?lat=47.6&lon=-122.0&date=2099-01-01", image_bytes(224, 224)).json()
+        data = self.post_image(IDENTIFY + "?lat=47.6&lon=-122.0&date=2099-01-01", pixels(224, 224)).json()
         self.assertEqual(data["place"], "none")
-        data = self.post_image(IDENTIFY + "?lat=95&lon=-122.0&date=2026-12-07", image_bytes(224, 224)).json()
+        data = self.post_image(IDENTIFY + "?lat=95&lon=-122.0&date=2026-12-07", pixels(224, 224)).json()
         self.assertEqual(data["place"], "none")
         self.rates.assert_not_called()
 
     def test_only_the_framed_224_pixel_square_is_accepted(self):
-        self.assertEqual(self.post_image(IDENTIFY, image_bytes(225, 224)).status_code, 400)
-        self.assertEqual(self.post_image(IDENTIFY, image_bytes(640, 480)).status_code, 400)
+        self.assertEqual(self.post_image(IDENTIFY, pixels(225, 224)).status_code, 413)
+        self.assertEqual(self.post_image(IDENTIFY, pixels(223, 224)).status_code, 400)
+        self.assertEqual(self.post_image(IDENTIFY, PNG_4, "image/png").status_code, 400)
         self.assertEqual(self.post_image(IDENTIFY, b"x" * (views.MAX_IDENTIFY_BYTES + 1)).status_code, 413)
         self.assertEqual(self.vision.fed, [])
 
     def test_a_busy_server_says_to_try_again(self):
         with mock.patch.object(views.model, "embed", side_effect=views.model.Busy):
-            response = self.post_image(IDENTIFY, image_bytes(224, 224))
+            response = self.post_image(IDENTIFY, pixels(224, 224))
         self.assertEqual(response.status_code, 503)
         self.assertIn("busy", response.json()["error"])
 
     def test_photos_are_limited_per_hour(self):
         with self.settings(PHOTO_ID_HOURLY_LIMIT=2):
-            self.assertEqual(self.post_image(FIND, image_bytes(400, 300)).status_code, 200)
-            self.assertEqual(self.post_image(IDENTIFY, image_bytes(224, 224)).status_code, 200)
-            response = self.post_image(IDENTIFY, image_bytes(224, 224))
+            self.assertEqual(self.post_image(FIND + "?w=400&h=300", pixels(400, 300)).status_code, 200)
+            self.assertEqual(self.post_image(IDENTIFY, pixels(224, 224)).status_code, 200)
+            response = self.post_image(IDENTIFY, pixels(224, 224))
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response["Cache-Control"], "no-store")
 
     def test_calls_need_the_pages_csrf_token(self):
         client = Client(enforce_csrf_checks=True)
-        self.assertEqual(client.post(IDENTIFY, data=image_bytes(224, 224), content_type="image/png").status_code, 403)
+        self.assertEqual(client.post(IDENTIFY, data=pixels(224, 224), content_type="application/octet-stream").status_code, 403)
         page = client.get(PAGE)
         token = page.cookies["csrftoken"].value
-        response = client.post(IDENTIFY, data=image_bytes(224, 224), content_type="image/png", HTTP_X_CSRFTOKEN=token)
+        response = client.post(IDENTIFY, data=pixels(224, 224), content_type="application/octet-stream", HTTP_X_CSRFTOKEN=token)
         self.assertEqual(response.status_code, 200)
 
 

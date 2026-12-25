@@ -104,8 +104,8 @@
     var results = document.getElementById("pid-results");
 
     // The photo being identified
-    var state = null;   // {bitmap, width, height, url, birds, chosen: {box, score} | null, crop: Blob,
-                        //  picked: the person chose a box, frames: framings started}
+    var state = null;   // {bitmap, width, height, url, birds, chosen: {box, score} | null, crop: Blob of
+                        //  the square's raw pixels, picked: the person chose a box}
     var place = null;   // {name, lat, lon, fromPhoto}
     var photoSeq = 0;   // photos opened: an answer about an older photo is dropped
     var askSeq = 0;     // identify calls: only the latest one's answer is shown
@@ -166,7 +166,7 @@
             askSeq++;   // an answer still coming for the last photo is dropped
             state = {bitmap: got[0], width: got[0].width, height: got[0].height,
                      url: URL.createObjectURL(file), birds: [], chosen: null, crop: null,
-                     picked: false, frames: 0};
+                     picked: false};
             img.src = state.url;
             if (exif.date) {
                 dateInput.value = exif.date;
@@ -196,9 +196,8 @@
     // ---- Finding the bird ----
     function find(mine) {
         var s = state;
-        PID.canvasBlob(PID.finderCopy(s.bitmap, s.width, s.height), "image/png").then(function (blob) {
-            return post(FIND_URL, blob, "image/png");
-        }).then(function (data) {
+        var copy = PID.finderCopy(s.bitmap, s.width, s.height);
+        post(FIND_URL + PID.sizeQuery(copy), PID.rawPixels(copy), PID.RAW_TYPE).then(function (data) {
             if (mine !== photoSeq) return;
             var found = (data.birds || []).map(function (b) {
                 return {score: b.score, box: PID.photoBox(b.box, s.width, s.height)};
@@ -309,18 +308,13 @@
     });
 
     // ---- Identifying ----
-    // The square the model sees, as the sort page frames it too; identified
-    // once it's ready, unless another photo or box came first
+    // The square the model sees, as the sort page frames it too, and identified
     function frame() {
-        var s = state, mine = ++s.frames;
+        var s = state;
         var canvas = PID.frameSquare(s.bitmap, s.chosen ? s.chosen.box : null, s.width, s.height);
-        var preview = canvas.toDataURL("image/jpeg", 0.85);
-        PID.canvasBlob(canvas, "image/png").then(function (blob) {
-            if (s !== state || mine !== s.frames) return;
-            s.crop = blob;
-            s.preview = preview;
-            identifyAgain();
-        });
+        s.preview = canvas.toDataURL("image/jpeg", 0.85);
+        s.crop = PID.rawPixels(canvas);
+        identifyAgain();
     }
 
     function identifyAgain() {
@@ -336,7 +330,7 @@
         results.setAttribute("aria-busy", "true");
         results.innerHTML = "";
         results.appendChild(el("p", "pid-working waiting", "Identifying…"));
-        post(IDENTIFY_URL + "?" + new URLSearchParams(q).toString(), state.crop, "image/png").then(function (data) {
+        post(IDENTIFY_URL + "?" + new URLSearchParams(q).toString(), state.crop, PID.RAW_TYPE).then(function (data) {
             if (mine !== askSeq) return;
             show(data);
         }).catch(function (err) {

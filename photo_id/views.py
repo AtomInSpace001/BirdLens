@@ -4,9 +4,10 @@ One photo (the identify page; works on phones): the browser shows the photo,
 sends a copy scaled to fit 640 pixels to find/ for the bird finder, frames the
 bird it picks (or the box the person draws) as 224 x 224 pixels and sends that
 to identify/ with the photo's day and its place rounded to about 10 km. Both
-copies are PNGs, which keep every pixel, so the models here see exactly what
-the sort page's models see in the browser. Neither copy is kept: each is read
-from the request into memory, used once and dropped.
+copies are raw pixels, three bytes (red, green, blue) for each, row by row, so
+the models here see exactly what the sort page's models see in the browser, and
+the server never decodes an image file from a stranger. Neither copy is kept:
+each is read from the request into memory, used once and dropped.
 
 Sorting a folder (the sort page): the browser runs the same models itself and
 sends only each photo's 768-number summary to rank/, which answers with the
@@ -14,7 +15,6 @@ same ranking as identify/. The photos never leave the computer.
 """
 import base64
 import binascii
-import io
 import json
 import math
 from datetime import date, timedelta
@@ -35,8 +35,8 @@ from sightings.services.inaturalist import get_taxon_profile
 
 from .services import model, ranking
 
-MAX_FIND_BYTES = 1_500_000      # a PNG of a photo scaled to fit 640 pixels: at most about 1.25 MB
-MAX_IDENTIFY_BYTES = 300_000    # a 224 x 224 PNG is at most about 150 KB
+MAX_FIND_BYTES = model.DETECT_SIZE ** 2 * 3        # a photo scaled to fit 640 x 640 pixels
+MAX_IDENTIFY_BYTES = model.MODEL_SIZE ** 2 * 3     # the 224 x 224 square
 MAX_RANK_BYTES = 400_000
 MAX_RANK_PHOTOS = 25
 EMBED_SIZE = 768
@@ -66,23 +66,21 @@ def _too_big(request, limit: int) -> bool:
     return stated > limit or len(request.body) > limit
 
 
-def _image(body: bytes, max_side: int, exact: int | None = None) -> np.ndarray | None:
-    """A JPEG or PNG from the browser as RGB pixels, or None when it isn't one
-    or is bigger than it should be (checked before decoding it)."""
-    from PIL import Image, UnidentifiedImageError
-
-    try:
-        img = Image.open(io.BytesIO(body))
-        if img.format not in ("PNG", "JPEG"):
-            return None
-        width, height = img.size
-        if exact and (width, height) != (exact, exact):
-            return None
-        if max(width, height) > max_side or min(width, height) < 1:
-            return None
-        return np.asarray(img.convert("RGB"), dtype=np.uint8)
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+def _pixels(body: bytes, width: int, height: int) -> np.ndarray | None:
+    """Raw RGB pixels from the browser, row by row, as a height x width x 3 array,
+    or None when there aren't exactly that many."""
+    if len(body) != width * height * 3:
         return None
+    return np.frombuffer(body, dtype=np.uint8).reshape(height, width, 3).copy()
+
+
+def _size(params, max_side: int) -> tuple[int, int] | None:
+    """The finder copy's width and height (w and h), each 1 to max_side pixels."""
+    try:
+        width, height = int(params.get("w", "")), int(params.get("h", ""))
+    except ValueError:
+        return None
+    return (width, height) if 1 <= width <= max_side and 1 <= height <= max_side else None
 
 
 def _number(raw, low: float, high: float) -> float | None:
@@ -144,9 +142,10 @@ def find_view(request):
         return _error("Send a copy of the photo scaled to fit 640 pixels.", 413)
     if not _allow(request, "photos", 1, int(settings.PHOTO_ID_HOURLY_LIMIT)):
         return _error("That's a lot of photos for one hour. Try again later.", 429)
-    rgb = _image(request.body, model.DETECT_SIZE)
+    size = _size(request.GET, model.DETECT_SIZE)
+    rgb = _pixels(request.body, *size) if size else None
     if rgb is None:
-        return _error("Send the photo as a PNG or JPEG scaled to fit 640 pixels.", 400)
+        return _error("Send the photo's pixels scaled to fit 640 pixels, with its width and height.", 400)
     try:
         birds = model.find_birds(rgb)
     except model.Busy:
@@ -162,16 +161,16 @@ def find_view(request):
 
 @require_POST
 def identify_view(request):
-    """The likeliest birds for a 224 x 224 PNG of the framed bird."""
+    """The likeliest birds for the framed bird's 224 x 224 pixels."""
     if not model.available():
         return _error("Photo ID isn't set up on this server.", 503)
     if _too_big(request, MAX_IDENTIFY_BYTES):
-        return _error("Send the framed bird as a 224 by 224 PNG.", 413)
+        return _error("Send the framed bird's 224 by 224 pixels.", 413)
     if not _allow(request, "photos", 1, int(settings.PHOTO_ID_HOURLY_LIMIT)):
         return _error("That's a lot of photos for one hour. Try again later.", 429)
-    rgb = _image(request.body, model.MODEL_SIZE, exact=model.MODEL_SIZE)
+    rgb = _pixels(request.body, model.MODEL_SIZE, model.MODEL_SIZE)
     if rgb is None:
-        return _error("Send the framed bird as a 224 by 224 PNG.", 400)
+        return _error("Send the framed bird's 224 by 224 pixels.", 400)
     lat, lon, day = _place_and_day(request.GET)
     box = _number(request.GET.get("box"), 0, 1)
     try:

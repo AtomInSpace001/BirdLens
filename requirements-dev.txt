@@ -1,5 +1,7 @@
 # Development and CI tools, on top of the runtime dependencies.
 -r requirements.txt
 ruff==0.17.6
+# Making test photos and spectrograms in tests; the app itself never opens an image file
+pillow==13.0.0
 # Page checks in a real browser (birds/tests/test_page_checks.py)
 playwright==1.65.3

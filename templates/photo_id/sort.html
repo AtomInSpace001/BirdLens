@@ -513,13 +513,13 @@
     }
 
     async function identifyOnServer(item, prepared) {
-        const blob = await PID.canvasBlob(prepared.square, "image/png");
+        const blob = PID.rawPixels(prepared.square);
         const url = CFG.identifyUrl + "?" + new URLSearchParams(Object.assign({refs: "0"}, query(item, prepared.box)));
         for (let attempt = 0; ; attempt++) {
             let r;
             try {
                 r = await fetch(url, {method: "POST", body: blob, credentials: "same-origin",
-                                      headers: {"Content-Type": "image/png", "X-CSRFToken": csrf}});
+                                      headers: {"Content-Type": PID.RAW_TYPE, "X-CSRFToken": csrf}});
             } catch (e) {
                 throw stopError(UNREACHABLE);
             }

@@ -88,7 +88,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install "$(grep '^pillow==' requirements-dev.txt)"
       - name: Install Playwright and Chromium
         if: matrix.browser
         run: |
