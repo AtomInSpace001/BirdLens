@@ -174,7 +174,8 @@ def kept(key, **more):
             "page": f"https://www.inaturalist.org/observations/{key}", "recordist": "Bea Birder",
             "place": "Duvall, WA", "catalogue": f"iNaturalist {key}", "licence": "CC BY-NC 4.0",
             "licence_url": "https://creativecommons.org/licenses/by-nc/4.0/", "source": "iNaturalist",
-            "length": "0:20", "shortened": "0:04 to 0:24 of 1:10", "score": 0.8, "confirmed": True, **more}
+            "length": "0:20", "seconds": 20.0, "shortened": "0:04 to 0:24 of 1:10", "score": 0.8, "confirmed": True,
+            **more}
 
 
 class LibraryTestCase(SoundsTestCase):
@@ -210,6 +211,7 @@ class LibraryTests(LibraryTestCase):
         first, second = result["sounds"]
         self.assertEqual(first["file"], reverse("birds:sound_file", args=["inat-1.m4a"]))
         self.assertEqual(first["spectrogram"], reverse("birds:sound_file", args=["inat-1.webp"]))
+        self.assertEqual(first["seconds"], 20.0)   # the spectrogram's time marks
         self.assertEqual((first["recordist"], first["licence"], first["catalogue"]),
                          ("Bea Birder", "CC BY-NC 4.0", "iNaturalist inat-1"))
         self.assertEqual((first["shortened"], second["shortened"]), (True, False))

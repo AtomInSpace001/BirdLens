@@ -60,6 +60,9 @@
     --blue-light:   #9ab9de;  /* blue hour as a mark on cards, 4.5:1 */
     --day:          #e3e8d8;  /* harsh midday light in the ribbon */
     --coral:        #f4ab95;  /* poor conditions, misses: always with a label */
+    --paper:        #f4f2ea;  /* spectrograms are printed on it, grey as in field guides */
+    --on-paper:     #1c302d;  /* their marks, labels and the line that follows the sound */
+    --on-paper-2:   #56665f;  /* their quieter labels and ticks, 4.5:1 */
 
     /* Type */
     --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
@@ -1100,26 +1103,73 @@ input[type=range] { accent-color: var(--accent); }
     list-style: none; display: grid; gap: 14px; margin-top: 16px;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
+.sounds:has(.sound-spec) { grid-template-columns: 1fr; }   /* a spectrogram wants the width: 8 seconds or more in view */
 .sound { background: var(--surface-2); border-radius: var(--r-tile); padding: 16px 18px; }
 .sound-head { display: flex; gap: 8px; align-items: baseline; }
 .sound-label { font-weight: 600; }
 .sound audio { display: block; width: 100%; margin-top: 10px; }
-/* A recording's spectrogram (scripts/build_sounds.py), drawn in the card's colours, over its player:
-   a line crosses it as it plays, and a press plays from there (LeBird.soundPlayer) */
+/* A recording's spectrogram (scripts/build_sounds.py), over its player (LeBird.soundSpec): a stretch
+   with its seconds and pitches marked, about 110 pixels a second, which scrolls as the sound plays,
+   and under it the whole recording small with that stretch outlined. Grey on paper, quiet light and
+   loud dark; a press on either plays from there. */
 .sound-player { margin-top: 10px; }
 .sound .sound-player audio { margin-top: 0; }
-.sound-spec:not([hidden]) + audio { margin-top: 6px; }
 .sound-spec {
-    --at: 0;   /* how far it has played, 0 to 1, set as it plays */
-    position: relative; overflow: hidden; cursor: pointer;
-    border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    --len: 20;          /* the recording's seconds */
+    --at: 0;            /* how far it has played, 0 to 1 */
+    --line: 0px;        /* where the line is in the stretch shown */
+    --seen-from: 0;     /* the stretch shown, as shares of the whole recording */
+    --seen: 1;
+    --pps: 110px;       /* pixels a second */
+    --spec-h: 150px;
+    overflow: hidden; margin-bottom: 6px; border-radius: 12px; background: var(--paper); color: var(--on-paper);
+    font: 500 11px/1 var(--mono); user-select: none;
 }
-.sound-spec img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 1; }
-.sound-spec::after {
-    content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--at) * 100%); width: 2px; margin-left: -1px;
-    background: var(--ink); box-shadow: 0 0 6px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .2s;
+.sound-spec img { display: block; width: 100%; height: 100%; mix-blend-mode: multiply; }   /* the white is the paper */
+.sound-spec-main { display: flex; }
+.sound-spec-khz { position: relative; flex: 0 0 34px; margin-top: 22px; height: var(--spec-h); }
+.sound-spec-khz span {
+    position: absolute; right: 6px; bottom: calc(var(--f) / 12 * 100%); transform: translateY(50%);
+    color: var(--on-paper-2);
 }
-.sound-spec.is-placed::after { opacity: .9; }   /* once played or pressed, until the player empties */
+.sound-spec-khz .sound-spec-unit { bottom: 2px; transform: none; font-size: 10px; }
+.sound-spec-khz span[style] { padding-right: 6px; }
+.sound-spec-khz span[style]::after {   /* a tick at each label */
+    content: ""; position: absolute; right: -6px; top: 50%; width: 5px; height: 1px; background: var(--on-paper-2);
+}
+.sound-spec-view { position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: pointer; }
+.sound-spec-strip { width: max(100%, calc(var(--len) * var(--pps))); will-change: transform; }
+.sound-spec-strip img { height: var(--spec-h); }
+.sound-spec-times {   /* a tick each second, smaller ones each quarter */
+    position: relative; height: 22px; border-bottom: 1px solid color-mix(in srgb, var(--on-paper) 25%, transparent);
+    background:
+        linear-gradient(to right, var(--on-paper-2) 1px, transparent 1px) 0 100% / calc(100% / var(--len)) 9px repeat-x,
+        linear-gradient(to right, color-mix(in srgb, var(--on-paper) 35%, transparent) 1px, transparent 1px) 0 100% / calc(100% / var(--len) / 4) 4px repeat-x;
+}
+.sound-spec-times span { position: absolute; left: calc(var(--s) / var(--len) * 100%); top: 4px; padding-left: 4px; }
+.sound-spec-line {
+    position: absolute; top: 0; bottom: 0; left: var(--line); width: 2px; margin-left: -1px;
+    background: var(--on-paper); opacity: 0; transition: opacity .2s; pointer-events: none;
+}
+.sound-spec.is-placed .sound-spec-line { opacity: .85; }   /* once played or pressed, until the player empties */
+.sound-spec-all {
+    position: relative; height: 36px; overflow: hidden; cursor: pointer;
+    border-top: 1px solid color-mix(in srgb, var(--on-paper) 25%, transparent);
+}
+.sound-spec-all img { opacity: .8; }
+.sound-spec-all .sound-spec-line { left: calc(var(--at) * 100%); }
+.sound-spec-seen {   /* the stretch in view above; the rest is shaded */
+    position: absolute; top: 0; bottom: 0; pointer-events: none;
+    left: calc(var(--seen-from) * 100%); width: calc(var(--seen) * 100%);
+    box-shadow: 0 0 0 999px color-mix(in srgb, var(--on-paper) 14%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--on-paper) 45%, transparent);
+}
+.sound-spec-all::after {   /* how far it has played */
+    content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--at) * 100%);
+    background: var(--blue-hour);
+}
+@media (max-width: 640px) {
+    .sound-spec { --pps: 90px; --spec-h: 120px; }
+}
 .sound-credit { margin-top: 8px; font-size: 13px; color: var(--ink-2); }
 .guide-status.sound-source { font-size: 14px; }
 .playback-note {

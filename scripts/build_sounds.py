@@ -12,7 +12,7 @@ For every bird on the US list (birds/data/us_birds.json) it:
 4. keeps the three best, from different recordists where it can
 5. cuts each to its clearest 20 seconds (a recording whose licence forbids
    changes, ND, is kept whole, and only if it's short), evens its loudness,
-   and saves it as AAC in .m4a, with a spectrogram drawn as a .webp
+   and saves it as AAC in .m4a, with a grey spectrogram drawn as a .webp
 6. writes sounds.json: each bird's recordings, credits and licences
 
     python -m venv sounds-env
@@ -20,7 +20,8 @@ For every bird on the US list (birds/data/us_birds.json) it:
     sounds-env/Scripts/python scripts/build_sounds.py --out "<BIRDLENS_DATA_DIR>/sounds"
 
 It saves sounds.json after every bird, so it can be stopped and run again to
-carry on (--redo starts birds again). Downloads, about 10 GB, are kept in --work
+carry on (--redo starts birds again; --redraw draws every spectrogram again from
+the saved recordings, with no downloads). Downloads, about 16 GB, are kept in --work
 (default: lebird-sounds-work in your home folder, out of the data folder that is
 copied to the server) so a second run needn't fetch them; delete it afterwards.
 Like the eBird data, the output goes in the data folder, never in this
@@ -331,10 +332,15 @@ def clearest_window(windows: list[dict], seconds: float, length: float = CLIP_S)
     return max(0.0, best_start - 0.5)   # half a second of lead-in
 
 
-def pick(scored: list[dict], keep: int = KEEP) -> list[dict]:
+def pick(scored: list[dict], keep: int = KEEP, heard: bool = False) -> list[dict]:
     """The best `keep`, confirmed ones first, from different recordists where there are enough good ones;
-    none scoring under MIN_SCORE, unless that leaves nothing: then the one best."""
-    ranked = sorted((c for c in scored if c["score"] > 0), key=lambda c: (not c["confirmed"], -c["score"]))
+    none scoring under MIN_SCORE, unless that leaves nothing: then the one best.
+
+    With heard (BirdNET knows this bird), only recordings BirdNET heard it in: a research-grade
+    observation names the bird seen, not the loudest voice, so a quiet duck's recording can be all
+    blackbird. A bird with none plays the sites' recordings live instead."""
+    ranked = sorted((c for c in scored if c["score"] > 0 and (c["confirmed"] or not heard)),
+                    key=lambda c: (not c["confirmed"], -c["score"]))
     good = [c for c in ranked if c["score"] >= MIN_SCORE] or ranked[:1]
     chosen: list[dict] = []
     for c in good:
@@ -381,66 +387,71 @@ def encode(audio: np.ndarray, out: Path):
     part.replace(out)
 
 
-# The Twilight colours: the card's surface, through blue hour, to amber and its pale end. Faint sound
-# stays near the surface, so a quiet background reads as the card, not as a haze.
-STOPS = [(0.0, (0x31, 0x4d, 0x48)), (0.5, (0x3d, 0x5f, 0x86)), (0.8, (0xf5, 0xcc, 0x72)), (1.0, (0xfb, 0xf3, 0xdc))]
-SPEC_TOP_HZ = 11000
-SPEC_STRETCH = 0.7       # pitch goes up as (height ** (1 / 0.7)): low voices get room, songbirds stay mid
-SPEC_RANGE_DB = 50       # shown below the loudest sound
-SPEC_SIZE = (800, 200)   # drawn at twice the size it shows
+# Spectrograms are grey, quiet light and loud dark, on a plain scale of pitch with seconds across, as
+# birders know them from field guides. The page prints them on its paper colour and scrolls them as
+# the sound plays, with the whole recording small underneath (LeBird.soundPlayer).
+SPEC_VERSION = 2         # in the file's name, so browsers that kept an older drawing fetch this one
+SPEC_TOP_HZ = 12000      # the page labels 2 to 12 kHz
+SPEC_ROWS = 240          # 50 Hz a row
+SPEC_PX_PER_S = 100      # the page shows about 110 pixels a second; the whole recording is squeezed below
+SPEC_RANGE_DB = 55       # shown below the loudest sound
+SPEC_GAMMA = 1.6         # keeps the background light
+GAP_DB = 75              # quieter than this under the loudest sound is a gap the encoder left, not sound
 
 
-def colours(v: np.ndarray) -> np.ndarray:
-    out = np.zeros(v.shape + (3,), np.float32)
-    for (a, ca), (b, cb) in zip(STOPS, STOPS[1:]):
-        m = (v >= a) & (v <= b)
-        t = ((v - a) / (b - a))[m][:, None]
-        out[m] = np.array(ca) * (1 - t) + np.array(cb) * t
-    return out.astype(np.uint8)
+def spectrogram_name(key: str) -> str:
+    return f"{key}-s{SPEC_VERSION}.webp"
 
 
-def shading(db: np.ndarray, freqs: np.ndarray) -> np.ndarray:
-    """0 to 1 for each moment and pitch: hum turned down, then the 50 dB under the loudest sound,
-    curved so the background stays dark; nothing under 150 Hz, where wind and traffic rumble."""
-    keep = freqs >= LOW_CUT_HZ
-    db = without_hum(db, keep)
+def with_background(db: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    """Each pitch's usual background added back as energy. Encoders (MP3, AAC) drop quiet sound
+    next to loud notes; in grey those gaps would show as white blocks, so they're filled with the
+    background measured where nothing was dropped, and fade into it at their edges. A pitch that is
+    mostly silent has no background to speak of (its few sounds aren't one), so it gets next to none."""
     top = np.percentile(db[:, keep], 99.9)
-    v = np.clip((db - (top - SPEC_RANGE_DB)) / SPEC_RANGE_DB, 0, 1) ** 2.2
-    v[:, ~keep] = 0
-    return v
-
-
-def stretched_rows(v: np.ndarray, freqs: np.ndarray, rows: int) -> np.ndarray:
-    """The pitches resampled to `rows` rows, bottom first, on the stretched scale up to SPEC_TOP_HZ:
-    an owl's hoot (400 Hz) a tenth of the way up instead of a few pixels, 4 kHz near the middle."""
-    wanted = SPEC_TOP_HZ * (np.arange(rows) / (rows - 1)) ** (1 / SPEC_STRETCH)
-    at = np.interp(wanted, freqs, np.arange(len(freqs)))
-    low = np.floor(at).astype(int)
-    high = np.minimum(low + 1, len(freqs) - 1)
-    weight = at - low
-    return v[:, low] * (1 - weight) + v[:, high] * weight
+    heard = np.where(db < top - GAP_DB, np.nan, db)
+    mostly = (~np.isnan(heard)).sum(axis=0) > len(db) / 2
+    floor = np.full(db.shape[1], top - GAP_DB)
+    floor[mostly] = np.nanmedian(heard[:, mostly], axis=0)
+    return 10 * np.log10(10 ** (db / 10) + 10 ** (floor / 10))
 
 
 def spectrogram_image(audio: np.ndarray, rate: int):
-    """Time across, pitch up on the stretched scale to 11 kHz, in the card's colours."""
+    """Seconds across at SPEC_PX_PER_S, 0 to 12 kHz up, white for quiet and black for loud:
+    hum turned down, nothing under 150 Hz, where wind and traffic rumble."""
     from PIL import Image
-    width, height = SPEC_SIZE
-    n = 2048   # fine enough in pitch for low voices, once stretched
-    db, freqs = stft_db(audio, rate, n, max(64, (len(audio) - n) // (width * 2) or 64))
-    v = stretched_rows(shading(db, freqs), freqs, height)
-    return Image.fromarray(colours(v.T[::-1]), "RGB").resize((width, height), Image.LANCZOS)
+    db, freqs = stft_db(audio, rate, 1024, max(64, rate // (SPEC_PX_PER_S * 2)))
+    keep = freqs >= LOW_CUT_HZ
+    db = without_hum(with_background(db, keep), keep)
+    top = np.percentile(db[:, keep], 99.9)
+    v = np.clip((db - (top - SPEC_RANGE_DB)) / SPEC_RANGE_DB, 0, 1) ** SPEC_GAMMA
+    v[:, ~keep] = 0
+    at = np.interp(np.linspace(0, SPEC_TOP_HZ, SPEC_ROWS), freqs, np.arange(len(freqs)))
+    low = np.floor(at).astype(int)
+    high = np.minimum(low + 1, len(freqs) - 1)
+    v = v[:, low] * (1 - (at - low)) + v[:, high] * (at - low)
+    width = max(1, round(len(audio) / rate * SPEC_PX_PER_S))
+    pixels = (255 * (1 - v.T[::-1])).astype(np.uint8)
+    return Image.fromarray(pixels, "L").resize((width, SPEC_ROWS), Image.LANCZOS)
 
 
 def save_spectrogram(audio: np.ndarray, rate: int, out: Path):
     part = out.with_name(out.stem + ".part" + out.suffix)
-    spectrogram_image(audio, rate).save(part, "WEBP", quality=80, method=6)
+    spectrogram_image(audio, rate).save(part, "WEBP", quality=60, method=6)
     part.replace(out)
 
 
-def save_manifest(manifest: dict, path: Path):
+def save_manifest(manifest: dict, path: Path, tries: int = 20):
     part = path.with_suffix(".part")
     part.write_text(json.dumps(manifest, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-    part.replace(path)
+    for attempt in range(tries):
+        try:
+            part.replace(path)
+            return
+        except PermissionError:   # Windows: LeBird is reading the old one at that moment
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.25)
 
 
 # ── A bird ───────────────────────────────────────────────────────────────────
@@ -490,16 +501,17 @@ def build_bird(bird: dict, fetcher: Fetcher, session, labels: dict, by_common: d
         scored.append({**c, "raw": raw, "seconds": seconds, "whole": whole,
                        **judge(windows, audio, MODEL_RATE, whole)})
     kept = []
-    for c in pick(scored):
+    for c in pick(scored, heard=bool(label)):
         whole, start = c["whole"], c["start"]
         audio = decode(c["raw"], OUT_RATE)
         if not whole:
             audio = audio[int(start * OUT_RATE): int((start + CLIP_S) * OUT_RATE)]
         audio = even_loudness(audio)
         encode(audio, out / f"{c['key']}.m4a")
-        save_spectrogram(audio, OUT_RATE, out / f"{c['key']}.webp")
+        save_spectrogram(audio, OUT_RATE, out / spectrogram_name(c["key"]))
         kept.append({
-            "file": f"{c['key']}.m4a", "spectrogram": f"{c['key']}.webp",
+            "file": f"{c['key']}.m4a", "spectrogram": spectrogram_name(c["key"]),
+            "seconds": round(len(audio) / OUT_RATE, 2),
             "label": c["label"], "page": c["page"], "recordist": c["recordist"], "place": c["place"],
             "catalogue": c["catalogue"], "licence": c["licence"], "licence_url": c["licence_url"],
             "source": c["source"], "length": length_text(len(audio) / OUT_RATE),
@@ -515,6 +527,59 @@ def us_birds() -> list[dict]:
     return [{"sci": sci, "common": common} for info in families.values() for common, sci in info["species"]]
 
 
+def needs_recheck(kept: list[dict] | None, known: bool, rechecked: bool = False) -> bool:
+    """Whether --recheck builds a bird again: it has no recording, or BirdNET knows it and didn't
+    hear it in one of them; not one an earlier --recheck already built, which may have found none."""
+    return not rechecked and (not kept or (known and any(not s["confirmed"] for s in kept)))
+
+
+def named_files(manifest: dict) -> set[str]:
+    return {n for sounds in manifest["birds"].values() for s in sounds for n in (s["file"], s.get("spectrogram")) if n}
+
+
+def remove_unnamed(out: Path, manifest: dict, names) -> None:
+    """Deletes those of `names` that sounds.json no longer names: called after saving it, so a stop
+    in between leaves a spare file, never a missing one. A recording can be listed under two birds
+    (a split, a subspecies), so one bird dropping it isn't enough."""
+    named = named_files(manifest)
+    for name in set(names) - named:
+        (out / name).unlink(missing_ok=True)
+
+
+def redraw(manifest: dict, manifest_path: Path, out: Path) -> int:
+    """Every spectrogram drawn again from its saved .m4a, for a new drawing style: no downloads,
+    and saved after each bird, so it can be stopped and run again to carry on. A recording whose
+    .m4a is missing is dropped from sounds.json (build the bird again with --redo --only to replace
+    it), and files sounds.json doesn't name are tidied away at the end."""
+    birds = manifest["birds"]
+    for i, (sci, sounds) in enumerate(sorted(birds.items()), 1):
+        before = {n for s in sounds for n in (s["file"], s.get("spectrogram")) if n}
+        changed, kept = False, []
+        for s in sounds:
+            name = spectrogram_name(Path(s["file"]).stem)
+            if s.get("spectrogram") == name and (out / name).exists() and s.get("seconds"):
+                kept.append(s)
+                continue
+            if not (out / s["file"]).exists():
+                print(f"    {sci}: {s['file']} is missing, dropped", flush=True)
+                changed = True
+                continue
+            audio = decode(out / s["file"], OUT_RATE)
+            save_spectrogram(audio, OUT_RATE, out / name)
+            s["spectrogram"], s["seconds"] = name, round(len(audio) / OUT_RATE, 2)
+            kept.append(s)
+            changed = True
+        if changed:
+            birds[sci] = kept
+            save_manifest(manifest, manifest_path)
+            remove_unnamed(out, manifest, before)
+        if i % 100 == 0 or i == len(birds):
+            print(f"{i}/{len(birds)} birds redrawn", flush=True)
+    remove_unnamed(out, manifest, [p.name for p in out.iterdir()
+                                   if p.suffix in (".m4a", ".webp") and p.name.startswith(("inat-", "xc-"))])
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     default_data = os.environ.get("BIRDLENS_DATA_DIR") or str(Path.home() / "BirdLensData")
@@ -524,6 +589,11 @@ def main(argv=None):
     parser.add_argument("--only", default="", help="scientific names, comma-separated")
     parser.add_argument("--limit", type=int, default=0, help="stop after this many birds")
     parser.add_argument("--redo", action="store_true", help="build birds already in sounds.json again")
+    parser.add_argument("--recheck", action="store_true",
+                        help="build again the birds BirdNET knows that have a recording it didn't hear them "
+                             "in, and the birds with none")
+    parser.add_argument("--redraw", action="store_true",
+                        help="draw the spectrograms in sounds.json again from the saved recordings")
     args = parser.parse_args(argv)
 
     out = Path(args.out)
@@ -535,19 +605,27 @@ def main(argv=None):
     manifest.setdefault("birds", {})
     manifest.update({"built": date.today().isoformat(), "model": "BirdNET 2.4 (CC BY-NC-SA 4.0), to choose only"})
 
+    if args.redraw:
+        return redraw(manifest, manifest_path, out)
+
     birds = us_birds()
     if args.only:
         wanted = {s.strip() for s in args.only.split(",")}
         birds = [b for b in birds if b["sci"] in wanted]
-    if not args.redo:
-        birds = [b for b in birds if b["sci"] not in manifest["birds"]]
-    if args.limit:
-        birds = birds[:args.limit]
-
     import birdnet
     model = birdnet.load("acoustic", "2.4", "tf", library="litert")
     labels = birdnet_labels(model)
     by_common = {name.split("_")[-1].lower(): name for name in model.species_list}
+
+    rechecked = set(manifest.get("rechecked", []))
+    if args.recheck:
+        birds = [b for b in birds if needs_recheck(manifest["birds"].get(b["sci"]),
+                                                   bool(labels.get(b["sci"]) or by_common.get(b["common"].lower())),
+                                                   b["sci"] in rechecked)]
+    elif not args.redo:
+        birds = [b for b in birds if b["sci"] not in manifest["birds"]]
+    if args.limit:
+        birds = birds[:args.limit]
     fetcher = Fetcher()
     xc_key = os.environ.get("XENO_CANTO_API_KEY", "")
     print(f"{len(birds)} birds to build into {out}", flush=True)
@@ -561,14 +639,16 @@ def main(argv=None):
                       "iNaturalist's limits. Run it again tomorrow to carry on.", flush=True)
                 break
             except Exception as e:   # a site down: leave the bird out of sounds.json, for the next run
-                print(f"{i}/{len(birds)} {bird['common']}: skipped ({type(e).__name__}: {e})", flush=True)
+                said = str(e).replace(xc_key, "<key>") if xc_key else str(e)   # a failed URL carries the key
+                print(f"{i}/{len(birds)} {bird['common']}: skipped ({type(e).__name__}: {said})", flush=True)
                 continue
-            old = {s["file"] for s in manifest["birds"].get(bird["sci"], [])} - {s["file"] for s in kept}
-            for name in old:   # recordings this bird no longer uses
-                for f in (out / name, out / name.replace(".m4a", ".webp")):
-                    f.unlink(missing_ok=True)
+            before = {n for s in manifest["birds"].get(bird["sci"], []) for n in (s["file"], s.get("spectrogram")) if n}
             manifest["birds"][bird["sci"]] = kept
+            if args.recheck:
+                rechecked.add(bird["sci"])
+                manifest["rechecked"] = sorted(rechecked)
             save_manifest(manifest, manifest_path)
+            remove_unnamed(out, manifest, before)   # recordings and drawings this bird no longer uses
             print(f"{i}/{len(birds)} {bird['common']}: {len(kept)} kept ({fetcher.total / 2**20:.0f} MB so far), scores "
                   f"{[(s['score'], 'confirmed' if s['confirmed'] else 'unconfirmed') for s in kept]}, "
                   f"{time.monotonic() - started:.0f} s", flush=True)

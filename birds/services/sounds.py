@@ -99,6 +99,7 @@ def _from_library(scientific_name: str) -> dict | None:
         "licence": s.get("licence") or "",
         "licence_url": s.get("licence_url") or "",
         "length": s.get("length") or "",
+        "seconds": s.get("seconds") or 0,   # the spectrogram's seconds, for its time marks
         "shortened": bool(s.get("shortened")),
     } for s in kept[:MAX_SOUNDS]]
     sources = sorted({s.get("source") or "iNaturalist" for s in kept[:MAX_SOUNDS]})

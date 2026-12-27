@@ -2,6 +2,7 @@
 iNaturalist and xeno-canto, how it scores and picks recordings, where it cuts a clip, and how it
 draws a spectrogram."""
 import importlib.util
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +101,22 @@ class ScoringTests(SimpleTestCase):
                              candidate(0.95, "C", confirmed=False), candidate(0.6, "D")])
         self.assertEqual([(c["score"], c["recordist"]) for c in picked], [(0.9, "A"), (0.7, "B"), (0.6, "D")])
 
+    def test_a_bird_birdnet_knows_keeps_only_recordings_it_was_heard_in(self):
+        scored = [candidate(0.9, "A", confirmed=False), candidate(0.4, "B"), candidate(0.8, "C", confirmed=False)]
+        self.assertEqual([c["recordist"] for c in build.pick(scored, heard=True)], ["B"])
+        self.assertEqual(build.pick([candidate(0.9, "A", confirmed=False)], heard=True), [])
+        # One BirdNET doesn't know can't be checked, so the clearest still count
+        self.assertEqual([c["recordist"] for c in build.pick(scored)], ["B", "A", "C"])
+
+    def test_recheck_takes_birds_with_unheard_recordings_or_none(self):
+        heard, unheard = candidate(0.5, "A"), candidate(0.5, "B", confirmed=False)
+        self.assertTrue(build.needs_recheck([heard, unheard], known=True))
+        self.assertFalse(build.needs_recheck([heard, unheard], known=False))
+        self.assertFalse(build.needs_recheck([heard], known=True))
+        self.assertTrue(build.needs_recheck([], known=False))
+        self.assertTrue(build.needs_recheck(None, known=True))
+        self.assertFalse(build.needs_recheck([], known=True, rechecked=True))   # an earlier recheck found none
+
     def test_poor_ones_are_left_out_unless_nothing_is_better(self):
         self.assertEqual(len(build.pick([candidate(0.6, "A"), candidate(0.1, "B")])), 1)
         self.assertEqual([c["score"] for c in build.pick([candidate(0.1, "A"), candidate(0.05, "B")])], [0.1])
@@ -146,8 +163,13 @@ class BudgetTests(SimpleTestCase):
         self.assertLess(build.RUN_BYTES, 24 << 30)
 
 
+def row(hz):
+    """The image row a pitch is drawn on, counting down from the top."""
+    return int(round((1 - hz / build.SPEC_TOP_HZ) * (build.SPEC_ROWS - 1)))
+
+
 class SpectrogramTests(SimpleTestCase):
-    def test_a_whistle_shows_as_a_bright_line_at_its_pitch(self):
+    def test_a_whistle_shows_as_a_dark_line_at_its_pitch(self):
         rate = 44100
         t = np.arange(rate * 2) / rate
         # Whistled for a third of each half second, as a song comes and goes (one held all through
@@ -155,12 +177,11 @@ class SpectrogramTests(SimpleTestCase):
         on = (t % 0.5) < 0.17
         audio = 0.5 * np.sin(2 * np.pi * 4000 * t) * on + 0.001 * np.random.default_rng(1).standard_normal(len(t))
         image = build.spectrogram_image(audio.astype(np.float32), rate)
-        self.assertEqual(image.size, build.SPEC_SIZE)
-        column = np.asarray(image.convert("L"))[:, 30]   # during the first whistle
-        brightest = int(column.argmax())   # rows count down from the top
-        expected = (1 - (4000 / build.SPEC_TOP_HZ) ** build.SPEC_STRETCH) * (build.SPEC_SIZE[1] - 1)
-        self.assertLess(abs(brightest - expected), 4)
-        self.assertLess(np.median(column), 80)   # the rest stays the card's dark colour
+        self.assertEqual(image.size, (2 * build.SPEC_PX_PER_S, build.SPEC_ROWS))   # seconds across, at a set scale
+        column = np.asarray(image.convert("L"))[:, 8]   # during the first whistle
+        darkest = int(column.argmin())   # rows count down from the top
+        self.assertLess(abs(darkest - row(4000)), 3)
+        self.assertGreater(np.median(column), 200)   # the rest stays light
 
     def test_a_tone_all_the_way_through_is_hum_and_turned_down(self):
         rate = 44100
@@ -168,12 +189,28 @@ class SpectrogramTests(SimpleTestCase):
         whistles = 0.3 * np.sin(2 * np.pi * 3000 * t) * ((t % 0.5) < 0.17)
         hum = 0.3 * np.sin(2 * np.pi * 6000 * t)
         image = np.asarray(build.spectrogram_image((whistles + hum).astype(np.float32), rate).convert("L"))
-        row = lambda hz: int(round((1 - (hz / build.SPEC_TOP_HZ) ** build.SPEC_STRETCH) * (build.SPEC_SIZE[1] - 1)))  # noqa: E731
-        self.assertGreater(image[row(3000), 30], image[row(6000), 30] + 60)
+        self.assertLess(image[row(3000), 8], image[row(6000), 8] - 60)
 
-    def test_low_voices_get_room(self):
-        # An owl's 400 Hz hoot sits about a tenth of the way up, not in the bottom few pixels
-        self.assertGreater((400 / build.SPEC_TOP_HZ) ** build.SPEC_STRETCH, 0.09)
+    def test_gaps_an_encoder_left_fill_with_the_background_around_them(self):
+        db = np.full((50, 40), -60.0)          # a steady background
+        db[:, 20] = 0.0                        # a loud note at one pitch
+        db[10:20, 5:15] = -180.0               # dropped by the encoder: no sound at all
+        filled = build.with_background(db, np.ones(40, bool))
+        # As the background around it, which is lifted 3 dB by adding it to itself
+        self.assertLess(abs(filled[15, 10] - filled[30, 10]), 3.1)
+        self.assertGreater(filled[0, 20], -1)                      # the note itself unchanged
+
+    def test_a_file_goes_only_when_no_bird_still_names_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            for name in ("shared.m4a", "dropped.m4a", "old.webp"):
+                (out / name).write_bytes(b"x")
+            manifest = {"birds": {"Split one": [{"file": "shared.m4a", "spectrogram": "new.webp"}]}}
+            build.remove_unnamed(out, manifest, ["shared.m4a", "dropped.m4a", "old.webp"])
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["shared.m4a"])
+
+    def test_drawings_get_a_new_name_with_each_style(self):
+        self.assertEqual(build.spectrogram_name("inat-1"), f"inat-1-s{build.SPEC_VERSION}.webp")
 
     def test_a_noisy_recording_has_less_clarity(self):
         rate = 44100

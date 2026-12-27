@@ -52,25 +52,66 @@ window.LeBird = (function() {
             (s.licence_url ? link(s.licence_url, s.licence) : esc(s.licence)) + "." +
             (s.shortened ? " Shortened by LeBird." : "");   // the licences ask that changes be said
     }
-    // A recording to play: its spectrogram, when LeBird has one, over the player. While it plays
-    // a line moves across the picture, and a press on the picture plays from there (below).
+    // A recording to play: its spectrogram, when LeBird has one, over the player (soundSpec)
     function soundPlayer(s, extra) {
-        return '<div class="sound-player">' +
-            (s.spectrogram ? '<div class="sound-spec"><img src="' + esc(s.spectrogram) +
-                '" alt="" width="400" height="100" loading="lazy"></div>' : "") +
+        return '<div class="sound-player">' + soundSpec(s) +
             '<audio controls preload="none" src="' + esc(s.file) + '"' + (extra || "") + "></audio></div>";
     }
+    // The spectrogram (scripts/build_sounds.py: seconds across, 0 to 12 kHz up): a stretch of it
+    // with its seconds and pitches marked, which scrolls as the sound plays, and under it the whole
+    // recording small, with the stretch in view outlined. A press on either plays from there.
+    var SPEC_KHZ = [2, 4, 6, 8, 10, 12];
+    function soundSpec(s) {
+        if (!s.spectrogram) return "";
+        var len = Number(s.seconds) || 0, src = esc(s.spectrogram), times = "";
+        for (var i = 0; i < len; i++) {
+            times += '<span style="--s:' + i + '">' + Math.floor(i / 60) + ":" + ("0" + (i % 60)).slice(-2) + "</span>";
+        }
+        return '<div class="sound-spec" aria-hidden="true"' + (len ? ' data-len="' + len + '" style="--len:' + len + '"' : "") + ">" +
+            '<div class="sound-spec-main"><div class="sound-spec-khz">' +
+            SPEC_KHZ.map(function(k) { return '<span style="--f:' + k + '">' + k + "</span>"; }).join("") +
+            '<span class="sound-spec-unit">kHz</span></div>' +
+            '<div class="sound-spec-view"><div class="sound-spec-strip"><div class="sound-spec-times">' + times + "</div>" +
+            '<img src="' + src + '" alt="" loading="lazy"></div><div class="sound-spec-line"></div></div></div>' +
+            '<div class="sound-spec-all"><img src="' + src + '" alt="" loading="lazy">' +
+            '<div class="sound-spec-seen"></div><div class="sound-spec-line"></div></div></div>';
+    }
     if (typeof document !== "undefined") {
+        // How long the drawing is: from the recording's length, else from the picture (100 pixels a second)
+        function specLength(spec, audio) {
+            var len = Number(spec.dataset.len) || (audio && audio.duration) ||
+                (spec.querySelector("img").naturalWidth / 100) || 0;
+            if (len && !spec.dataset.len) { spec.dataset.len = len; spec.style.setProperty("--len", len); }
+            return len;
+        }
+        // Scrolls the stretch to `at` (0 to 1 of the way through): the line moves to a third of the
+        // way across, then the drawing moves under it until its end comes into view
+        function layout(spec, at) {
+            var view = spec.querySelector(".sound-spec-view"), strip = spec.querySelector(".sound-spec-strip");
+            var shown = view.clientWidth, whole = strip.offsetWidth;
+            if (!whole) return;
+            var x = at * whole, shift = Math.max(0, Math.min(x - shown / 3, whole - shown));
+            spec.dataset.shift = shift;
+            strip.style.transform = "translateX(" + (-shift) + "px)";
+            spec.style.setProperty("--at", at);
+            spec.style.setProperty("--line", (x - shift) + "px");
+            spec.style.setProperty("--seen-from", shift / whole);
+            spec.style.setProperty("--seen", Math.min(1, shown / whole));
+        }
+        function specOf(audio) {
+            var player = audio.closest(".sound-player");
+            return player && player.querySelector(".sound-spec");
+        }
+        function place(audio) {
+            var spec = specOf(audio);
+            if (!spec) return;
+            var len = specLength(spec, audio);
+            layout(spec, len ? Math.min(1, audio.currentTime / len) : 0);
+            if (audio.duration) spec.classList.add("is-placed");
+            spec.classList.toggle("is-playing", !audio.paused);
+        }
         // The line follows the sound, every frame while it plays
         var playing = [];
-        function place(audio) {
-            var spec = audio.closest(".sound-player") && audio.closest(".sound-player").querySelector(".sound-spec");
-            if (spec && audio.duration) {
-                spec.style.setProperty("--at", Math.min(1, audio.currentTime / audio.duration));
-                spec.classList.add("is-placed");
-            }
-            if (spec) spec.classList.toggle("is-playing", !audio.paused);
-        }
         function frame() {
             playing.forEach(place);
             if (playing.length) requestAnimationFrame(frame);
@@ -83,17 +124,39 @@ window.LeBird = (function() {
             document.addEventListener(type, function(e) {
                 if (!(e.target instanceof HTMLAudioElement)) return;
                 if (type !== "seeked") playing = playing.filter(function(a) { return a !== e.target; });
-                if (type === "emptied") {
-                    var player = e.target.closest(".sound-player"), spec = player && player.querySelector(".sound-spec");
-                    if (spec) { spec.style.removeProperty("--at"); spec.classList.remove("is-playing", "is-placed"); }
+                var spec = specOf(e.target);
+                if (type === "emptied" && spec) {
+                    spec.classList.remove("is-playing", "is-placed");
+                    layout(spec, 0);
                 } else place(e.target);
             }, true);
         });
+        // A drawing that has just loaded, or a window that changed size, lays out again where it was
+        function audioOf(spec) {
+            var player = spec.closest(".sound-player");
+            return player && player.querySelector("audio");
+        }
+        function relayout(spec) {
+            var audio = audioOf(spec), len = specLength(spec, audio);
+            layout(spec, audio && len ? Math.min(1, audio.currentTime / len) : 0);
+        }
+        document.addEventListener("load", function(e) {
+            var spec = e.target.closest && e.target.closest(".sound-spec");
+            if (spec) relayout(spec);
+        }, true);
+        var resizing = 0;
+        window.addEventListener("resize", function() {
+            cancelAnimationFrame(resizing);
+            resizing = requestAnimationFrame(function() { document.querySelectorAll(".sound-spec").forEach(relayout); });
+        });
+        // A press on the stretch or on the whole recording plays from that moment
         document.addEventListener("click", function(e) {
             var spec = e.target.closest && e.target.closest(".sound-spec");
-            var audio = spec && spec.parentNode.querySelector("audio");
-            if (!audio) return;
-            var at = (e.clientX - spec.getBoundingClientRect().left) / spec.offsetWidth;
+            var audio = spec && audioOf(spec);
+            var all = spec && e.target.closest(".sound-spec-all"), view = spec && e.target.closest(".sound-spec-view");
+            if (!audio || !(all || view)) return;
+            var box = (all || view).getBoundingClientRect(), x = e.clientX - box.left;
+            var at = all ? x / box.width : (x + Number(spec.dataset.shift || 0)) / spec.querySelector(".sound-spec-strip").offsetWidth;
             function go() { audio.currentTime = Math.max(0, Math.min(1, at)) * audio.duration; audio.play(); }
             if (audio.duration) go();
             else { audio.preload = "auto"; audio.addEventListener("loadedmetadata", go, { once: true }); audio.load(); }
@@ -193,7 +256,7 @@ window.LeBird = (function() {
         MONTHS: ["January", "February", "March", "April", "May", "June", "July",
                  "August", "September", "October", "November", "December"],
         esc: esc, day: day, today: today, two: two, press: press, json: json, why: why, el: el,
-        checklists: checklists, soundCredit: soundCredit, soundPlayer: soundPlayer, plannerUrl: plannerUrl,
+        checklists: checklists, soundCredit: soundCredit, soundPlayer: soundPlayer, soundSpec: soundSpec, plannerUrl: plannerUrl,
         backLink: backLink,
         wait: wait, busy: busy
     };
