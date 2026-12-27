@@ -105,7 +105,7 @@ jobs:
         run: python manage.py test ${{ matrix.tests }} --verbosity 2
       - name: Keep the page screenshots
         if: matrix.browser && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: page-screenshots
           path: page-shots/
