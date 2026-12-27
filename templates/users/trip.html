@@ -19,7 +19,8 @@
     <ol class="trip-shoots">
         {% for s in shoots %}
         <li class="trip-shoot-row">
-            <p><a href="#shoot-{{ forloop.counter }}">{{ s.short_name }}</a> <span class="muted">{{ s.when }}, within {{ s.radius }} miles</span></p>
+            {# The planner's results for the shoot's place, area and first day #}
+            <p><a href="{{ s.results_url }}">{{ s.short_name }}</a> <span class="muted">{{ s.when }}</span></p>
             {% include "users/_shoot_change.html" %}
         </li>
         {% endfor %}

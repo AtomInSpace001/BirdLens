@@ -11,6 +11,7 @@ from django.contrib.staticfiles import finders
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 
 from birds.tests.helpers import assert_inline_scripts_parse, run_node
 from users.models import Shoot, Trip, UserBird
@@ -211,6 +212,11 @@ class TripPlanTests(TripPageMixin, TestCase):
         page = self.client.get(self.trip.url).content.decode()
         self.assertIn("May 14 to 18, 2027, 2 shoots.", page)
         self.assertEqual(page.count("Remove this shoot from the trip"), 2)
+        # Each opens the planner's results for its place, area and first day; how far it reaches is in its section
+        for shoot in self.trip.shoots.all():
+            self.assertIn(f'<a href="{escape(shoot.results_url)}">{shoot.short_name}</a>', page)
+        self.assertIn("target_date=2027-05-17", page)
+        self.assertNotIn("miles</span>", page)
 
     def test_a_trip_of_several_shoots_suggests_one_list_of_places_for_them_all(self):
         Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,
