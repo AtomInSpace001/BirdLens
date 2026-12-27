@@ -13,6 +13,9 @@ depend on whether the files happen to be on the machine running the tests.
 
 Static addresses are written plain, as production's are before its hashed
 names: core/tests/test_storage.py checks development's change-time addresses.
+
+Passwords are hashed with a fast hasher, which only tests may use: production
+keeps Django's slow default, which makes a stolen password hard to guess.
 """
 import os
 import tempfile
@@ -53,6 +56,8 @@ class HermeticTestRunner(DiscoverRunner):
             SOUNDS_DIR=os.path.join(self._empty_data_dir.name, "sounds"),
             VISITOR_MINUTE_LIMIT=10**9,   # every test is the same visitor
             VISITOR_HOUR_LIMIT=10**9,
+            # Production's hasher is slow on purpose; tests only need passwords to match
+            PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
             STORAGES={
                 "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
                 "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
