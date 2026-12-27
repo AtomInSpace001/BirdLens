@@ -60,9 +60,9 @@
     --blue-light:   #9ab9de;  /* blue hour as a mark on cards, 4.5:1 */
     --day:          #e3e8d8;  /* harsh midday light in the ribbon */
     --coral:        #f4ab95;  /* poor conditions, misses: always with a label */
-    --paper:        #f4f2ea;  /* spectrograms are printed on it, grey as in field guides */
-    --on-paper:     #1c302d;  /* their marks, labels and the line that follows the sound */
-    --on-paper-2:   #56665f;  /* their quieter labels and ticks, 4.5:1 */
+    --spec-paper:   #f7f7f7;  /* spectrograms are printed on it, black on light grey as in field guides */
+    --spec-ink:     #555555;  /* their labels, 7:1 */
+    --spec-mark:    #111111;  /* the line that follows the sound, and their hairlines faded from it */
 
     /* Type */
     --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
@@ -462,7 +462,8 @@ input[type=range] { accent-color: var(--accent); }
    -------------------------------------------------------------------------- */
 #page-loader {
     display: none; position: fixed; inset: 0; z-index: 9999;
-    background: rgba(28, 48, 45, .94);
+    background: linear-gradient(to bottom, var(--night) 0%, color-mix(in srgb, var(--night), var(--blue-hour) 15%) 55%,
+                color-mix(in srgb, var(--night), var(--blue-hour) 55%) 82%, var(--blue-hour) 100%);
     flex-direction: column; align-items: center; justify-content: center; gap: 18px;
     color: var(--ink); text-align: center; padding: 24px;
 }
@@ -470,45 +471,53 @@ input[type=range] { accent-color: var(--accent); }
 #loader-msg { font-family: var(--serif); font-size: 32px; font-weight: 400; line-height: 1.15; }
 .loader-note { color: var(--ink-2); font-size: 14px; }
 
-@keyframes bl-spin { to { transform: rotate(360deg); } }
-
-/* Waiting: anything still loading after 2.5 s says so with a turning ring, so a slow
-   answer never looks stuck (a quick one shows nothing).
+/* Waiting: anything still loading after 2.5 s says so, so a slow answer never looks
+   stuck (a quick one shows nothing). The sign is three small birds hopping in turn on
+   a wire, drawn by one box: the dots and the wire are its backgrounds.
    - .waiting: a line saying what's loading ("Reading past years…"), until its words
      change (LeBird.wait)
-   - .busy-zone[aria-busy="true"]: a list being replaced, dimmed under a ring
+   - .busy-zone[aria-busy="true"]: a list being replaced, dimmed, with an amber line
+     running along its top
    - a button or a picker's label with aria-busy="true" (LeBird.busy): saving, its
-     words making way for a ring */
+     words making way for the birds
+   - .bl-spinner-sm: the birds beside words that already say what's happening */
 @keyframes lb-late { from { opacity: 0; } }
 @keyframes lb-mute { to { color: transparent; } }
 @keyframes lb-dim { to { opacity: .45; } }
 @keyframes lb-hide { to { opacity: 0; } }
+@keyframes lb-perch {
+    0%, 40%, 100% { background-position: 0 7px, 10px 7px, 20px 7px, 0 100%; }
+    10% { background-position: 0 1px, 10px 7px, 20px 7px, 0 100%; }
+    20% { background-position: 0 7px, 10px 1px, 20px 7px, 0 100%; }
+    30% { background-position: 0 7px, 10px 7px, 20px 1px, 0 100%; }
+}
+@keyframes lb-run { from { background-position: -52% 0; } to { background-position: 152% 0; } }
+.waiting::before, :is(button, .btn, label)[aria-busy="true"]::after, .bl-spinner-sm {
+    --dot: radial-gradient(circle, currentColor 2.6px, transparent 3.1px);
+    width: 26px; height: 14px;
+    background: var(--dot), var(--dot), var(--dot), linear-gradient(color-mix(in srgb, currentColor 35%, transparent) 0 0);
+    background-size: 6px 6px, 6px 6px, 6px 6px, 100% 1px; background-repeat: no-repeat;
+    background-position: 0 7px, 10px 7px, 20px 7px, 0 100%;
+}
 .waiting::before {
-    content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 10px; vertical-align: -2px;
-    border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor;
-    animation: bl-spin .8s linear infinite, lb-late .2s 2.5s backwards;
+    content: ""; display: inline-block; margin-right: 10px; vertical-align: -1px;
+    animation: lb-perch 1.2s infinite, lb-late .2s 2.5s backwards;
 }
 .busy-zone { position: relative; }
 .busy-zone[aria-busy="true"] > * { animation: lb-dim .2s 2.5s forwards; }
 .busy-zone[aria-busy="true"]::before {
-    content: ""; position: absolute; z-index: 2; top: 24px; left: 50%; width: 28px; height: 28px; margin-left: -14px;
-    border-radius: 50%; border: 3px solid color-mix(in srgb, var(--ink) 25%, transparent); border-top-color: var(--accent);
-    animation: bl-spin .8s linear infinite, lb-late .2s 2.5s backwards;
+    content: ""; position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 2px; border-radius: 2px;
+    background: linear-gradient(var(--accent) 0 0) no-repeat; background-size: 34% 100%;
+    animation: lb-run 1.3s cubic-bezier(.45, 0, .25, 1) infinite, lb-late .2s 2.5s backwards;
 }
 :is(button, .btn, label)[aria-busy="true"] { position: relative; animation: lb-mute .2s 2.5s forwards; }
 :is(button, .btn, label)[aria-busy="true"] > * { animation: lb-hide .2s 2.5s forwards; }   /* words with colours of their own, and icons */
 :is(button, .btn, label)[aria-busy="true"]::after {
-    content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -10px 0 0 -10px;
-    border-radius: 50%; border: 2px solid color-mix(in srgb, var(--spin, var(--ink)) 30%, transparent);
-    border-top-color: var(--spin, var(--ink));
-    animation: bl-spin .8s linear infinite, lb-late .2s 2.5s backwards;
+    content: ""; position: absolute; left: 50%; top: 50%; margin: -8px 0 0 -13px; color: var(--spin, var(--ink));
+    animation: lb-perch 1.2s infinite, lb-late .2s 2.5s backwards;
 }
 .btn-primary { --spin: var(--on-accent); }
-.bl-spinner-sm {
-    display: inline-block; width: 14px; height: 14px; border-radius: 50%;
-    border: 2px solid rgba(31, 49, 46, .3); border-top-color: currentColor;
-    animation: bl-spin .8s linear infinite; vertical-align: -2px;
-}
+.bl-spinner-sm { display: inline-block; flex: none; vertical-align: -1px; animation: lb-perch 1.2s infinite; }
 
 /* --------------------------------------------------------------------------
    Home — the planner
@@ -864,14 +873,22 @@ input[type=range] { accent-color: var(--accent); }
     }
 }
 
-/* Skeleton tiles while loading */
-@keyframes bl-shimmer { 0% { background-position: -400% 0; } 100% { background-position: 400% 0; } }
-.sk {
-    background: linear-gradient(90deg, #3a5852 25%, #456660 50%, #3a5852 75%);
-    background-size: 400% 100%; animation: bl-shimmer 1.4s ease-in-out infinite; border-radius: 6px;
+/* Skeleton tiles while loading: one soft band of light crosses each tile, then rests a
+   moment, and a faint LeBird marks where the photo will go */
+@keyframes lb-sheen { 70%, 100% { transform: translateX(100%); } }
+.sk { background: var(--surface-2); border-radius: 6px; }
+.sk-tile { position: relative; background: var(--surface); border-radius: 24px; padding: 10px; overflow: hidden; }
+.sk-tile::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateX(-100%);
+    background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--ink) 8%, transparent) 50%, transparent 65%);
+    animation: lb-sheen 2.2s cubic-bezier(.45, 0, .25, 1) infinite;
 }
-.sk-tile { background: var(--surface); border-radius: 24px; padding: 10px; overflow: hidden; }
-.sk-tile .sk-photo { aspect-ratio: 4 / 3; border-radius: 16px; }
+.sk-tile:nth-child(even)::after { animation-delay: .15s; }
+.sk-tile .sk-photo { position: relative; aspect-ratio: 4 / 3; border-radius: 16px; }
+.sk-photo::before {
+    content: ""; position: absolute; inset: 0; opacity: .12; filter: grayscale(1) brightness(1.4);
+    background: url("../img/lebird-mark.svg") center / 40% auto no-repeat;
+}
 .sk-tile .sk-body { padding: 14px 8px 10px; display: grid; gap: 10px; }
 
 .list-status { text-align: center; padding: 28px 0 8px; color: var(--ink-2); font-size: 15px; }
@@ -1107,11 +1124,13 @@ input[type=range] { accent-color: var(--accent); }
 .sound { background: var(--surface-2); border-radius: var(--r-tile); padding: 16px 18px; }
 .sound-head { display: flex; gap: 8px; align-items: baseline; }
 .sound-label { font-weight: 600; }
+.sounds-more { margin-top: 12px; }
 .sound audio { display: block; width: 100%; margin-top: 10px; }
 /* A recording's spectrogram (scripts/build_sounds.py), over its player (LeBird.soundSpec): a stretch
    with its seconds and pitches marked, about 110 pixels a second, which scrolls as the sound plays,
-   and under it the whole recording small with that stretch outlined. Grey on paper, quiet light and
-   loud dark; a press on either plays from there. */
+   and under it the whole recording small with that stretch shaded. Black on light grey, quiet light
+   and loud dark, with hairline marks and few labels; a press on either plays from there. Clean up
+   (html.is-sound-clean, remembered) shows the drawing with each pitch's steady background taken out. */
 .sound-player { margin-top: 10px; }
 .sound .sound-player audio { margin-top: 0; }
 .sound-spec {
@@ -1122,51 +1141,57 @@ input[type=range] { accent-color: var(--accent); }
     --seen: 1;
     --pps: 110px;       /* pixels a second */
     --spec-h: 150px;
-    overflow: hidden; margin-bottom: 6px; border-radius: 12px; background: var(--paper); color: var(--on-paper);
-    font: 500 11px/1 var(--mono); user-select: none;
+    --hair: color-mix(in srgb, var(--spec-mark) 22%, transparent);
+    overflow: hidden; margin-bottom: 6px; border-radius: 10px; background: var(--spec-paper); color: var(--spec-ink);
+    font: 400 10px/1 var(--mono); user-select: none;
 }
-.sound-spec img { display: block; width: 100%; height: 100%; mix-blend-mode: multiply; }   /* the white is the paper */
 .sound-spec-main { display: flex; }
-.sound-spec-khz { position: relative; flex: 0 0 34px; margin-top: 22px; height: var(--spec-h); }
-.sound-spec-khz span {
-    position: absolute; right: 6px; bottom: calc(var(--f) / 12 * 100%); transform: translateY(50%);
-    color: var(--on-paper-2);
-}
-.sound-spec-khz .sound-spec-unit { bottom: 2px; transform: none; font-size: 10px; }
-.sound-spec-khz span[style] { padding-right: 6px; }
-.sound-spec-khz span[style]::after {   /* a tick at each label */
-    content: ""; position: absolute; right: -6px; top: 50%; width: 5px; height: 1px; background: var(--on-paper-2);
-}
+.sound-spec-khz { position: relative; flex: 0 0 30px; margin-top: 18px; height: var(--spec-h); }
+.sound-spec-khz span { position: absolute; right: 7px; bottom: calc(var(--f) / 12 * 100%); transform: translateY(50%); }
+.sound-spec-khz .is-top { bottom: auto; top: 2px; transform: none; }
+.sound-spec-khz .sound-spec-unit { bottom: 3px; transform: none; opacity: .75; }
 .sound-spec-view { position: relative; flex: 1; min-width: 0; overflow: hidden; cursor: pointer; }
 .sound-spec-strip { width: max(100%, calc(var(--len) * var(--pps))); will-change: transform; }
-.sound-spec-strip img { height: var(--spec-h); }
-.sound-spec-times {   /* a tick each second, smaller ones each quarter */
-    position: relative; height: 22px; border-bottom: 1px solid color-mix(in srgb, var(--on-paper) 25%, transparent);
+.sound-spec-times {   /* a hairline tick each second, a label every two */
+    position: relative; height: 18px;
+    background: linear-gradient(to right, var(--hair) 1px, transparent 1px) 0 100% / calc(100% / var(--len)) 4px repeat-x;
+}
+.sound-spec-times span { position: absolute; left: calc(var(--s) / var(--len) * 100%); top: 3px; padding-left: 3px; }
+.sound-spec-pic { position: relative; height: var(--spec-h); background: var(--spec-paper); }   /* the drawing's backdrop: the strip is a layer of its own */
+.sound-spec-pic::after {   /* faint lines at 4 and 8 kHz */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
     background:
-        linear-gradient(to right, var(--on-paper-2) 1px, transparent 1px) 0 100% / calc(100% / var(--len)) 9px repeat-x,
-        linear-gradient(to right, color-mix(in srgb, var(--on-paper) 35%, transparent) 1px, transparent 1px) 0 100% / calc(100% / var(--len) / 4) 4px repeat-x;
+        linear-gradient(color-mix(in srgb, var(--spec-mark) 8%, transparent) 0 0) 0 calc(100% / 3) / 100% 1px no-repeat,
+        linear-gradient(color-mix(in srgb, var(--spec-mark) 8%, transparent) 0 0) 0 calc(200% / 3) / 100% 1px no-repeat;
 }
-.sound-spec-times span { position: absolute; left: calc(var(--s) / var(--len) * 100%); top: 4px; padding-left: 4px; }
+.sound-spec img {   /* the white is the paper */
+    position: absolute; inset: 0; display: block; width: 100%; height: 100%; mix-blend-mode: multiply; transition: opacity .25s;
+}
+.sound-spec .sound-spec-clean, .is-sound-clean .sound-spec.has-clean .sound-spec-made { opacity: 0; }
+.is-sound-clean .sound-spec .sound-spec-clean { opacity: 1; }
 .sound-spec-line {
-    position: absolute; top: 0; bottom: 0; left: var(--line); width: 2px; margin-left: -1px;
-    background: var(--on-paper); opacity: 0; transition: opacity .2s; pointer-events: none;
+    position: absolute; top: 0; bottom: 0; left: var(--line); width: 1px;
+    background: var(--spec-mark); opacity: 0; transition: opacity .2s; pointer-events: none;
 }
-.sound-spec.is-placed .sound-spec-line { opacity: .85; }   /* once played or pressed, until the player empties */
-.sound-spec-all {
-    position: relative; height: 36px; overflow: hidden; cursor: pointer;
-    border-top: 1px solid color-mix(in srgb, var(--on-paper) 25%, transparent);
-}
-.sound-spec-all img { opacity: .8; }
+.sound-spec.is-placed .sound-spec-line { opacity: 1; }   /* once played or pressed, until the player empties */
+.sound-spec-all { position: relative; height: 28px; overflow: hidden; cursor: pointer; margin-top: 4px; background: var(--spec-paper); isolation: isolate; }
 .sound-spec-all .sound-spec-line { left: calc(var(--at) * 100%); }
-.sound-spec-seen {   /* the stretch in view above; the rest is shaded */
+.sound-spec-seen {   /* the stretch in view above, a little darker */
     position: absolute; top: 0; bottom: 0; pointer-events: none;
     left: calc(var(--seen-from) * 100%); width: calc(var(--seen) * 100%);
-    box-shadow: 0 0 0 999px color-mix(in srgb, var(--on-paper) 14%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--on-paper) 45%, transparent);
+    background: color-mix(in srgb, var(--spec-mark) 7%, transparent);
 }
 .sound-spec-all::after {   /* how far it has played */
-    content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--at) * 100%);
-    background: var(--blue-hour);
+    content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--at) * 100%);
+    background: var(--spec-mark);
 }
+.sound-clean-toggle {
+    display: flex; align-items: center; gap: 6px; width: fit-content; margin: 0 0 8px auto;
+    font-size: 14px; color: var(--ink-2); cursor: pointer;
+}
+.sound-clean-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.sound-cut { display: none; }
+.is-sound-clean .sound-cut { display: inline; }
 @media (max-width: 640px) {
     .sound-spec { --pps: 90px; --spec-h: 120px; }
 }
@@ -1340,6 +1365,8 @@ input[type=range] { accent-color: var(--accent); }
 .quiz-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-family: var(--mono); font-size: 13px; }
 .quiz-cues { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); font-size: 14px; color: var(--ink-2); cursor: pointer; }
 .quiz-cues input { width: 16px; height: 16px; accent-color: var(--accent); }
+.quiz-length { border: 0; padding: 0; margin: 16px 0 0; min-width: 0; }   /* 20 questions or as many as they like */
+.quiz-finish { font-family: var(--sans); font-size: 14px; }
 .study-all { margin-top: 12px; }
 .quiz-prompt { margin-top: 14px; font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.1; }
 .quiz-card .sound-player { margin-top: 14px; }
@@ -1863,7 +1890,7 @@ input[type=range] { accent-color: var(--accent); }
 /* The trip being added to stays lit while it saves, its words kept; a slow save's ring comes at its end */
 .add-to-btn[aria-busy="true"] { background: var(--surface-2); cursor: progress; padding-right: 42px; }
 .add-to-btn[aria-busy="true"], .add-to-btn[aria-busy="true"] > * { animation: none; }
-.add-to-btn[aria-busy="true"]::after { left: auto; right: 14px; margin: -10px 0 0; }
+.add-to-btn[aria-busy="true"]::after { left: auto; right: 14px; margin: -8px 0 0; }
 .add-to-name { font-weight: 600; }
 .add-to-this { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 .add-to-when { font-size: 14px; color: var(--ink-2); }
@@ -2397,6 +2424,9 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
         @media (hover: hover) and (pointer: fine) {
             .btn-primary:hover:not([disabled]) { background-position: 0 -110%, 0 210%, 0 0, 0 -110%, 0 210%; }
         }
+        /* Busy: these layers paint the label, so they make way for the birds, not its colour */
+        @keyframes lb-mute-label { to { background-size: 0 0, 0 0, 0 0, 100% 51%, 100% 51%; } }
+        .btn-primary[aria-busy="true"] { animation: lb-mute .2s 2.5s forwards, lb-mute-label .2s 2.5s forwards; }
     }
 }
 
@@ -2441,25 +2471,44 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
     details[open]::details-content { block-size: auto; }
 }
 
-/* Page loader: the LeBird bird hops while the page is gathered */
+/* Page loader: the LeBird bird flies like a finch, three flaps and then a glide with its
+   wings folded, over hills drifting by at dusk with the sun low. Its line, when the page
+   says what it's doing step by step, slides in as each step comes. */
 #page-loader.visible { animation: fx-fade .3s ease backwards; }
-.loader-bird { position: relative; width: 76px; height: 70px; display: flex; align-items: flex-end; justify-content: center; }
-.loader-bird img { width: 64px; height: auto; transform-origin: 50% 100%; animation: fx-loader-hop 1.1s infinite; }
-.loader-bird::after {
-    content: ""; position: absolute; left: 50%; bottom: -5px; width: 40px; height: 6px; margin-left: -20px;
-    border-radius: 50%; background: rgba(8, 18, 16, .5); animation: fx-loader-shadow 1.1s infinite;
+#page-loader > :not(.loader-sky) { position: relative; }   /* above the scene */
+.loader-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.loader-sun {
+    position: absolute; left: 68%; bottom: 54px; width: 64px; height: 64px; border-radius: 50%;
+    background: radial-gradient(circle, var(--accent-hover) 0 45%, color-mix(in srgb, var(--accent) 35%, transparent) 46%, transparent 70%);
+    animation: fx-glow 4s ease-in-out infinite alternate;
 }
-@keyframes fx-loader-hop {
-    0%       { transform: translateY(0) scale(1.06, .94); animation-timing-function: cubic-bezier(.3, .7, .4, 1); }
-    32%      { transform: translateY(-18px) scale(.97, 1.03) rotate(-5deg); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
-    58%      { transform: translateY(0) scale(1.06, .94); animation-timing-function: ease-out; }
-    70%, 100% { transform: none; }
+.loader-hills {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 80px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 80'%3E%3Cpath d='M0 44 C70 20 125 34 185 30 S295 9 365 27 S445 41 480 44 V80 H0Z' fill='%23314d48'/%3E%3C/svg%3E") repeat-x 0 0 / 480px 80px;
+    animation: fx-drift 26s linear infinite;
 }
-@keyframes fx-loader-shadow {
-    0%       { transform: scale(1); opacity: 1; animation-timing-function: cubic-bezier(.3, .7, .4, 1); }
-    32%      { transform: scale(.55); opacity: .45; animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
-    58%, 100% { transform: scale(1); opacity: 1; }
+.loader-hills-near {
+    height: 50px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 50'%3E%3Cpath d='M0 25 C45 14 90 30 136 23 S227 7 272 18 S317 27 340 25 V50 H0Z' fill='%23395852'/%3E%3C/svg%3E"); background-size: 340px 50px;
+    animation-name: fx-drift-near; animation-duration: 11s;
 }
+.loader-bird { width: 70px; animation: fx-bound 1.7s infinite; }
+.loader-bird svg { display: block; width: 70px; height: auto; overflow: visible; }
+.loader-wing { transform-box: fill-box; transform-origin: 88% 30%; animation: fx-flap 1.7s infinite; }
+#loader-msg.is-new { animation: fx-line-in .4s var(--ease-out); }
+@keyframes fx-glow { to { transform: scale(1.08); opacity: .85; } }
+@keyframes fx-drift { to { background-position: -480px 0; } }
+@keyframes fx-drift-near { to { background-position: -340px 0; } }
+@keyframes fx-bound {
+    0%   { transform: translateY(6px) rotate(-4deg); animation-timing-function: cubic-bezier(.3, .6, .5, 1); }
+    46%  { transform: translateY(-10px) rotate(-8deg); animation-timing-function: cubic-bezier(.5, 0, .7, .5); }
+    100% { transform: translateY(6px) rotate(-2deg); }
+}
+@keyframes fx-flap {
+    0%  { transform: rotate(-16deg); }  8% { transform: rotate(58deg) scale(1.15); } 16% { transform: rotate(-16deg); }
+    24% { transform: rotate(58deg) scale(1.15); } 32% { transform: rotate(-16deg); } 40% { transform: rotate(58deg) scale(1.15); }
+    48%, 100% { transform: rotate(-2deg) scale(.92); }
+}
+@keyframes fx-line-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* Moving between pages cross-fades */
 @view-transition { navigation: auto; }
@@ -2491,5 +2540,6 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
     :is(button, .btn, label)[aria-busy="true"] > * {
         animation-delay: 2.5s !important;
     }
+    .busy-zone[aria-busy="true"]::before { background-size: 100% 100%; opacity: .7; }
     @view-transition { navigation: none; }
 }

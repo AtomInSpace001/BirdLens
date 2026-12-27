@@ -50,37 +50,56 @@ window.LeBird = (function() {
         return "Recorded by " + esc(s.recordist) + (s.place ? " in " + esc(s.place) : "") + ". " +
             (withPage ? link(s.page, s.catalogue) + ", " : "") +
             (s.licence_url ? link(s.licence_url, s.licence) : esc(s.licence)) + "." +
-            (s.shortened ? " Shortened by LeBird." : "");   // the licences ask that changes be said
+            (s.shortened ? " Shortened by LeBird." : "") +   // the licences ask that changes be said
+            (s.cut_hz ? '<span class="sound-cut"> Rumble below ' + Number(s.cut_hz) + " Hz cut while playing.</span>" : "");
     }
     // A recording to play: its spectrogram, when LeBird has one, over the player (soundSpec)
     function soundPlayer(s, extra) {
         return '<div class="sound-player">' + soundSpec(s) +
             '<audio controls preload="none" src="' + esc(s.file) + '"' + (extra || "") + "></audio></div>";
     }
-    // The spectrogram (scripts/build_sounds.py: seconds across, 0 to 12 kHz up): a stretch of it
-    // with its seconds and pitches marked, which scrolls as the sound plays, and under it the whole
-    // recording small, with the stretch in view outlined. A press on either plays from there.
-    var SPEC_KHZ = [2, 4, 6, 8, 10, 12];
+    // Clean up, remembered in this browser: the drawings with each pitch's steady background (hiss,
+    // wind, traffic) taken out, and the rumble under the bird cut while it plays (soundSpec, below)
+    var CLEAN_KEY = "lebird-sound-clean";
+    function cleanOn() {
+        try { return localStorage.getItem(CLEAN_KEY) === "on"; } catch (e) { return false; }
+    }
+    // The spectrogram (scripts/build_sounds.py: seconds across, 0 to 12 kHz up, black on light grey):
+    // a stretch of it with hairline marks for its seconds and pitches, which scrolls as the sound
+    // plays, and under it the whole recording small, with the stretch in view shaded. A press on
+    // either plays from there. Only the drawing shown is fetched: the other waits in data-src.
+    var SPEC_KHZ = [4, 8, 12];
     function soundSpec(s) {
         if (!s.spectrogram) return "";
-        var len = Number(s.seconds) || 0, src = esc(s.spectrogram), times = "";
-        for (var i = 0; i < len; i++) {
+        var len = Number(s.seconds) || 0, times = "", clean = !!s.spectrogram_clean && cleanOn();
+        for (var i = 0; i < len; i += 2) {
             times += '<span style="--s:' + i + '">' + Math.floor(i / 60) + ":" + ("0" + (i % 60)).slice(-2) + "</span>";
         }
-        return '<div class="sound-spec" aria-hidden="true"' + (len ? ' data-len="' + len + '" style="--len:' + len + '"' : "") + ">" +
+        function pics() {
+            return '<img class="sound-spec-made" ' + (clean ? "data-src" : "src") + '="' + esc(s.spectrogram) + '" alt="" loading="lazy">' +
+                (s.spectrogram_clean ? '<img class="sound-spec-clean" ' + (clean ? "src" : "data-src") + '="' +
+                                       esc(s.spectrogram_clean) + '" alt="" loading="lazy">' : "");
+        }
+        return '<div class="sound-spec' + (s.spectrogram_clean ? " has-clean" : "") + '" aria-hidden="true"' +
+            (len ? ' data-len="' + len + '" style="--len:' + len + '"' : "") +
+            (s.cut_hz ? ' data-cut="' + Number(s.cut_hz) + '"' : "") + ">" +
             '<div class="sound-spec-main"><div class="sound-spec-khz">' +
-            SPEC_KHZ.map(function(k) { return '<span style="--f:' + k + '">' + k + "</span>"; }).join("") +
+            SPEC_KHZ.map(function(k) { return '<span style="--f:' + k + '"' + (k === 12 ? ' class="is-top"' : "") + ">" + k + "</span>"; }).join("") +
             '<span class="sound-spec-unit">kHz</span></div>' +
             '<div class="sound-spec-view"><div class="sound-spec-strip"><div class="sound-spec-times">' + times + "</div>" +
-            '<img src="' + src + '" alt="" loading="lazy"></div><div class="sound-spec-line"></div></div></div>' +
-            '<div class="sound-spec-all"><img src="' + src + '" alt="" loading="lazy">' +
-            '<div class="sound-spec-seen"></div><div class="sound-spec-line"></div></div></div>';
+            '<div class="sound-spec-pic">' + pics() + '</div></div><div class="sound-spec-line"></div></div></div>' +
+            '<div class="sound-spec-all">' + pics() + '<div class="sound-spec-seen"></div><div class="sound-spec-line"></div></div></div>' +
+            (s.spectrogram_clean
+                ? '<label class="sound-clean-toggle" title="Takes each pitch\'s steady background out of the drawing' +
+                  (s.cut_hz ? ", and cuts the rumble under the bird while it plays" : "") + '">' +
+                  '<input type="checkbox" class="sound-clean-box"' + (clean ? " checked" : "") + "> Clean up</label>"
+                : "");
     }
     if (typeof document !== "undefined") {
         // How long the drawing is: from the recording's length, else from the picture (100 pixels a second)
         function specLength(spec, audio) {
             var len = Number(spec.dataset.len) || (audio && audio.duration) ||
-                (spec.querySelector("img").naturalWidth / 100) || 0;
+                ((spec.querySelector("img[src]") || {}).naturalWidth / 100) || 0;
             if (len && !spec.dataset.len) { spec.dataset.len = len; spec.style.setProperty("--len", len); }
             return len;
         }
@@ -161,6 +180,66 @@ window.LeBird = (function() {
             if (audio.duration) go();
             else { audio.preload = "auto"; audio.addEventListener("loadedmetadata", go, { once: true }); audio.load(); }
         });
+
+        // Clean up, for every player on the page at once
+        var root = document.documentElement;
+        root.classList.toggle("is-sound-clean", cleanOn());
+        function setClean(on) {
+            try { localStorage.setItem(CLEAN_KEY, on ? "on" : "off"); } catch (e) {}
+            root.classList.toggle("is-sound-clean", on);
+            document.querySelectorAll(".sound-clean-box").forEach(function(box) { box.checked = on; });
+            document.querySelectorAll("img." + (on ? "sound-spec-clean" : "sound-spec-made") + "[data-src]").forEach(function(img) {
+                img.src = img.dataset.src;
+                img.removeAttribute("data-src");
+            });
+            if (on) context();   // on a press, so the browser lets it start
+            document.querySelectorAll("audio").forEach(function(a) { if (!a.paused || routed.has(a)) rumble(a); });
+        }
+        document.addEventListener("change", function(e) {
+            if (e.target.classList && e.target.classList.contains("sound-clean-box")) setClean(e.target.checked);
+        });
+        // The rumble cut: the sound through two high-pass filters (24 dB an octave) a little under the
+        // bird's lowest call, which let everything through again when Clean up is off. Only LeBird's
+        // own recordings have a cut: another site's would play silent through the filters.
+        var audioContext = null, routed = new WeakMap();
+        function context() {
+            var Context = window.AudioContext || window.webkitAudioContext;
+            if (!Context) return null;
+            audioContext = audioContext || new Context();
+            if (audioContext.state === "suspended") audioContext.resume().catch(function() {});
+            return audioContext;
+        }
+        function rumble(audio) {
+            var spec = specOf(audio), cut = spec ? Number(spec.dataset.cut) || 0 : 0;
+            var hz = root.classList.contains("is-sound-clean") && cut ? cut : 10;
+            var filters = routed.get(audio);
+            if (filters) {
+                filters.forEach(function(f) { f.frequency.setTargetAtTime(hz, audioContext.currentTime, 0.03); });
+                return;
+            }
+            if (hz === 10 || new URL(audio.currentSrc || audio.src, location.href).origin !== location.origin) return;
+            var ctx = context();
+            if (!ctx) return;
+            function route() {
+                if (routed.has(audio)) return;
+                var source = ctx.createMediaElementSource(audio), pair = [ctx.createBiquadFilter(), ctx.createBiquadFilter()];
+                pair.forEach(function(f) { f.type = "highpass"; f.Q.value = Math.SQRT1_2; f.frequency.value = hz; });
+                source.connect(pair[0]);
+                pair[0].connect(pair[1]);
+                pair[1].connect(ctx.destination);
+                routed.set(audio, pair);
+            }
+            // Only once it runs: a browser that won't start it yet plays the sound as it is
+            if (ctx.state === "running") route();
+            else ctx.resume().then(function() { if (ctx.state === "running") route(); }).catch(function() {});
+        }
+        document.addEventListener("play", function(e) {
+            if (e.target instanceof HTMLAudioElement) rumble(e.target);
+        }, true);
+        // A press anywhere lets the browser start the sound's filters before the next play
+        document.addEventListener("pointerup", function() {
+            if (root.classList.contains("is-sound-clean") && (!audioContext || audioContext.state !== "running")) context();
+        }, true);
     }
 
     // "Plan a shoot here": the planner with the place, 2 miles and the day (today without

@@ -23,7 +23,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from birds.directory import by_scientific_name
-from birds.trip_plan import build_plan
+from birds.trip_plan import MAX_PLACES, build_plan
 from core.dates import long_date
 from core.geo import on_map
 from core.lookups import run_all
@@ -438,9 +438,29 @@ def trip_plan_view(request, trip_id):
     parts = []
     for i, shoot in enumerate(shoots):
         plan = plans.get(i)
-        suggested = [{**p, "add_url": "" if over else _planner_url(p, shoot)} for p in (plan or {}).get("places", [])]
+        suggested = [{**p, "add_url": "" if over else _planner_url(p, shoot), "near": shoot.short_name}
+                     for p in (plan or {}).get("places", [])]
         parts.append({"shoot": shoot, "plan": plan, "suggested": suggested, "n": i + 1})
-    return render(request, "users/_trip_plan.html", {"trip": trip, "parts": parts, "several": len(shoots) > 1})
+    context = {"trip": trip, "parts": parts, "several": len(shoots) > 1}
+    if context["several"]:
+        context["suggested"] = _trip_suggestions(parts)
+        context["looked_miles"] = max((part["plan"] or {}).get("looked_miles") or 0 for part in parts) or None
+    return render(request, "users/_trip_plan.html", context)
+
+
+def _trip_suggestions(parts) -> list[dict]:
+    """A trip of several shoots suggests one list of places for them all: each
+    shoot's first choice, then each one's second, and so on, a hotspot only
+    once, and as many as one shoot's, or one for each shoot if there are more.
+    None is a place the trip goes to already: each shoot's plan leaves them all out."""
+    lists = [part["suggested"] for part in parts]
+    taken, together = set(), []
+    for rank in range(max(map(len, lists), default=0)):
+        for chosen in lists:
+            if rank < len(chosen) and chosen[rank]["loc_id"] not in taken:
+                taken.add(chosen[rank]["loc_id"])
+                together.append(chosen[rank])
+    return together[:max(MAX_PLACES, len(parts))]
 
 
 @require_POST

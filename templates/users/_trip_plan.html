@@ -2,7 +2,8 @@
 A trip's plan, loaded into users/trip.html: its shoots' own places, then each
 shoot's plan in turn. Needs: trip, parts ({"shoot", "plan", "suggested", "n"}
 for each shoot, plan None when it couldn't be worked out) and several (more
-than one shoot). js/trip.js marks the found birds
+than one shoot), when there are, with suggested and looked_miles for the trip's
+one list of places to add. js/trip.js marks the found birds
 and, on the trip, puts the days first with today's marked.
 {% endcomment %}
 <section class="trip-sec" id="trip-here" aria-labelledby="trip-here-h">
@@ -19,6 +20,7 @@ and, on the trip, puts the days first with today's marked.
         {% endwith %}{% endfor %}
     </ol>
 </section>
+{% if several %}{% include "users/_suggested_shoots.html" with n="trip" %}{% endif %}
 
 {% for part in parts %}
 {% if several %}

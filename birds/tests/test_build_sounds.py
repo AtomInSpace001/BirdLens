@@ -36,7 +36,7 @@ class CandidateTests(SimpleTestCase):
     def test_every_bird_on_the_us_list(self):
         birds = build.us_birds()
         self.assertEqual({b["sci"] for b in birds}, {b.scientific_name for b in all_birds()})
-        self.assertIn({"sci": "Turdus migratorius", "common": "American Robin"}, birds)
+        self.assertIn({"sci": "Turdus migratorius", "common": "American Robin", "family": "Turdidae"}, birds)
 
     def test_an_inaturalist_sound_keeps_its_credit_and_licence(self):
         [c] = build.from_inaturalist([obs(5)])
@@ -169,7 +169,7 @@ def row(hz):
 
 
 class SpectrogramTests(SimpleTestCase):
-    def test_a_whistle_shows_as_a_dark_line_at_its_pitch(self):
+    def test_a_whistle_shows_as_a_dark_line_at_its_pitch(self):   # black on light, as printed
         rate = 44100
         t = np.arange(rate * 2) / rate
         # Whistled for a third of each half second, as a song comes and goes (one held all through
@@ -211,6 +211,49 @@ class SpectrogramTests(SimpleTestCase):
 
     def test_drawings_get_a_new_name_with_each_style(self):
         self.assertEqual(build.spectrogram_name("inat-1"), f"inat-1-s{build.SPEC_VERSION}.webp")
+        self.assertEqual(build.spectrogram_name("inat-1", clean=True), f"inat-1-s{build.SPEC_VERSION}c.webp")
+
+    def test_cleaning_up_takes_the_hiss_away_and_keeps_the_whistle(self):
+        rate = 44100
+        t = np.arange(rate * 2) / rate
+        whistle = 0.5 * np.sin(2 * np.pi * 4000 * t) * ((t % 0.5) < 0.17)
+        hiss = 0.3 * np.random.default_rng(2).standard_normal(len(t))
+        made, clean, _ = build.drawings((whistle + hiss).astype(np.float32), rate)
+        made, clean = np.asarray(made.convert("L")), np.asarray(clean.convert("L"))
+        self.assertGreater(np.median(clean), 250)                     # the background gone
+        self.assertLess(np.median(made), np.median(clean) - 15)       # where as made it's a haze
+        self.assertLess(clean[row(4000), 8], 100)                     # the whistle still dark
+
+    def test_a_recording_knows_the_lowest_pitch_it_shows(self):
+        rate = 44100
+        t = np.arange(rate * 3) / rate
+        phase = (t % 1.0) / 0.3   # a hoot each second, swelling and fading as an owl's does
+        hoot = 0.5 * np.sin(2 * np.pi * 400 * t) * np.where(phase < 1, np.sin(np.pi * phase) ** 2, 0)
+        audio = hoot + 0.02 * np.random.default_rng(3).standard_normal(len(t))
+        low = build.drawings(audio.astype(np.float32), rate)[2]
+        self.assertTrue(200 <= low < 400, low)
+        self.assertLess(build.rumble_cut(low), 400)     # the hoot is kept
+        self.assertEqual(build.rumble_cut(4000), 1500)  # a songbird's cut goes no higher
+        self.assertEqual(build.rumble_cut(0), 100)      # nor any lower
+
+    def test_a_bird_has_one_cut_under_its_lowest_recording(self):
+        sounds = [{"low_hz": 2400}, {"low_hz": 900}, {"low_hz": 3000}]
+        self.assertTrue(build.set_cuts(sounds, "Passerellidae"))
+        self.assertEqual({s["cut_hz"] for s in sounds}, {720})
+        self.assertFalse(build.set_cuts(sounds, "Passerellidae"))   # nothing new to save
+        build.set_cuts(sounds, "Strigidae")   # an owl's quiet hoot may hide under other birds: no cut
+        self.assertEqual({s["cut_hz"] for s in sounds}, {0})
+
+    def test_both_drawings_are_saved_and_counted_as_the_recordings(self):
+        rate = 44100
+        audio = (0.3 * np.sin(2 * np.pi * 3000 * np.arange(rate) / rate)).astype(np.float32)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            low = build.save_spectrograms(audio, rate, out, "xc-1")
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["xc-1-s3.webp", "xc-1-s3c.webp"])
+            self.assertTrue(2500 <= low <= 3000, low)   # the 3 kHz tone, less what spills under it
+        entry = {"file": "xc-1.m4a", "spectrogram": "xc-1-s3.webp", "spectrogram_clean": "xc-1-s3c.webp"}
+        self.assertEqual(build.named_files({"birds": {"A b": [entry]}}), {"xc-1.m4a", "xc-1-s3.webp", "xc-1-s3c.webp"})
 
     def test_a_noisy_recording_has_less_clarity(self):
         rate = 44100

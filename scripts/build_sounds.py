@@ -12,7 +12,8 @@ For every bird on the US list (birds/data/us_birds.json) it:
 4. keeps the three best, from different recordists where it can
 5. cuts each to its clearest 20 seconds (a recording whose licence forbids
    changes, ND, is kept whole, and only if it's short), evens its loudness,
-   and saves it as AAC in .m4a, with a grey spectrogram drawn as a .webp
+   and saves it as AAC in .m4a, with two spectrograms drawn as .webp: as
+   made, and cleaned up (each pitch's steady background taken out)
 6. writes sounds.json: each bird's recordings, credits and licences
 
     python -m venv sounds-env
@@ -387,27 +388,51 @@ def encode(audio: np.ndarray, out: Path):
     part.replace(out)
 
 
-# Spectrograms are grey, quiet light and loud dark, on a plain scale of pitch with seconds across, as
-# birders know them from field guides. The page prints them on its paper colour and scrolls them as
-# the sound plays, with the whole recording small underneath (LeBird.soundPlayer).
-SPEC_VERSION = 2         # in the file's name, so browsers that kept an older drawing fetch this one
-SPEC_TOP_HZ = 12000      # the page labels 2 to 12 kHz
+# Spectrograms are black on light grey, quiet light and loud dark, on a plain scale of pitch with
+# seconds across, as birders know them from field guides. Each recording has two: as it was made,
+# and cleaned up, with each pitch's steady background (hiss, wind, traffic, insects) taken out. The
+# page shows the one its Clean up switch asks for, scrolls it as the sound plays, with the whole
+# recording small underneath, and with Clean up on also cuts the rumble under the bird while it plays
+# (LeBird.soundPlayer).
+SPEC_VERSION = 3         # in the files' names, so browsers that kept an older drawing fetch this one
+SPEC_TOP_HZ = 12000      # the page labels 4, 8 and 12 kHz
 SPEC_ROWS = 240          # 50 Hz a row
 SPEC_PX_PER_S = 100      # the page shows about 110 pixels a second; the whole recording is squeezed below
 SPEC_RANGE_DB = 55       # shown below the loudest sound
-SPEC_GAMMA = 1.6         # keeps the background light
+SPEC_GAMMA = 2.4         # keeps a recording's background faint, so its calls stand out
 GAP_DB = 75              # quieter than this under the loudest sound is a gap the encoder left, not sound
+CLEAN_PERCENTILE = 20    # a pitch's usual background: what it's at or under a fifth of the time
+CLEAN_MARGIN_DB = 9      # a sound must stand this far above that background to be drawn
+CLEAN_FLOOR_DB = 70      # nothing further than this under the loudest sound counts as background
+CLEAN_GAMMA = 1.2
+CUT_SHARE = 0.8          # the rumble cut sits a little under the bird's lowest pitch,
+CUT_HZ = (100, 1500)     # and within these
+# Families with low voices, or calls a recording can't be counted on to show (an owl's hoot under a
+# songbird's chorus): no rumble cut, so Clean up never takes away the bird itself, only the drawing's haze
+LOW_VOICES = {
+    "Strigidae", "Tytonidae", "Columbidae", "Phasianidae", "Cracidae", "Tinamidae", "Casuariidae",
+    "Struthionidae", "Rheidae", "Anatidae", "Anseranatidae", "Ardeidae", "Ciconiidae", "Threskiornithidae",
+    "Phoenicopteridae", "Pelecanidae", "Phalacrocoracidae", "Anhingidae", "Sulidae", "Fregatidae",
+    "Diomedeidae", "Procellariidae", "Alcidae", "Gruidae", "Rallidae", "Gaviidae", "Cuculidae",
+    "Musophagidae", "Bucerotidae", "Ramphastidae",
+}
 
 
-def spectrogram_name(key: str) -> str:
-    return f"{key}-s{SPEC_VERSION}.webp"
+def spectrogram_name(key: str, clean: bool = False) -> str:
+    return f"{key}-s{SPEC_VERSION}{'c' if clean else ''}.webp"
+
+
+def entry_files(s: dict) -> list[str]:
+    """The files of a recording's entry in sounds.json: its .m4a and its two drawings."""
+    return [n for n in (s.get("file"), s.get("spectrogram"), s.get("spectrogram_clean")) if n]
 
 
 def with_background(db: np.ndarray, keep: np.ndarray) -> np.ndarray:
     """Each pitch's usual background added back as energy. Encoders (MP3, AAC) drop quiet sound
-    next to loud notes; in grey those gaps would show as white blocks, so they're filled with the
-    background measured where nothing was dropped, and fade into it at their edges. A pitch that is
-    mostly silent has no background to speak of (its few sounds aren't one), so it gets next to none."""
+    next to loud notes; drawn as they are, those gaps would show as blank blocks in the haze, so
+    they're filled with the background measured where nothing was dropped, and fade into it at their
+    edges. A pitch that is mostly silent has no background to speak of (its few sounds aren't one),
+    so it gets next to none."""
     top = np.percentile(db[:, keep], 99.9)
     heard = np.where(db < top - GAP_DB, np.nan, db)
     mostly = (~np.isnan(heard)).sum(axis=0) > len(db) / 2
@@ -416,29 +441,100 @@ def with_background(db: np.ndarray, keep: np.ndarray) -> np.ndarray:
     return 10 * np.log10(10 ** (db / 10) + 10 ** (floor / 10))
 
 
-def spectrogram_image(audio: np.ndarray, rate: int):
-    """Seconds across at SPEC_PX_PER_S, 0 to 12 kHz up, white for quiet and black for loud:
-    hum turned down, nothing under 150 Hz, where wind and traffic rumble."""
-    from PIL import Image
-    db, freqs = stft_db(audio, rate, 1024, max(64, rate // (SPEC_PX_PER_S * 2)))
-    keep = freqs >= LOW_CUT_HZ
+def smoothed(db: np.ndarray) -> np.ndarray:
+    """Each cell averaged as energy with its 8 neighbours (about 15 ms by 130 Hz), so noise that only
+    now and then pokes above the background doesn't scatter as dots."""
+    p = np.pad(10 ** (db / 10), 1, mode="edge")
+    rows, cols = db.shape
+    mean = sum(p[1 + i:1 + i + rows, 1 + j:1 + j + cols] for i in (-1, 0, 1) for j in (-1, 0, 1)) / 9
+    return 10 * np.log10(mean + 1e-18)
+
+
+def cleaned(db: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    """0 to 1: how far each moment and pitch stands above that pitch's usual background, which is
+    taken away. A pitch sounding most of the time (hum, a drone of insects, a steady wind) is
+    background all through, so it goes too. Encoder gaps don't count as background."""
+    top = np.percentile(db[:, keep], 99.9)
+    lowest = top - CLEAN_FLOOR_DB
+    heard = np.where(db < top - GAP_DB, np.nan, db)
+    enough = (~np.isnan(heard)).sum(axis=0) > len(db) / 5
+    floor = np.full(db.shape[1], lowest)
+    floor[enough] = np.nanpercentile(heard[:, enough], CLEAN_PERCENTILE, axis=0)
+    above = smoothed(db) - np.maximum(floor, lowest)
+    peak = np.percentile(above[:, keep], 99.9)
+    v = np.clip((above - CLEAN_MARGIN_DB) / max(1.0, peak - CLEAN_MARGIN_DB), 0, 1) ** CLEAN_GAMMA
+    v[:, ~keep] = 0
+    return v
+
+
+def as_made(db: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    """0 to 1: the recording as it is, within SPEC_RANGE_DB of its loudest: hum turned down, nothing
+    under 150 Hz, where wind and traffic rumble, and the encoder's gaps filled."""
     db = without_hum(with_background(db, keep), keep)
     top = np.percentile(db[:, keep], 99.9)
     v = np.clip((db - (top - SPEC_RANGE_DB)) / SPEC_RANGE_DB, 0, 1) ** SPEC_GAMMA
     v[:, ~keep] = 0
+    return v
+
+
+def lowest_pitch(v: np.ndarray, freqs: np.ndarray) -> float:
+    """Where the sound starts from the bottom: the pitch under which 2% of a cleaned drawing lies."""
+    energy = v.sum(axis=0)
+    if energy.sum() <= 0:
+        return 0.0
+    return float(freqs[np.searchsorted(np.cumsum(energy) / energy.sum(), 0.02)])
+
+
+def rumble_cut(lowest_hz: float) -> int:
+    """The pitch under which the page cuts the rumble when Clean up is on."""
+    return round(min(CUT_HZ[1], max(CUT_HZ[0], CUT_SHARE * lowest_hz)))
+
+
+def set_cuts(sounds: list[dict], family: str) -> bool:
+    """Every recording of a bird gets the same cut, under the lowest any of them starts at: one with
+    other birds singing over a quiet call mustn't cut the call. 0 is none (LOW_VOICES). Whether any changed."""
+    lows = [s["low_hz"] for s in sounds if s.get("low_hz")]
+    cut = rumble_cut(min(lows)) if lows and family not in LOW_VOICES else 0
+    changed = any(s.get("cut_hz") != cut for s in sounds)
+    for s in sounds:
+        s["cut_hz"] = cut
+    return changed
+
+
+def _image(v: np.ndarray, freqs: np.ndarray, seconds: float):
+    """Seconds across at SPEC_PX_PER_S, 0 to 12 kHz up, light for quiet and black for loud."""
+    from PIL import Image
     at = np.interp(np.linspace(0, SPEC_TOP_HZ, SPEC_ROWS), freqs, np.arange(len(freqs)))
     low = np.floor(at).astype(int)
     high = np.minimum(low + 1, len(freqs) - 1)
     v = v[:, low] * (1 - (at - low)) + v[:, high] * (at - low)
-    width = max(1, round(len(audio) / rate * SPEC_PX_PER_S))
+    width = max(1, round(seconds * SPEC_PX_PER_S))
     pixels = (255 * (1 - v.T[::-1])).astype(np.uint8)
     return Image.fromarray(pixels, "L").resize((width, SPEC_ROWS), Image.LANCZOS)
 
 
-def save_spectrogram(audio: np.ndarray, rate: int, out: Path):
-    part = out.with_name(out.stem + ".part" + out.suffix)
-    spectrogram_image(audio, rate).save(part, "WEBP", quality=60, method=6)
-    part.replace(out)
+def drawings(audio: np.ndarray, rate: int):
+    """(the drawing as made, the cleaned one, the lowest pitch it shows in Hz), from one pass over the sound."""
+    db, freqs = stft_db(audio, rate, 1024, max(64, rate // (SPEC_PX_PER_S * 2)))
+    keep = freqs >= LOW_CUT_HZ
+    seconds = len(audio) / rate
+    clean = cleaned(db, keep)
+    return (_image(as_made(db, keep), freqs, seconds), _image(clean, freqs, seconds),
+            round(lowest_pitch(clean, freqs)))
+
+
+def spectrogram_image(audio: np.ndarray, rate: int, clean: bool = False):
+    return drawings(audio, rate)[1 if clean else 0]
+
+
+def save_spectrograms(audio: np.ndarray, rate: int, out: Path, key: str) -> int:
+    """Both drawings of a recording, saved under their names; the lowest pitch they show."""
+    made, clean, low = drawings(audio, rate)
+    for image, name in ((made, spectrogram_name(key)), (clean, spectrogram_name(key, clean=True))):
+        part = out / (Path(name).stem + ".part.webp")
+        image.save(part, "WEBP", quality=60, method=6)
+        part.replace(out / name)
+    return low
 
 
 def save_manifest(manifest: dict, path: Path, tries: int = 20):
@@ -508,9 +604,10 @@ def build_bird(bird: dict, fetcher: Fetcher, session, labels: dict, by_common: d
             audio = audio[int(start * OUT_RATE): int((start + CLIP_S) * OUT_RATE)]
         audio = even_loudness(audio)
         encode(audio, out / f"{c['key']}.m4a")
-        save_spectrogram(audio, OUT_RATE, out / spectrogram_name(c["key"]))
+        low = save_spectrograms(audio, OUT_RATE, out, c["key"])
         kept.append({
             "file": f"{c['key']}.m4a", "spectrogram": spectrogram_name(c["key"]),
+            "spectrogram_clean": spectrogram_name(c["key"], clean=True), "low_hz": low,
             "seconds": round(len(audio) / OUT_RATE, 2),
             "label": c["label"], "page": c["page"], "recordist": c["recordist"], "place": c["place"],
             "catalogue": c["catalogue"], "licence": c["licence"], "licence_url": c["licence_url"],
@@ -519,12 +616,14 @@ def build_bird(bird: dict, fetcher: Fetcher, session, labels: dict, by_common: d
                                             f"of {length_text(c['seconds'])}",
             "score": c["score"], "confirmed": c["confirmed"],
         })
+    set_cuts(kept, bird.get("family", ""))
     return kept
 
 
 def us_birds() -> list[dict]:
     families = json.loads(US_BIRDS.read_text(encoding="utf-8"))["families"]
-    return [{"sci": sci, "common": common} for info in families.values() for common, sci in info["species"]]
+    return [{"sci": sci, "common": common, "family": family}
+            for family, info in families.items() for common, sci in info["species"]]
 
 
 def needs_recheck(kept: list[dict] | None, known: bool, rechecked: bool = False) -> bool:
@@ -534,7 +633,7 @@ def needs_recheck(kept: list[dict] | None, known: bool, rechecked: bool = False)
 
 
 def named_files(manifest: dict) -> set[str]:
-    return {n for sounds in manifest["birds"].values() for s in sounds for n in (s["file"], s.get("spectrogram")) if n}
+    return {n for sounds in manifest["birds"].values() for s in sounds for n in entry_files(s)}
 
 
 def remove_unnamed(out: Path, manifest: dict, names) -> None:
@@ -552,12 +651,15 @@ def redraw(manifest: dict, manifest_path: Path, out: Path) -> int:
     .m4a is missing is dropped from sounds.json (build the bird again with --redo --only to replace
     it), and files sounds.json doesn't name are tidied away at the end."""
     birds = manifest["birds"]
+    families = {b["sci"]: b["family"] for b in us_birds()}
     for i, (sci, sounds) in enumerate(sorted(birds.items()), 1):
-        before = {n for s in sounds for n in (s["file"], s.get("spectrogram")) if n}
+        before = {n for s in sounds for n in entry_files(s)}
         changed, kept = False, []
         for s in sounds:
-            name = spectrogram_name(Path(s["file"]).stem)
-            if s.get("spectrogram") == name and (out / name).exists() and s.get("seconds"):
+            key = Path(s["file"]).stem
+            name, clean = spectrogram_name(key), spectrogram_name(key, clean=True)
+            if (s.get("spectrogram") == name and s.get("spectrogram_clean") == clean and "low_hz" in s
+                    and (out / name).exists() and (out / clean).exists() and s.get("seconds")):
                 kept.append(s)
                 continue
             if not (out / s["file"]).exists():
@@ -565,10 +667,12 @@ def redraw(manifest: dict, manifest_path: Path, out: Path) -> int:
                 changed = True
                 continue
             audio = decode(out / s["file"], OUT_RATE)
-            save_spectrogram(audio, OUT_RATE, out / name)
-            s["spectrogram"], s["seconds"] = name, round(len(audio) / OUT_RATE, 2)
+            s["low_hz"] = save_spectrograms(audio, OUT_RATE, out, key)
+            s["spectrogram"], s["spectrogram_clean"] = name, clean
+            s["seconds"] = round(len(audio) / OUT_RATE, 2)
             kept.append(s)
             changed = True
+        changed = set_cuts(kept, families.get(sci, "")) or changed
         if changed:
             birds[sci] = kept
             save_manifest(manifest, manifest_path)
@@ -642,7 +746,7 @@ def main(argv=None):
                 said = str(e).replace(xc_key, "<key>") if xc_key else str(e)   # a failed URL carries the key
                 print(f"{i}/{len(birds)} {bird['common']}: skipped ({type(e).__name__}: {said})", flush=True)
                 continue
-            before = {n for s in manifest["birds"].get(bird["sci"], []) for n in (s["file"], s.get("spectrogram")) if n}
+            before = {n for s in manifest["birds"].get(bird["sci"], []) for n in entry_files(s)}
             manifest["birds"][bird["sci"]] = kept
             if args.recheck:
                 rechecked.add(bird["sci"])

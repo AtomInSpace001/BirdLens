@@ -147,7 +147,8 @@
 
     function goToResults(lat, lon, name) {
         Places.record({name: name, lat: lat, lon: lon, radius: selectedRadius, date: dateInput.value});
-        showLoader("Finding birds near " + name.split(",")[0] + "…");
+        // What the results page gathers before it shows: the forecast, then the light from it
+        showLoader(["Finding birds near " + name.split(",")[0] + "…", "Checking the forecast…", "Working out the light…"]);
         window.location.href =
             "/results/?lat=" + lat +
             "&lon=" + lon +

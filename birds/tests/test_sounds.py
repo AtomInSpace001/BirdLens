@@ -170,7 +170,8 @@ class INaturalistTests(SoundsTestCase):
 
 
 def kept(key, **more):
-    return {"file": f"{key}.m4a", "spectrogram": f"{key}.webp", "label": "Recording",
+    return {"file": f"{key}.m4a", "spectrogram": f"{key}.webp", "spectrogram_clean": f"{key}c.webp",
+            "low_hz": 1500, "cut_hz": 1200, "label": "Recording",
             "page": f"https://www.inaturalist.org/observations/{key}", "recordist": "Bea Birder",
             "place": "Duvall, WA", "catalogue": f"iNaturalist {key}", "licence": "CC BY-NC 4.0",
             "licence_url": "https://creativecommons.org/licenses/by-nc/4.0/", "source": "iNaturalist",
@@ -199,6 +200,7 @@ class LibraryTestCase(SoundsTestCase):
             for s in kept_:
                 (self.folder / s["file"]).write_bytes(b"0123456789" * 10)
                 (self.folder / s["spectrogram"]).write_bytes(b"RIFF....WEBP")
+                (self.folder / s["spectrogram_clean"]).write_bytes(b"RIFF....WEBP")
 
 
 class LibraryTests(LibraryTestCase):
@@ -212,6 +214,8 @@ class LibraryTests(LibraryTestCase):
         self.assertEqual(first["file"], reverse("birds:sound_file", args=["inat-1.m4a"]))
         self.assertEqual(first["spectrogram"], reverse("birds:sound_file", args=["inat-1.webp"]))
         self.assertEqual(first["seconds"], 20.0)   # the spectrogram's time marks
+        self.assertEqual(first["spectrogram_clean"], reverse("birds:sound_file", args=["inat-1c.webp"]))
+        self.assertEqual(first["cut_hz"], 1200)
         self.assertEqual((first["recordist"], first["licence"], first["catalogue"]),
                          ("Bea Birder", "CC BY-NC 4.0", "iNaturalist inat-1"))
         self.assertEqual((first["shortened"], second["shortened"]), (True, False))
@@ -254,8 +258,9 @@ class SoundFileTests(LibraryTestCase):
         self.assertEqual(response["Content-Type"], "audio/mp4")
         self.assertEqual(response["Accept-Ranges"], "bytes")
         self.assertIn("immutable", response["Cache-Control"])
-        spectrogram = self.fetch(reverse("birds:sound_file", args=["inat-1.webp"]))
-        self.assertEqual(spectrogram["Content-Type"], "image/webp")
+        for name in ("inat-1.webp", "inat-1c.webp"):   # both drawings
+            spectrogram = self.fetch(reverse("birds:sound_file", args=[name]))
+            self.assertEqual(spectrogram["Content-Type"], "image/webp")
 
     def test_part_of_a_recording_for_safari(self):
         response = self.fetch(self.url, HTTP_RANGE="bytes=0-1")

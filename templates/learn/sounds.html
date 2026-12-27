@@ -60,6 +60,13 @@
     <div class="quiz-card" id="quiz-start" hidden>
         <p class="subheading" id="quiz-intro"></p>
         <p class="muted">Press play, listen as many times as you like, then choose. Headphones help.</p>
+        <fieldset class="quiz-length">
+            <legend class="sr-only">How many questions</legend>
+            <div class="chip-group">
+                <button type="button" class="chip quiz-length-chip" data-length="20" aria-pressed="true">20 questions</button>
+                <button type="button" class="chip quiz-length-chip" data-length="0" aria-pressed="false">Unlimited</button>
+            </div>
+        </fieldset>
         <button type="button" class="btn btn-primary" id="quiz-begin">Start</button>
     </div>
 
@@ -67,9 +74,10 @@
         <div class="quiz-progress">
             <span id="quiz-count" class="num"></span>
             <span id="quiz-score" class="muted num"></span>
+            <button type="button" class="link-btn quiz-finish" id="quiz-finish" hidden>Finish</button>
             <label class="quiz-cues"><input type="checkbox" id="quiz-cues" checked> Answer sounds</label>
         </div>
-        <p class="quiz-prompt">Which bird is this?</p>
+        <p class="quiz-prompt" id="quiz-prompt" tabindex="-1">Which bird is this?</p>
         <div class="sound-player">
             <div id="quiz-spec"></div>
             <audio id="quiz-audio" controls preload="auto"></audio>
@@ -106,7 +114,7 @@
 {% if search %}
 <script>
 (function() {
-    var CHOICES = 4, QUESTIONS = 10;
+    var CHOICES = 4;
     var status = document.getElementById("quiz-status");
     var start = document.getElementById("quiz-start");
     var question = document.getElementById("quiz-question");
@@ -115,7 +123,11 @@
     var choicesBox = document.getElementById("quiz-choices");
     var answerBox = document.getElementById("quiz-answer");
     var nextBtn = document.getElementById("quiz-next");
-    var birds = [], round = [], at = 0, right = 0, missed = {};
+    var finishBtn = document.getElementById("quiz-finish");
+    var prompt = document.getElementById("quiz-prompt");
+    // birds: every bird with recordings, each from a pool (learn.quiz_pools); asked: this round's
+    // questions; played: the recordings it has played, so a bird asked again sounds different
+    var birds = [], asked = [], played = [], answered = 0, right = 0, missed = {};
 
     var esc = LeBird.esc;
     function shuffle(list) {
@@ -125,6 +137,50 @@
             a[i] = a[j]; a[j] = t;
         }
         return a;
+    }
+    function any(list) { return list[Math.floor(Math.random() * list.length)]; }
+    function remembered(key, fallback) {
+        try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+    }
+    function keep(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) {}
+    }
+
+    // How many questions: 20, or as many as they like (0) until they press Finish, remembered
+    var LENGTH_KEY = "lebird-quiz-length", length = remembered(LENGTH_KEY, "20") === "0" ? 0 : 20;
+    var lengthChips = Array.prototype.slice.call(document.querySelectorAll(".quiz-length-chip"));
+    function showLength() {
+        lengthChips.forEach(function(chip) { LeBird.press(chip, Number(chip.dataset.length) === length); });
+    }
+    lengthChips.forEach(function(chip) {
+        chip.addEventListener("click", function() {
+            length = Number(chip.dataset.length);
+            keep(LENGTH_KEY, String(length));
+            showLength();
+        });
+    });
+    showLength();
+
+    // The birds they got wrong, wherever, remembered in this browser until they get them right:
+    // {scientific name: when}, the latest 100. The latest 20 go with the request for the birds,
+    // which sends back those that live here.
+    var MISSED_KEY = "lebird-quiz-missed";
+    function missedBefore() {
+        // Name → when last missed; anything else stored there (an old or damaged value) counts as none
+        try {
+            var store = JSON.parse(localStorage.getItem(MISSED_KEY));
+            return store && typeof store === "object" && !Array.isArray(store) ? store : {};
+        } catch (e) { return {}; }
+    }
+    function latestFirst(store) {
+        return Object.keys(store).sort(function(a, b) { return store[b] - store[a]; });
+    }
+    function rememberAnswer(name, ok) {
+        var store = missedBefore(), kept = {};
+        if (ok) delete store[name];
+        else store[name] = Date.now();
+        latestFirst(store).slice(0, 100).forEach(function(n) { kept[n] = store[n]; });
+        keep(MISSED_KEY, JSON.stringify(kept));
     }
 
     // Wrong answers: birds of the same kind first (harder, and more useful
@@ -136,19 +192,57 @@
         return shuffle([bird].concat(alike.concat(rest).slice(0, CHOICES - 1)));
     }
 
-    // Each question: one bird and one of its recordings, so a second round
-    // can play a different sound for the same bird
-    function newRound() {
-        var picks = shuffle(birds).slice(0, Math.min(QUESTIONS, birds.length));
-        return picks.map(function(bird) {
-            var sound = bird.sounds[Math.floor(Math.random() * bird.sounds.length)];
-            return {bird: bird, sound: sound, choices: choicesFor(bird)};
-        });
+    // Each question's bird: half the time one of the likeliest here, a fifth of the time another
+    // seen here, and the rest one they've missed before (this round's misses too). A pool with
+    // none gives its share to the others, and the last three birds wait their turn when they can.
+    var SHARES = { likely: .5, seen: .2, missed: .3 };
+    function pools() {
+        var store = missedBefore();
+        return {
+            likely: birds.filter(function(b) { return b.pool === "likely"; }),
+            seen: birds.filter(function(b) { return b.pool === "seen"; }),
+            missed: birds.filter(function(b) { return store[b.scientific_name]; })
+        };
     }
+    function pickBird() {
+        var all = pools(), lately = asked.slice(-3).map(function(q) { return q.bird; });
+        function open(avoid) {
+            return Object.keys(SHARES).map(function(pool) {
+                return [pool, all[pool].filter(function(b) { return !avoid || lately.indexOf(b) < 0; })];
+            }).filter(function(entry) { return entry[1].length; });
+        }
+        var choices = open(true);
+        if (!choices.length) choices = open(false);   // too few birds to keep the last three apart
+        var total = choices.reduce(function(sum, entry) { return sum + SHARES[entry[0]]; }, 0);
+        var roll = Math.random() * total;
+        for (var i = 0; i < choices.length - 1; i++) {
+            roll -= SHARES[choices[i][0]];
+            if (roll < 0) return any(choices[i][1]);
+        }
+        return any(choices[choices.length - 1][1]);
+    }
+    // A question: its bird, one of its recordings not yet played this round if it has one, and the answers
+    function nextQuestion() {
+        var bird = pickBird();
+        var fresh = bird.sounds.filter(function(s) { return played.indexOf(s.file) < 0; });
+        var sound = any(fresh.length ? fresh : bird.sounds);
+        played.push(sound.file);
+        var q = { bird: bird, sound: sound, choices: choicesFor(bird) };
+        asked.push(q);
+        return q;
+    }
+    function lastQuestion() { return length && asked.length >= length; }
 
     function show(q) {
-        document.getElementById("quiz-count").textContent = "Question " + (at + 1) + " of " + round.length;
-        document.getElementById("quiz-score").textContent = at ? right + " right so far" : "";
+        var number = asked.length;
+        document.getElementById("quiz-count").textContent = "Question " + number + (length ? " of " + length : "");
+        document.getElementById("quiz-score").textContent = answered ? right + " right so far" : "";
+        finishBtn.hidden = !!length;
+        // A new player for each question: one Clean up has sent through its filters plays another
+        // site's recording silent
+        var fresh = audio.cloneNode(false);
+        audio.replaceWith(fresh);
+        audio = fresh;
         audio.src = q.sound.file;
         // Its spectrogram, when LeBird has one: the sound's shape, which shows how it goes, not whose it is
         document.getElementById("quiz-spec").innerHTML = LeBird.soundSpec(q.sound);
@@ -192,10 +286,12 @@
     }
 
     function answer(i) {
-        var q = round[at], picked = q.choices[i], ok = picked === q.bird;
+        var q = asked[asked.length - 1], picked = q.choices[i], ok = picked === q.bird;
         cue(ok);
+        answered++;
         if (ok) right++;
         else missed[q.bird.scientific_name] = true;
+        rememberAnswer(q.bird.scientific_name, ok);
         Array.prototype.forEach.call(choicesBox.children, function(btn, j) {
             btn.disabled = true;
             if (q.choices[j] === q.bird) btn.classList.add("is-right");
@@ -209,7 +305,7 @@
             (b.photo_url && b.photo_credit ? '<p class="photo-by">Photo ' + esc(b.photo_credit) + "</p>" : "") +
             '<p class="small"><a href="' + esc(b.detail_url) + '">When and where to find it</a></p></div>';
         answerBox.hidden = false;
-        nextBtn.textContent = at + 1 < round.length ? "Next" : "See how you did";
+        nextBtn.textContent = lastQuestion() ? "See how you did" : "Next";
         nextBtn.hidden = false;
         nextBtn.focus();
     }
@@ -217,11 +313,13 @@
     function finish() {
         audio.pause();
         question.hidden = true;
-        document.getElementById("quiz-result").textContent = "You knew " + right + " of " + round.length + ".";
+        document.getElementById("quiz-result").textContent = answered
+            ? "You knew " + right + " of " + answered + "."
+            : "No questions answered this time.";
         var nMissed = Object.keys(missed).length;
         document.getElementById("quiz-result-note").textContent = nMissed
-            ? "Listen to the ones you missed below, then go again: each round mixes the birds and recordings."
-            : "Every one. Go again for different recordings, or study the calls below.";
+            ? "Listen to the ones you missed below, then go again: the ones you miss come back until you know them."
+            : answered ? "Every one. Go again for different recordings, or study the calls below." : "";
         done.hidden = false;
         renderStudy();
         document.getElementById("quiz-again").focus();
@@ -237,11 +335,13 @@
             '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p></div>";
     }
 
-    // The birds to study: after a round with misses, the ones missed (likeliest first),
-    // with the rest a press away; otherwise all of them
+    // The birds to study: those of the round (likeliest first), or all of them before one. After
+    // a round with misses, the ones missed come first, with the rest a press away.
     function renderStudy() {
-        var gotWrong = birds.filter(function(b) { return missed[b.scientific_name]; });
-        var order = gotWrong.concat(birds.filter(function(b) { return !missed[b.scientific_name]; }));
+        var inRound = asked.map(function(q) { return q.bird; });
+        var shown = inRound.length ? birds.filter(function(b) { return inRound.indexOf(b) >= 0; }) : birds;
+        var gotWrong = shown.filter(function(b) { return missed[b.scientific_name]; });
+        var order = gotWrong.concat(shown.filter(function(b) { return !missed[b.scientific_name]; }));
         var list = document.getElementById("study-list");
         list.innerHTML = order.map(function(b) {
             var wasMissed = !!missed[b.scientific_name];
@@ -262,20 +362,26 @@
         document.getElementById("study-note").textContent = gotWrong.length
             ? (gotWrong.length === 1 ? "The bird you missed" : "The " + gotWrong.length + " birds you missed") +
               ", to listen to again. The rest of the quiz's birds are under the button."
-            : "The birds in this quiz, likeliest first.";
+            : inRound.length ? "The birds in this round, likeliest first." : "The birds in this quiz, likeliest first.";
         // A fresh button each round, as fold gives it a press of its own
         var old = document.getElementById("study-all"), button = old.cloneNode(false);
         old.replaceWith(button);
-        LeBirdFx.fold(list, button, gotWrong.length || birds.length,
-                      { more: "Show all " + birds.length + " birds", less: "Show only the ones you missed" });
+        LeBirdFx.fold(list, button, gotWrong.length || shown.length,
+                      { more: "Show all " + shown.length + " birds", less: "Show only the ones you missed" });
         document.getElementById("study").hidden = false;
     }
 
     function begin() {
-        round = newRound(); at = 0; right = 0; missed = {};
+        asked = []; played = []; answered = 0; right = 0; missed = {};
         start.hidden = true; done.hidden = true;
         question.hidden = false;
-        show(round[0]);
+        show(nextQuestion());
+    }
+    // Back up to the new question's recording, and its prompt for the keyboard and screen readers
+    function backToQuestion() {
+        var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        question.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+        prompt.focus({ preventScroll: true });
     }
 
     choicesBox.addEventListener("click", function(e) {
@@ -283,14 +389,17 @@
         if (btn && !btn.disabled) answer(Number(btn.getAttribute("data-i")));
     });
     nextBtn.addEventListener("click", function() {
-        at++;
-        if (at < round.length) show(round[at]);
-        else finish();
+        if (lastQuestion()) { finish(); return; }
+        show(nextQuestion());
+        backToQuestion();
     });
+    finishBtn.addEventListener("click", finish);
     document.getElementById("quiz-begin").addEventListener("click", begin);
     document.getElementById("quiz-again").addEventListener("click", begin);
 
-    fetch("{% url 'birds:ear_training_data' %}?{{ query|escapejs }}")
+    var asking = latestFirst(missedBefore()).slice(0, 20);
+    fetch("{% url 'birds:ear_training_data' %}?{{ query|escapejs }}" +
+          (asking.length ? "&missed=" + encodeURIComponent(asking.join(",")) : ""))
         .then(LeBird.json)
         .then(function(data) {
             birds = data.birds || [];
@@ -303,8 +412,10 @@
                 return;
             }
             status.hidden = true;
-            document.getElementById("quiz-intro").textContent =
-                Math.min(QUESTIONS, birds.length) + " questions, from the " + birds.length + " likeliest birds with recordings.";
+            var all = pools(), likely = all.likely.length, seen = all.seen.length;
+            document.getElementById("quiz-intro").textContent = "Mostly the " + likely + " likeliest birds here" +
+                (seen ? ", with " + seen + " others seen here" : "") +
+                (all.missed.length ? " and the " + all.missed.length + " you've missed before" : "") + ".";
             start.hidden = false;
         })
         .catch(function(e) {

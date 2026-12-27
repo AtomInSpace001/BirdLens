@@ -71,7 +71,8 @@ def _library_birds() -> dict:
                 birds = json.loads(path.read_text(encoding="utf-8")).get("birds") or {}
             except (OSError, ValueError):
                 birds = {}
-            files = {s.get(k) for kept in birds.values() for s in kept for k in ("file", "spectrogram")}
+            files = {s.get(k) for kept in birds.values() for s in kept
+                     for k in ("file", "spectrogram", "spectrogram_clean")}
             _library.update(mtime=mtime, birds=birds, files=frozenset(f for f in files if f))
         return _library["birds"]
 
@@ -92,6 +93,11 @@ def _from_library(scientific_name: str) -> dict | None:
         "label": s.get("label") or "Recording",
         "file": reverse("birds:sound_file", args=[s["file"]]),
         "spectrogram": reverse("birds:sound_file", args=[s["spectrogram"]]) if s.get("spectrogram") else "",
+        # The drawing with each pitch's steady background taken out, and the pitch under which
+        # Clean up cuts the rumble while it plays (0: none, for a bird with a low voice)
+        "spectrogram_clean": reverse("birds:sound_file", args=[s["spectrogram_clean"]])
+                             if s.get("spectrogram_clean") else "",
+        "cut_hz": int(s.get("cut_hz") or 0),
         "page": s["page"],
         "recordist": s.get("recordist") or "Unknown recordist",
         "place": s.get("place") or "",

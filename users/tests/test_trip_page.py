@@ -25,7 +25,8 @@ def bird(sci, common, **more):
 
 
 def plan(**more):
-    place = {"name": "Marsh Road", "where": "2 miles north", "checklists": 1234, "share": "40%", "lat": 38.95, "lon": -74.96,
+    place = {"loc_id": "L1", "name": "Marsh Road", "where": "2 miles north", "checklists": 1234, "share": "40%",
+             "lat": 38.95, "lon": -74.96,
              "ebird_url": "https://ebird.org/hotspot/L1", "maps_url": "https://www.google.com/maps/dir/?api=1&destination=1,2",
              "birds": [{"sci": WILLET, "common": "Willet", "wanted": True, "share": "40%"}]}
     return {
@@ -210,6 +211,33 @@ class TripPlanTests(TripPageMixin, TestCase):
         page = self.client.get(self.trip.url).content.decode()
         self.assertIn("May 14 to 18, 2027, 2 shoots.", page)
         self.assertEqual(page.count("Remove this shoot from the trip"), 2)
+
+    def test_a_trip_of_several_shoots_suggests_one_list_of_places_for_them_all(self):
+        Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,
+                             radius=5, date=date(2027, 5, 17), end_date=date(2027, 5, 18))
+        self.trip.refresh_span()
+        marsh = plan()["places"][0]
+        jetty = {**marsh, "loc_id": "L2", "name": "The Jetty"}
+        far = {**marsh, "loc_id": "L5", "name": "Far Beach"}
+        plans = {38.9372: plan(places=[marsh, jetty]), 39.45: plan(places=[far, marsh])}
+        with mock.patch("users.views.build_plan", side_effect=lambda lat, *rest: plans[lat]):
+            html = self.client.get(reverse("users:trip_plan", args=[self.trip.pk])).content.decode()
+        self.assertEqual(html.count(">Suggested shoots</h2>"), 1)
+        section = html[html.index('id="trip-places-trip"'):html.index('id="shoot-1"')]
+        # Each shoot's first choice, then the next; Marsh Road only once, for the shoot it came first for
+        self.assertEqual(re.findall(r'<h3 class="subheading">([^<]+)</h3>', section), ["Marsh Road", "Far Beach", "The Jetty"])
+        self.assertIn("Near Cape May, New Jersey · 2 miles north", section)
+        self.assertIn("Near Brigantine, New Jersey · 2 miles north", section)
+        far_add = re.search(r'<a href="(/\?[^"]+)">Add as a shoot<span class="sr-only">: Far Beach', section).group(1)
+        self.assertEqual(dict(parse_qsl(far_add[2:].replace("&amp;", "&")))["target_date"], "2027-05-17")
+
+    def test_the_days_are_at_the_shoot_itself(self):
+        place = {"name": "Cape May, New Jersey, United States", "morning": (1, ["Willet"]), "evening": (1, ["Willet"])}
+        day = {**plan()["days"][0], "morning": {"place": place, "birds": ["Willet"]}, "evening": {"place": place, "birds": []}}
+        with mock.patch("users.views.build_plan", return_value=plan(days=[day])):
+            html = self.client.get(reverse("users:trip_plan", args=[self.trip.pk])).content.decode()
+        self.assertIn("<h4>Morning at Cape May, New Jersey</h4>", html)   # the shoot's own name, as on the rest of the page
+        self.assertIn("<h4>Evening at Cape May, New Jersey</h4>", html)
 
     def test_a_shoot_that_cannot_be_planned_says_so(self):
         Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,

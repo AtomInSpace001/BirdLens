@@ -1,9 +1,10 @@
 """Learn: the guides, and the ear-training quiz built from a search's likely birds."""
+import random
 import re
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from birds import learn, views
@@ -116,11 +117,17 @@ class EarTrainingTests(StubbedSourcesMixin, TestCase):
         self.with_sounds.add(RARITY[0])
         self.assertNotIn(RARITY[1], [b["common_name"] for b in self.quiz()["birds"]])
 
-    def test_only_the_likeliest_birds_are_looked_up(self):
-        self.quiz()
+    def test_only_the_quizs_birds_are_looked_up(self):
+        self.quiz(missed="Nowhere avis")
         asked = {call.args[0] for call in self.mocks["get_sounds"].call_args_list}
-        self.assertLessEqual(len(asked), learn.QUIZ_CANDIDATES)
+        self.assertLessEqual(len(asked), learn.QUIZ_CANDIDATES + learn.QUIZ_SEEN_CANDIDATES)
         self.assertNotIn(RARITY[0], asked)
+        self.assertNotIn("Nowhere avis", asked)   # a missed bird that isn't one of this place's
+
+    def test_each_bird_says_which_pool_it_is_from(self):
+        data = self.quiz(missed=f"{COMMON[2][0]},{RARITY[0]}")
+        self.assertEqual({b["pool"] for b in data["birds"]}, {"likely"})   # Bird 3 is one of the likeliest already
+        self.assertEqual(len(data["birds"]), len(COMMON))
 
     def test_too_few_birds_with_recordings_is_not_a_quiz(self):
         self.with_sounds = {COMMON[0][0], COMMON[1][0], COMMON[2][0]}
@@ -236,3 +243,41 @@ class QuizCandidatesTests(TestCase):
     def test_stops_at_the_candidate_limit(self):
         cards = [{"scientific_name": str(i), "has_historical": True} for i in range(40)]
         self.assertEqual(len(learn.quiz_candidates(cards)), learn.QUIZ_CANDIDATES)
+
+
+def pool_card(i, recent=False, rarity=False):
+    return {"scientific_name": f"Genus {i}", "common_name": f"Bird {i}", "has_recent": recent,
+            "has_historical": True, "rarity_event": rarity}
+
+
+def names(cards):
+    return [c["scientific_name"] for c in cards]
+
+
+class QuizPoolTests(SimpleTestCase):
+    """The quiz's three pools: the likeliest birds, others seen at the place, and birds missed before."""
+
+    def test_the_likeliest_then_others_seen_there_those_seen_lately_first(self):
+        cards = ([pool_card(i) for i in range(16)] + [pool_card(i, recent=True) for i in range(16, 26)]
+                 + [pool_card(i) for i in range(26, 34)])
+        pools = learn.quiz_pools(cards, rng=random.Random(1))
+        self.assertEqual(names(pools["likely"]), [f"Genus {i}" for i in range(16)])
+        seen = names(pools["seen"])
+        self.assertEqual(len(seen), learn.QUIZ_SEEN_CANDIDATES)
+        self.assertEqual(set(seen[:10]), {f"Genus {i}" for i in range(16, 26)})   # all ten seen lately
+        self.assertTrue(set(seen[10:]) <= {f"Genus {i}" for i in range(26, 34)})
+
+    def test_birds_missed_before_only_when_they_live_here_and_are_not_asked_already(self):
+        cards = ([pool_card(i) for i in range(16)] + [pool_card(i, recent=True) for i in range(16, 32)]
+                 + [pool_card(i) for i in range(32, 60)] + [pool_card(99, recent=True, rarity=True)])
+        missed = ["Genus 40", "Genus 3", "Genus 99", "Nowhere avis", "Genus 41", "Genus 40"]
+        pools = learn.quiz_pools(cards, missed, rng=random.Random(2))
+        # Bird 3 is one of the likeliest, Bird 99 a rare visitor, Nowhere not a bird of this place
+        expected = [name for name in ("Genus 40", "Genus 41") if name not in names(pools["seen"])]
+        self.assertEqual(names(pools["missed"]), expected)
+
+    def test_at_most_so_many_missed_birds(self):
+        cards = [pool_card(i) for i in range(16)] + [pool_card(i, recent=True) for i in range(16, 32)] + \
+                [pool_card(i) for i in range(32, 80)]
+        pools = learn.quiz_pools(cards, [f"Genus {i}" for i in range(32, 80)], rng=random.Random(3))
+        self.assertEqual(len(pools["missed"]), learn.QUIZ_MISSED)

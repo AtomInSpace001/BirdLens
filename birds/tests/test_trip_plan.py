@@ -145,19 +145,17 @@ class PlacesTests(PlanMixin, SimpleTestCase):
         plan = self.plan(wanted=[KNOT], radius=2)
         self.assertEqual(plan["looked_miles"], 10)
 
-    def test_the_days_outings_go_to_places_when_their_birds_are_about(self):
-        day = self.plan(wanted=[KNOT])["days"][0]
-        self.assertEqual(day["morning"]["place"]["name"], "The Jetty")      # knots are an early bird there
-        self.assertEqual(day["morning"]["birds"][0], "Red Knot")
-        self.assertEqual(day["evening"]["place"]["name"], "Marsh Road")     # and Willets a late one
+    def test_the_days_are_at_the_shoot_with_the_birds_about_then(self):
+        day = self.plan(wanted=[KNOT], name="Cape May Point")["days"][0]
+        self.assertEqual(day["morning"]["place"]["name"], "Cape May Point")   # not a suggested place
+        self.assertEqual(day["evening"]["place"]["name"], "Cape May Point")
+        self.assertIn("Red Knot", day["morning"]["birds"])                    # knots are early birds here
+        self.assertEqual(day["evening"]["birds"][0], "Willet")                # and Willets late ones
         self.assertEqual(day["sun"]["sunrise"], "7:05 AM")
 
-    def test_several_days_share_the_places_out(self):
-        days = self.plan(wanted=[KNOT], days=3)["days"]
-        went = [d[part]["place"]["name"] for d in days for part in ("morning", "evening")]
-        self.assertEqual({name: went.count(name) for name in went}, {"Marsh Road": 2, "The Jetty": 2, "Town Park": 2})
-        for d in days:
-            self.assertNotEqual(d["morning"]["place"]["name"], d["evening"]["place"]["name"])
+    def test_every_day_of_a_shoot_is_at_its_own_place(self):
+        days = self.plan(wanted=[KNOT], days=3, name="Cape May Point")["days"]
+        self.assertEqual({d[part]["place"]["name"] for d in days for part in ("morning", "evening")}, {"Cape May Point"})
 
     def test_a_shoot_away_from_any_hotspot_counts_the_checklists_of_all_within_its_radius(self):
         here = self.plan(wanted=[KNOT])["here"]
@@ -173,7 +171,8 @@ class PlacesTests(PlanMixin, SimpleTestCase):
         self.assertTrue(here["ebird_url"].endswith("/hotspot/L1"))
         self.assertEqual([(b["common"], b["share"]) for b in here["birds"]], [("Willet", "80%"), ("American Robin", "30%")])
         self.assertNotIn("Marsh Road", [p["name"] for p in plan["places"]])
-        self.assertIn("Marsh Road", [d[part]["place"]["name"] for d in plan["days"] for part in ("morning", "evening")])
+        self.assertEqual({d[part]["place"]["name"] for d in plan["days"] for part in ("morning", "evening")},
+                         {"Marsh Road"})
 
     def test_a_hotspot_another_shoot_of_the_trip_goes_to_is_not_suggested(self):
         plan = self.plan(wanted=[KNOT], trip_places=[("Somewhere", 38.94, -74.96), ("The Jetty", 38.99, -74.96)])
@@ -209,6 +208,9 @@ class NoPlacesTests(PlanMixin, SimpleTestCase):
         self.assertEqual((plan["places"], plan["looked_miles"]), ([], 50))
         self.assertNotIn("morning", plan["days"][0])
         self.assertEqual(plan["days"][0]["sun"]["sunset"], "4:37 PM")
+        with mock.patch("birds.trip_plan.hotspot_names", return_value=self.hotspots):
+            day = self.plan(name="Somewhere quiet")["days"][0]
+        self.assertEqual((day["morning"]["place"]["name"], day["morning"]["birds"]), ("Somewhere quiet", []))
 
     def test_no_hotspot_data_at_all(self):
         for target in ("birds.trip_plan.hotspot_names", "birds.trip_plan.get_rates_at"):
@@ -231,6 +233,6 @@ class ForecastTests(PlanMixin, SimpleTestCase):
 
     def test_says_when_the_forecast_starts_only_for_days_beyond_it(self):
         today = date.today()
-        near, far = trip_plan._days([today + timedelta(days=6), today + timedelta(days=7)], [], [], 38.9, -74.9)
+        near, far = trip_plan._days([today + timedelta(days=6), today + timedelta(days=7)], None, [], 38.9, -74.9)
         self.assertEqual(near["forecast_from"], "")
         self.assertEqual(far["forecast_from"], trip_plan.month_day(today + timedelta(days=1)))

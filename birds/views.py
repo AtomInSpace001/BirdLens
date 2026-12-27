@@ -1440,26 +1440,34 @@ QUIZ_WORKERS = 6
 
 @limited
 def ear_training_data_view(request):
-    """JSON: the likeliest birds at a search that have recordings, best first,
-    each with up to three recordings. The page builds the questions."""
+    """JSON: the birds at a search that have recordings, each with up to three
+    and its pool (learn.quiz_pools): the likeliest best first, then others seen
+    there, then those of the birds the person missed before (?missed=, names
+    separated by commas, the latest first) that live there. The page builds the
+    questions."""
     search = _quiz_search(request)
     if search is None:
         return JsonResponse({"error": "A place (lat, lon) is required"}, status=400)
     radius_km = round(search["radius"] * KM_PER_MILE)
     data = _score_species(search["lat"], search["lon"], radius_km, search["target_date"])
-    candidates = learn.quiz_candidates(_ranked_cards(data))
+    missed = [name.strip() for name in request.GET.get("missed", "").split(",") if name.strip()]
+    pools = learn.quiz_pools(_ranked_cards(data), missed[:learn.QUIZ_MISSED])
+    candidates = [(pool, card) for pool, cards in pools.items() for card in cards]
     found = run_all(
-        {c["scientific_name"]: (lambda sci=c["scientific_name"]: get_sounds(sci)) for c in candidates},
+        {c["scientific_name"]: (lambda sci=c["scientific_name"]: get_sounds(sci)) for _, c in candidates},
         timeout=QUIZ_TIMEOUT,
         workers=QUIZ_WORKERS,
     )
     query = _shoot_query(search)
-    birds = []
-    for card in candidates:
+    birds, counts = [], dict.fromkeys(pools, 0)
+    most = {"likely": learn.QUIZ_BIRDS, "seen": learn.QUIZ_SEEN, "missed": learn.QUIZ_MISSED}
+    for pool, card in candidates:
         result = found.get(card["scientific_name"])
-        if not result or not result.get("sounds"):
+        if not result or not result.get("sounds") or counts[pool] >= most[pool]:
             continue
+        counts[pool] += 1
         birds.append({
+            "pool": pool,
             "common_name": card["common_name"],
             "scientific_name": card["scientific_name"],
             "category": card["category"],
@@ -1469,12 +1477,10 @@ def ear_training_data_view(request):
             "source": result["source"],
             "sounds": result["sounds"],
         })
-        if len(birds) == learn.QUIZ_BIRDS:
-            break
     return JsonResponse({
         "birds": birds,
         "choices": learn.QUIZ_CHOICES,
-        "enough": len(birds) >= learn.QUIZ_CHOICES,
+        "enough": counts["likely"] + counts["seen"] >= learn.QUIZ_CHOICES,
     })
 
 

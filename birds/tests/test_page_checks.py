@@ -12,8 +12,9 @@ the pages in Chromium (through Playwright) and check what a person would see:
   header or the bar, and the bar never sits on the header
 - on some pages, their own parts: a card's list strip is as wide as the
   card, a clicked map shape keeps no outline and opens its popup, the place
-  map switches between trails and aerial, and Back from a bird's migration
-  map leads back the way you came
+  map switches between trails and aerial, Back from a bird's migration
+  map leads back the way you came, and the sound quiz's Next goes back up
+  to the new question
 
 The pages get the same stand-in data as the other tests, and the browser may
 only ask the test server: map tiles and every other outside address are
@@ -449,6 +450,36 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
 
     def test_sound_id(self):
         self.check_page("sound-id", reverse("birds:ear_training"))
+
+    def test_the_sound_quiz(self):
+        self.check_page("sound-quiz", reverse("birds:ear_training"),
+                        {**CAPE_MAY, "target_date": date.today().isoformat()}, extra=self.quiz_problems)
+
+    def quiz_problems(self, page):
+        """Unlimited questions: after an answer, Next goes back up to the new question's recording,
+        and Finish ends the round."""
+        page.click(".quiz-length-chip[data-length='0']", timeout=CLICK_MS)
+        page.click("#quiz-begin", timeout=CLICK_MS)
+        page.click(".quiz-choice >> nth=0", timeout=CLICK_MS)
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.click("#quiz-next", timeout=CLICK_MS)
+        page.wait_for_timeout(300)
+        after = page.evaluate("""() => ({top: document.getElementById("quiz-question").getBoundingClientRect().top,
+                                         y: scrollY, most: document.documentElement.scrollHeight - innerHeight,
+                                         focused: document.activeElement.id,
+                                         count: document.getElementById("quiz-count").textContent})""")
+        problems = []
+        # At the top of the window, under the header, or as near as a short page lets it come
+        if not (0 <= after["top"] <= 120 or (after["top"] >= 0 and after["y"] >= after["most"] - 1)):
+            problems.append(f"After Next the question is {after['top']:.0f}px down the window, not back at its top")
+        if after["focused"] != "quiz-prompt":
+            problems.append(f"After Next the focus is on #{after['focused']}, not the question")
+        if after["count"] != "Question 2":
+            problems.append(f"Unlimited questions count as '{after['count']}'")
+        page.click("#quiz-finish", timeout=CLICK_MS)
+        if not page.inner_text("#quiz-result").endswith(" of 1."):   # one answered; the second not yet
+            problems.append(f"Finish says '{page.inner_text('#quiz-result')}'")
+        return problems
 
     def test_sound_id_for_a_region(self):
         self.check_page("sound-id-region", reverse("birds:ear_training"),

@@ -100,8 +100,7 @@ class ColourTokenTests(SimpleTestCase):
             "--moss": ["--bg", "--surface", "--surface-2", "--selected", "--night"],
             "--coral": ["--bg", "--surface"],  # never as text on tiles: 4.1:1 there
             # Spectrograms' labels
-            "--on-paper": ["--paper"],
-            "--on-paper-2": ["--paper"],
+            "--spec-ink": ["--spec-paper"],
         }
         for fg, backgrounds in text_on.items():
             for bg in backgrounds:

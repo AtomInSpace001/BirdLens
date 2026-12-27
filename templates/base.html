@@ -32,17 +32,46 @@
 <a class="skip-link" href="#main">Skip to content</a>
 
 <div id="page-loader" role="status" aria-live="polite">
-    <div class="loader-bird" aria-hidden="true"><img src="{% static 'img/lebird-mark.svg' %}" alt="" width="64" height="55"></div>
+    <div class="loader-sky" aria-hidden="true"><div class="loader-sun"></div><div class="loader-hills"></div><div class="loader-hills loader-hills-near"></div></div>
+    <div class="loader-bird" aria-hidden="true">
+        {# LeBird (static/img/lebird-mark.svg) with its wing on its own, to flap #}
+        <svg viewBox="6 24 100 86" width="70" height="60">
+            <polygon points="30,64 10,56 14,72 32,78" fill="#f2f0e6"/>
+            <ellipse cx="58" cy="70" rx="32" ry="28" fill="#f2f0e6"/>
+            <polygon points="88,61 101,65 88,69" fill="#f5cc72"/>
+            <circle cx="76" cy="58" r="3.6" fill="#1c302d"/>
+            <ellipse cx="60" cy="42" rx="22" ry="7.5" transform="rotate(-12 60 42)" fill="#f5cc72"/>
+            <circle cx="61" cy="33" r="3.2" fill="#f5cc72"/>
+            <g class="loader-wing">
+                <path d="M34,66 C44,58 64,62 74,74 C62,86 44,84 34,66 Z" fill="#c9d6cf"/>
+                <path d="M40,70 C50,68 60,72 66,78" fill="none" stroke="#1c302d" stroke-width="1.6" opacity=".5"/>
+            </g>
+        </svg>
+    </div>
     <div id="loader-msg">Loading…</div>
     <div class="loader-note">Gathering sightings and light for this place. This usually takes 3 to 8 seconds.</div>
 </div>
 
 <script>
+// msg: what's loading, or the steps it goes through, each shown in turn and the last kept;
 // note: the small print under it, when the page coming isn't a search's
+var loaderSteps = null;
 function showLoader(msg, note) {
     var small = document.querySelector("#page-loader .loader-note");
+    var line = document.getElementById("loader-msg");
+    var steps = Array.isArray(msg) ? msg : [msg || "Loading…"], step = 0;
     if (!small.dataset.usual) small.dataset.usual = small.textContent;
-    document.getElementById("loader-msg").textContent = msg || "Loading…";
+    clearInterval(loaderSteps);
+    line.classList.remove("is-new");
+    line.textContent = steps[0];
+    if (steps.length > 1) loaderSteps = setInterval(function() {
+        step += 1;
+        line.classList.remove("is-new");
+        void line.offsetWidth;   // so the line slides in again
+        line.textContent = steps[step];
+        line.classList.add("is-new");
+        if (step === steps.length - 1) clearInterval(loaderSteps);
+    }, 2200);
     small.textContent = note || small.dataset.usual;
     document.getElementById("page-loader").classList.add("visible");
 }

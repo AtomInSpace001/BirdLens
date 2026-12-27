@@ -281,6 +281,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     <h2 class="heading" id="listen-h">Listen</h2>
     <p class="guide-status waiting" id="listen-status">Finding recordings…</p>
     <ul class="sounds" id="sounds" hidden></ul>
+    <button type="button" class="link-btn sounds-more" id="sounds-more" aria-expanded="false" aria-controls="sounds" hidden></button>
     <div class="wiki-passage" id="wiki-voice" hidden></div>
     <p class="playback-note">Learn its voice before you go: most birds are heard before they're seen. Don't play recordings to call birds in, especially in spring and summer when they're nesting.</p>
     {% if lat is not None %}
@@ -855,6 +856,16 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         });
         var list = show("sounds", true);
         list.innerHTML = html;
+        // The first recording, and a button for the others. Folding them away stops any still playing.
+        var more = document.getElementById("sounds-more"), others = result.sounds.length - 1;
+        LeBirdFx.fold(list, more, 1, {
+            more: "Show " + others + " more recording" + (others === 1 ? "" : "s"),
+            less: "Show one recording"
+        });
+        more.addEventListener("click", function() {
+            if (more.getAttribute("aria-expanded") === "true") return;
+            list.querySelectorAll(".sound:not(:first-child) audio").forEach(function(audio) { audio.pause(); });
+        });
         status.textContent = "Recordings from " + result.source +
             (result.picked ? ", picked by LeBird for a clear voice." : ".");
         status.classList.add("sound-source");

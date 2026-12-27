@@ -7,16 +7,15 @@ oystercatcher, not its cardinals. The shoot's own place comes first: the eBird
 hotspot it's at, or else every hotspot within its radius. The suggested places
 are other hotspots that, with the trip's own, give the best chance of seeing
 those birds: each one added is the one that does most for the birds the others
-are likely to miss, and none is one the trip already goes to. Each day then has a
-place for its morning and one for its evening, matched to when the birds there
-are reported, and how to photograph them in that day's light and wind
-(photo_advice.py).
+are likely to miss, and none is one the trip already goes to. Each day's morning
+and evening are at the shoot's own place, with the birds reported most then, and
+how to photograph them in that day's light and wind (photo_advice.py); a
+suggested place joins the days once it's added as a shoot.
 
 users.views.trip_plan_view shows it. Nothing is stored: opening a trip works it
 out again.
 """
 import math
-from collections import Counter
 from datetime import date, timedelta
 from urllib.parse import quote
 
@@ -89,7 +88,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
     here = _place(own, birds, shares[own["loc_id"]], lat, lon) if own else None
     places = [_place(h, birds, shares[h["loc_id"]], lat, lon) for h in hotspots]
     likely = {b["sci"] for b in birds}
-    plan_days = _days(days, ([here] if here else []) + places, birds, lat, lon)
+    plan_days = _days(days, _shoot_place(here, area, birds, name), birds, lat, lon)
 
     return {
         "wanted": [b for b in birds if b["wanted"]][:WANTED_SHOWN],
@@ -280,15 +279,20 @@ def _shown(here: list[dict], shares: dict[str, float]) -> list[dict]:
             for b in here[:BIRDS_PER_PLACE]]
 
 
-def _place(h: dict, birds: list[dict], shares: dict[str, float], lat: float, lon: float) -> dict:
+def _visits(birds: list[dict], shares: dict[str, float]) -> dict:
+    """A place's morning and evening: each (how good it is then, the birds to look for)."""
     here = _ranked_at(birds, shares)
 
     def visit(parts):
-        """(how good it is then, the birds to look for)."""
         ranked = sorted(((shares[b["sci"]] * _when(b, parts) * (WANTED_WEIGHT if b["wanted"] else 1), b["common"])
                          for b in here), reverse=True)
         return sum(worth for worth, _ in ranked), [common for worth, common in ranked[:BIRDS_PER_VISIT] if worth]
 
+    return {"morning": visit(MORNING), "evening": visit(EVENING)}
+
+
+def _place(h: dict, birds: list[dict], shares: dict[str, float], lat: float, lon: float) -> dict:
+    here = _ranked_at(birds, shares)
     far = h["miles"]
     return {
         "loc_id": h["loc_id"],
@@ -299,8 +303,7 @@ def _place(h: dict, birds: list[dict], shares: dict[str, float], lat: float, lon
         "lon": h["lon"],
         "checklists": h["checklists"],
         "birds": _shown(here, shares),
-        "morning": visit(MORNING),
-        "evening": visit(EVENING),
+        **_visits(birds, shares),
         "ebird_url": f"https://ebird.org/hotspot/{quote(h['loc_id'])}",
         "maps_url": f"https://www.google.com/maps/dir/?api=1&destination={h['lat']},{h['lon']}",
     }
@@ -313,33 +316,41 @@ def _here(place: dict | None, area, birds: list[dict], at: str | None) -> dict:
     ebird = f"https://ebird.org/hotspot/{quote(at)}" if at else ""
     if place:
         return {"checklists": place["checklists"], "hotspots": 0, "birds": place["birds"], "ebird_url": ebird}
+    checklists, shares = _area_shares(area, birds)
+    return {"checklists": sum(checklists.values()), "hotspots": len(checklists),
+            "birds": _shown(_ranked_at(birds, shares), shares), "ebird_url": ebird}
+
+
+def _area_shares(area, birds: list[dict]) -> tuple[dict, dict[str, float]]:
+    """({hotspot: checklists} within the shoot's radius, {bird: share of all of them that report it})."""
     checklists, reports = area or ({}, {})
     total = sum(checklists.values())
     shares = {b["sci"]: sum(reports.get((loc, name), 0) for loc in checklists for name in b["names"]) / total
               for b in birds} if total else {}
-    return {"checklists": total, "hotspots": len(checklists), "birds": _shown(_ranked_at(birds, shares), shares),
-            "ebird_url": ebird}
+    return checklists, shares
+
+
+def _shoot_place(place: dict | None, area, birds: list[dict], name: str) -> dict | None:
+    """Where the shoot's days go: the hotspot it's at, or else its own place, with the birds of every
+    hotspot within its radius together. None without either."""
+    if place:
+        return place
+    if not name:
+        return None
+    return {"name": name, **_visits(birds, _area_shares(area, birds)[1])}
 
 
 # ── When ─────────────────────────────────────────────────────────────────────
 
-def _days(days: list, places: list[dict], birds: list[dict], lat: float, lon: float) -> list[dict]:
-    """Each day's light, weather and two outings. The places take turns, each
-    going to the time of day its birds are reported most."""
-    visits: Counter = Counter()
+def _days(days: list, place: dict | None, birds: list[dict], lat: float, lon: float) -> list[dict]:
+    """Each day's light, weather and two outings, both at the shoot's own place
+    (_shoot_place), each with the birds reported most at that time of day."""
+    outings = {part: {"place": place, "birds": place[part][1]} for part in ("morning", "evening")} if place else {}
     plan = []
     for day in days:
         sun = get_sun_times(lat, lon, day)
         mins = sun.get("_mins", {})
         weather = get_weather(lat, lon, day)   # one by one: the first answer holds every day
-        outings, been = {}, None
-        for part in ("morning", "evening"):
-            options = [p for p in places if p["loc_id"] != been] or places
-            place = min(options, key=lambda p: (visits[p["loc_id"]], -p[part][0]), default=None)
-            if place:
-                been = place["loc_id"]
-                visits[been] += 1
-                outings[part] = {"place": place, "birds": place[part][1]}
         plan.append({
             "date": day,
             "sun": {name: clock(mins[name]) for name in mins if mins[name] is not None},
