@@ -13,12 +13,13 @@
 </ul>
 
 <h2>With an account</h2>
-<p>LeBird keeps your email address, your password in scrambled form (nobody can read it), the birds you've found, photographed and want to see, your trips, and up to 30 places you've searched. Signing in with Google also gives LeBird your name, the address of your profile picture, and your Google account's ID, and never your Google password.</p>
+<p>LeBird keeps your email address, your password in scrambled form (nobody can read it), the birds you've found, photographed and want to see, your trips and their recaps, and up to 30 places you've searched. Signing in with Google also gives LeBird your name, the address of your profile picture, and your Google account's ID, and never your Google password.</p>
 <p>Emails from LeBird are only about your account, such as confirming your address or resetting your password.</p>
 <p>You can clear your place history or <strong>delete your account</strong> on your <a href="{% url 'users:account' %}">account page</a>. Deleting it removes everything above from LeBird straight away. Backups that hold a copy are overwritten within a month.</p>
 
 <h2>Your photos</h2>
 <p>For <a href="{% url 'photo_id:identify' %}">Photo ID</a>, your browser sends LeBird small copies of the photo, the day it was taken, and its place rounded to about 10 km. LeBird uses them once and doesn't keep them. When you sort a folder, your browser can do the work itself, and then the photos never leave your computer.</p>
+<p>When you add photos to a trip's recap, LeBird keeps each photo's bird, its day, its shoot, and a code made from its name, size and date, so a photo added twice counts once. It never keeps the photo, its name or where it was taken, unless you tick "Remember where each bird was". Then it keeps that place to about 100 m, for the recap's map, except for the birds eBird hides to protect them. Removing photos from a recap, or deleting the trip, deletes what LeBird kept about them.</p>
 
 <h2>Cookies and what your browser keeps</h2>
 <p>LeBird uses cookies only to keep you signed in, to check that forms were sent by you, and to show you a message once, such as that your trip was changed. Your browser also keeps your recent places, copies of your trips so they open without a signal, and Photo ID's files if you sort a folder. Signing out removes the places and trips.</p>

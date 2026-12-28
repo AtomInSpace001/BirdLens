@@ -69,8 +69,11 @@ class TripPageTests(TripPageMixin, TestCase):
         self.assertContains(response, "May 14 to 16, 2027, within 10 miles.")
         self.assertContains(response, "Add a shoot")
         self.assertIn("no-store", response["Cache-Control"])
+        # Where each shoot is as near as Photo ID asks, and exactly, for the recap's shoot of each photo
+        shoot = self.trip.shoots.get()
         self.assertEqual(self.config(response)["shoots"],
-                         [{"first": "2027-05-14", "last": "2027-05-16", "lat": 38.9, "lon": -75.0}])
+                         [{"id": shoot.pk, "first": "2027-05-14", "last": "2027-05-16", "lat": 38.9, "lon": -75.0,
+                           "at": [38.9372, -74.9651], "miles": 10}])
         assert_inline_scripts_parse(self, response.content.decode())
 
     def test_only_its_owner_can_open_it(self):
@@ -539,5 +542,5 @@ class TripPhotosTests(SimpleTestCase):
             { day: "2027-05-15", thumb: "a", sure: false, guesses: [{ sci: "x", common: "Owl", score: .9 }] },
             { day: "2027-05-16", thumb: "b", sure: false, guesses: [{ sci: "y", common: "Knot", score: .6 }, { sci: "z", common: "Dunlin", score: .3 }] },
             { day: "2027-05-15", thumb: "c", sure: true, guesses: [{ sci: "y", common: "Knot", score: .8 }] },
-        ]).map(r => [r.common, r.sure, r.photos, r.day, r.thumb, r.guesses.length])""")
-        self.assertEqual(rows, [["Knot", True, 2, "2027-05-15", "c", 1], ["Owl", False, 1, "2027-05-15", "a", 1]])
+        ]).map(r => [r.common, r.sure, r.photos.map(p => p.thumb).join(""), r.day, r.thumb, r.guesses.length])""")
+        self.assertEqual(rows, [["Knot", True, "bc", "2027-05-15", "c", 1], ["Owl", False, "a", "2027-05-15", "a", 1]])

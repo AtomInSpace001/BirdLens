@@ -1,0 +1,18 @@
+{% comment %}
+One bird of a day in a trip's recap: its photos there, New when it was first
+found on the trip, its Found and Photographed buttons (js/trip.js) and Remove
+(js/trip-recap.js). Needs: trip, g (the day and shoot), b (the bird).
+{% endcomment %}
+<li class="recap-bird{% if b.new %} is-new{% endif %}" data-sci="{{ b.sci }}" data-common="{{ b.common }}" data-day="{{ g.day }}">
+    <p class="recap-bird-name"><a href="{{ b.url }}">{{ b.common }}</a> <span class="recap-count">{{ b.count }} photo{{ b.count|pluralize }}</span> <span class="tag tag-new">New</span></p>
+    <div class="recap-bird-actions">
+        <button type="button" class="list-btn recap-found{% if b.found %} is-found{% endif %}" aria-pressed="{{ b.found|yesno:'true,false' }}">{% icon "check" %}<span class="recap-words">{% if b.found %}Found{% else %}Mark as found{% endif %}</span><span class="sr-only">: {{ b.common }}</span></button>
+        <button type="button" class="list-btn recap-shot{% if b.photographed %} is-photographed{% endif %}" aria-pressed="{{ b.photographed|yesno:'true,false' }}">{% icon "camera" %}<span class="recap-words">{% if b.photographed %}Photographed{% else %}Mark as photographed{% endif %}</span><span class="sr-only">: {{ b.common }}</span></button>
+    </div>
+    <form method="post" action="{% url 'users:trip_photos_remove' trip.pk %}" class="recap-remove">
+        {% csrf_token %}
+        <input type="hidden" name="sci" value="{{ b.sci }}">
+        <input type="hidden" name="group" value="{{ g.day }}|{{ g.shoot }}">
+        <button type="submit" class="link-btn quiet-link">Remove<span class="sr-only"> the photos of {{ b.common }} from {{ g.title }}</span></button>
+    </form>
+</li>

@@ -1,16 +1,23 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Sort photos by bird — LeBird{% endblock %}
+{% block title %}{% if trip %}Add photos to your trip recap{% else %}Sort photos by bird{% endif %} — LeBird{% endblock %}
 
 {% block head %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endblock %}
 
 {% block content %}
 <header class="pid-hero">
+    {% if trip %}
+    <a class="back-link" href="{{ trip.url }}#trip-recap">Your trip to {{ trip.short_name }}</a>
+    <p class="kicker">Trip recap</p>
+    <h1 class="display">Add a folder of photos to your trip recap</h1>
+    <p class="lede">Choose the folder of photos from your trip to {{ trip.short_name }}. LeBird identifies the bird in each one on this computer and shows you its answers to check. Then it saves each photo's bird, day and shoot to the recap, never the photo itself. Sorting them into bird folders is up to you.</p>
+    {% else %}
     <p class="kicker">Photo ID</p>
     <h1 class="display">Sort a folder of photos by bird</h1>
     <p class="lede">Choose a folder. LeBird identifies the bird in each photo on this computer and shows you its answers to check. Then it copies or moves each photo into a folder named for its bird.</p>
     <p class="pid-hero-more muted small">Just one photo? <a href="{% url 'photo_id:identify' %}">Identify it here</a>, on any phone or computer.</p>
+    {% endif %}
 </header>
 
 {% if not available %}
@@ -37,7 +44,7 @@
     </section>
 
     <section class="card pid-step" id="srt-step-identify" aria-labelledby="srt-identify-h" hidden>
-        <h2 class="pid-step-title" id="srt-identify-h"><span class="pid-step-num">3</span> Identify the birds</h2>
+        <h2 class="pid-step-title" id="srt-identify-h"><span class="pid-step-num">{% if trip %}2{% else %}3{% endif %}</span> Identify the birds</h2>
         <fieldset class="pid-choices" id="srt-run-choices">
             <legend class="sr-only">Where to identify them</legend>
             <label class="pid-choice">
@@ -65,15 +72,27 @@
     </section>
 
     <section class="pid-step pid-review" id="srt-step-review" aria-labelledby="srt-review-h" hidden>
-        <h2 class="pid-step-title" id="srt-review-h" tabindex="-1"><span class="pid-step-num">4</span> Check LeBird's answers</h2>
-        <p class="muted">Photos LeBird is fairly sure of go in their bird's folder. The rest stay where they are unless you pick a bird for them. Change any photo's bird with its menu.</p>
+        <h2 class="pid-step-title" id="srt-review-h" tabindex="-1"><span class="pid-step-num">{% if trip %}3{% else %}4{% endif %}</span> Check LeBird's answers</h2>
+        {% if trip %}<p class="muted">Photos LeBird is fairly sure of are saved to the recap with their bird. The rest are left out unless you pick a bird for them. Change any photo's bird with its menu, and tick the birds you have a photo of that you're happy with.</p>
+        {% else %}<p class="muted">Photos LeBird is fairly sure of go in their bird's folder. The rest stay where they are unless you pick a bird for them. Change any photo's bird with its menu.</p>{% endif %}
         <p id="srt-review-note"></p>
         <div class="pid-groups" id="srt-groups"></div>
         <datalist id="srt-bird-list"></datalist>
     </section>
 
+    {% if trip %}
+    <section class="card pid-step" id="srt-step-save" aria-labelledby="srt-save-h" hidden>
+        <h2 class="pid-step-title" id="srt-save-h"><span class="pid-step-num">4</span> Save them to your trip recap</h2>
+        <p class="muted">LeBird keeps each photo's bird, day and shoot, and marks the birds found. Birds you're happy with a photo of are marked photographed too. Your photos and their names stay on this computer.</p>
+        <label class="trip-spots" id="srt-spots" hidden><input type="checkbox" id="srt-spots-box"> Remember where each bird was, to about 100 m, for the recap's map</label>
+        <p class="pid-sort-summary" id="srt-save-summary"></p>
+        <button type="button" class="btn btn-primary" id="srt-save">Save to your trip recap</button>
+        <p class="form-status" id="srt-save-status" role="status"></p>
+    </section>
+    {% endif %}
+
     <section class="card pid-step" id="srt-step-sort" aria-labelledby="srt-sort-h" hidden>
-        <h2 class="pid-step-title" id="srt-sort-h"><span class="pid-step-num">5</span> Sort them</h2>
+        <h2 class="pid-step-title" id="srt-sort-h"><span class="pid-step-num">5</span> {% if trip %}Sort them into bird folders <span class="muted pid-step-optional">Optional</span>{% else %}Sort them{% endif %}</h2>
         <fieldset class="pid-choices">
             <legend class="pid-choices-legend">Where the bird folders go</legend>
             <label class="pid-choice">
@@ -146,6 +165,7 @@
 {{ birds|json_script:"srt-birds" }}
 {% include "partials/place_search.html" %}
 {% include "partials/photo_id_core.html" %}
+{% if trip %}<script src="{% static 'js/trip-recap.js' %}"></script>{% endif %}
 <script>
 (function () {
     "use strict";
@@ -179,10 +199,15 @@
     const sortStatus = $("srt-sort-status"), confirmEl = $("srt-confirm"), confirmText = $("srt-confirm-text");
     const doneSummary = $("srt-done-summary"), doneStatus = $("srt-done-status");
     const undoBtn = $("srt-undo"), foundBtn = $("srt-found"), againBtn = $("srt-again");
+    // Saving to a trip's recap (?trip=): {name, first, last, shoots, recapUrl, url}
+    const TRIP = CFG.trip, RECAP = window.LeBirdRecap;
+    const stepSave = $("srt-step-save"), saveBtn = $("srt-save"), saveSummary = $("srt-save-summary"), saveStatus = $("srt-save-status");
+    const spotsLabel = $("srt-spots"), spotsBox = $("srt-spots-box");
 
     let folder = null;      // the folder being sorted
     let items = [];         // one per photo: {id, photo: {name, handle}, sidecars, day, fileDay, spot,
-                            //  result, choice, first, thumb, error}
+                            //  result, choice, first, thumb, error}, and for a trip's recap
+                            //  {code, taken, at, shoot}, or skip when it wasn't taken on the trip
     let otherCount = 0;     // files that aren't photos or their raw files
     let place = null;       // {name, lat, lon}: for photos without a place of their own
     let run = null;         // the identifying going on: {stop}
@@ -230,6 +255,8 @@
         startBtn.disabled = on;
         runChoices.disabled = on;
         sortBtn.disabled = on || !chosenItems().length;
+        if (saveBtn) saveBtn.disabled = on || !chosenItems().length;
+        if (spotsBox) spotsBox.disabled = on;
         destPick.disabled = on;
         document.querySelectorAll('input[name="srt-dest"], input[name="srt-mode"]').forEach((i) => { i.disabled = on; });
         groupsEl.querySelectorAll("select, input").forEach((i) => { i.disabled = on; });
@@ -244,8 +271,8 @@
         lastSort = null;
         happy.clear();
         groupsEl.innerHTML = "";
-        [stepReview, stepSort, doneEl, progressEl, confirmEl].forEach((e) => { e.hidden = true; });
-        [runStatus, sortStatus, sortProgress, doneStatus, reviewNote].forEach((e) => { e.textContent = ""; });
+        [stepReview, stepSort, doneEl, progressEl, confirmEl, stepSave].forEach((e) => { if (e) e.hidden = true; });
+        [runStatus, sortStatus, sortProgress, doneStatus, reviewNote, saveStatus].forEach((e) => { if (e) e.textContent = ""; });
     }
 
     async function openFolder(dir) {
@@ -261,6 +288,7 @@
             id: "p" + i, photo: {name: p.name, handle: files[p.name]},
             sidecars: p.sidecars.map((name) => ({name: name, handle: files[name]})),
             day: "", fileDay: "", spot: null, result: null, choice: null, first: null, thumb: "", error: "",
+            code: "", taken: "", at: null, shoot: null, skip: "",
         }));
         const raws = items.reduce((n, it) => n + it.sidecars.length, 0);
         folderSummary.hidden = false;
@@ -274,7 +302,8 @@
             (raws ? ", with " + plural(raws, "raw or .xmp file") + " that go with them" : "") + "." +
             (otherCount ? " " + plural(otherCount, "other file") + (otherCount === 1 ? " stays where it is." : " stay where they are.") : "");
         destHereNote.textContent = "Bird folders inside " + quoted(dir.name) + ".";
-        stepPlace.hidden = stepIdentify.hidden = false;
+        stepPlace.hidden = !!TRIP;   // on a trip, a photo without a place takes its shoot's
+        stepIdentify.hidden = false;
         progressEl.hidden = true;
         showStart();
     }
@@ -469,6 +498,27 @@
 
     // One photo, framed exactly as the one-photo page frames it: the bird the
     // finder is surest of, or the middle of the photo
+    // On the trip, give or take a day for a camera set to another time zone
+    function onTrip(day) {
+        return day >= RECAP.shift(TRIP.first, -1) && day <= RECAP.shift(TRIP.last, 1);
+    }
+
+    // For a trip's recap: the photo's code, its day, place and shoot. Null when it
+    // wasn't taken on the trip, and is left out
+    async function forTrip(item, file, exif) {
+        const placed = exif.lat !== null && exif.lat !== undefined;
+        if (item.day && !onTrip(item.day)) return null;
+        item.taken = item.day || (onTrip(item.fileDay) ? item.fileDay : "");
+        item.at = placed ? {lat: exif.lat, lon: exif.lon} : null;
+        item.code = await RECAP.code(item.photo.name, file.size, item.day);
+        item.shoot = RECAP.shootFor({day: item.taken, lat: placed ? exif.lat : null, lon: placed ? exif.lon : null}, TRIP.shoots);
+        if (!placed) {
+            const shoot = TRIP.shoots.find((s) => s.id === item.shoot) || TRIP.shoots[0];
+            item.spot = {lat: shoot.lat, lon: shoot.lon};   // rounded to about 10 km already
+        }
+        return item;
+    }
+
     async function prepare(item) {
         const file = await item.photo.handle.getFile();
         let exif = {};
@@ -477,6 +527,10 @@
         item.fileDay = LeBird.day(new Date(file.lastModified));
         if (exif.lat !== null && exif.lat !== undefined) item.spot = PID.roundPlace(exif.lat, exif.lon);
         else item.spot = place ? PID.roundPlace(place.lat, place.lon) : null;
+        if (TRIP && !(await forTrip(item, file, exif))) {
+            item.skip = "day";
+            return null;
+        }
         const bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
         try {
             const w = bitmap.width, h = bitmap.height;
@@ -500,6 +554,7 @@
     function query(item, box) {
         const q = {};
         if (item.day) q.date = item.day;
+        else if (TRIP) q.date = item.taken || TRIP.first;
         if (item.spot) { q.lat = item.spot.lat; q.lon = item.spot.lon; }
         if (box !== null) q.box = box;
         return q;
@@ -550,7 +605,7 @@
     }
 
     function showStart() {
-        const left = items.filter((it) => !it.result).length;
+        const left = items.filter((it) => !it.result && !it.skip).length;
         startBtn.hidden = !left;
         startBtn.textContent = left === items.length ? "Identify " + plural(left, "photo") : "Identify the other " + plural(left, "photo");
         runChoices.hidden = !left;
@@ -565,7 +620,7 @@
     }
 
     async function identifyAll() {
-        const todo = items.filter((it) => !it.result);
+        const todo = items.filter((it) => !it.result && !it.skip);
         if (!todo.length) return;
         const mode = runMode();
         runStatus.textContent = "";
@@ -597,14 +652,14 @@
             const item = todo[i];
             progressText.textContent = "Identifying photo " + (done + 1).toLocaleString() + " of " + todo.length.toLocaleString() + ": " + item.photo.name;
             try {
-                const prepared = await prepare(item);
-                if (mode === "here") {
+                const prepared = await prepare(item);   // null when it wasn't taken on the trip
+                if (prepared && mode === "here") {
                     const vector = await embed(prepared.square);
                     const payload = Object.assign({id: item.id, embedding: base64(vector)}, query(item, prepared.box));
                     if (payload.box === undefined) payload.box = null;
                     batch.push({item: item, payload: payload});
                     if (batch.length >= CFG.batch) send(batch.splice(0));
-                } else {
+                } else if (prepared) {
                     setResult(item, await identifyOnServer(item, prepared));
                 }
             } catch (e) {
@@ -623,10 +678,10 @@
         if (batch.length) send(batch.splice(0));
         progressText.textContent = "Finishing…";
         await sending;
-        const identified = items.filter((it) => it.result).length;
-        progressText.textContent = "Identified " + plural(identified, "photo") + " of " + items.length.toLocaleString() + ".";
+        const identified = items.filter((it) => it.result).length, onIt = items.filter((it) => !it.skip).length;
+        progressText.textContent = "Identified " + plural(identified, "photo") + " of " + onIt.toLocaleString() + ".";
         progressNote.textContent = "";
-        bar.max = Math.max(1, items.length);
+        bar.max = Math.max(1, onIt);
         bar.value = identified;
         stopBtn.hidden = true;
         if (stopReason) runStatus.textContent = stopReason;
@@ -682,7 +737,7 @@
         });
         const other = el("option", "", "Other bird…");
         other.value = "other";
-        const leave = el("option", "", "Leave it where it is");
+        const leave = el("option", "", TRIP ? "Leave it out" : "Leave it where it is");
         leave.value = "leave";
         select.append(other, leave);
         const input = el("input", "text-input pid-tile-other");
@@ -756,10 +811,11 @@
         }
         head.appendChild(el("span", "pid-group-count", plural(g.items.length, "photo")));
         sec.appendChild(head);
-        if (g.key === "unsure") sec.appendChild(el("p", "muted small", "LeBird isn't sure of these, so they stay where they are unless you pick a bird."));
-        if (g.key === "none") sec.appendChild(el("p", "muted small", "LeBird didn't find a bird in these, so they stay where they are unless you pick one."));
+        const stay = TRIP ? "they're left out" : "they stay where they are";
+        if (g.key === "unsure") sec.appendChild(el("p", "muted small", "LeBird isn't sure of these, so " + stay + " unless you pick a bird."));
+        if (g.key === "none") sec.appendChild(el("p", "muted small", "LeBird didn't find a bird in these, so " + stay + " unless you pick one."));
         // Signed in: a photo of it to be happy with marks the bird photographed, as well as found
-        if (foundBtn && g.key !== "unsure" && g.key !== "none") {
+        if ((foundBtn || TRIP) && g.key !== "unsure" && g.key !== "none") {
             const label = el("label", "pid-group-happy small"), box = el("input");
             box.type = "checkbox";
             box.checked = happy.has(g.key);
@@ -792,8 +848,10 @@
         groupsEl.innerHTML = "";
         PID.groups(items.filter((it) => it.result)).forEach((g) => groupsEl.appendChild(group(g)));
         const failed = items.filter((it) => !it.result && it.error);
-        const waiting = items.filter((it) => !it.result && !it.error).length;
+        const waiting = items.filter((it) => !it.result && !it.error && !it.skip).length;
+        const away = items.filter((it) => it.skip === "day").length;
         const notes = [];
+        if (away) notes.push(plural(away, "photo") + " taken more than a day before or after the trip " + (away === 1 ? "was" : "were") + " left out.");
         if (failed.length) {
             notes.push(plural(failed.length, "photo") + " couldn't be opened, so " + (failed.length === 1 ? "it stays" : "they stay") +
                        " where " + (failed.length === 1 ? "it is" : "they are") + ": " +
@@ -805,6 +863,7 @@
         reviewNote.hidden = !notes.length;
         stepReview.hidden = false;
         stepSort.hidden = false;
+        if (stepSave) stepSave.hidden = false;
         doneEl.hidden = true;
         updateSortSummary();
         if (focus) {
@@ -820,6 +879,7 @@
     function destName() { return destChoice() === "other" ? (destHandle ? destHandle.name : "") : (folder ? folder.name : ""); }
 
     function updateSortSummary() {
+        if (TRIP) updateSaveSummary();
         confirmEl.hidden = true;
         sortBtn.hidden = false;
         const chosen = chosenItems();
@@ -985,13 +1045,13 @@
         undoBtn.disabled = false;
         if (foundBtn) {
             const birds = foundBirds();
-            foundBtn.hidden = !birds.length;
+            foundBtn.hidden = !birds.length || !!TRIP;   // saving to the recap marks them
             foundBtn.disabled = false;
             foundBtn.textContent = "Add " + (birds.length === 1 ? "this bird" : "these " + birds.length.toLocaleString() + " birds") + " to your lists";
             const undated = sortedItems().filter((it) => !it.day).length, note = $("srt-found-note");
             note.textContent = undated ? plural(undated, "photo") + (undated === 1 ? " doesn't say when it was" : " don't say when they were") +
                 " taken: for " + (undated === 1 ? "it" : "them") + ", the day found is the file's date." : "";
-            note.hidden = !(undated && birds.length);
+            note.hidden = !(undated && birds.length) || !!TRIP;
         }
         tell(doneStatus, "", false);
         stepReview.hidden = stepSort.hidden = true;
@@ -1040,6 +1100,41 @@
             if (d.photographed) parts.push("Added " + plural(d.photographed, "bird") + " to your photographed birds.");
             tell(doneStatus, parts.join(" ") || "Those birds are already on your found birds.", true);
             foundBtn.hidden = true;
+        });
+    }
+
+    // ---- Saving to a trip's recap ----
+    function updateSaveSummary() {
+        const chosen = chosenItems(), birds = new Set(chosen.map((it) => it.choice.sci));
+        spotsLabel.hidden = !chosen.some((it) => it.at);
+        saveSummary.textContent = chosen.length
+            ? "Save " + plural(chosen.length, "photo") + " of " + plural(birds.size, "bird") + " to your recap of " + TRIP.name + "."
+            : "No photo has a bird picked yet, so there's nothing to save.";
+        saveBtn.disabled = busy || !chosen.length;
+    }
+
+    if (TRIP) {
+        saveBtn.addEventListener("click", async () => {
+            const chosen = chosenItems(), keep = spotsBox.checked;
+            const photos = chosen.map((it) => {
+                const one = {code: it.code, sci: it.choice.sci, day: it.taken || null, shoot: it.shoot};
+                if (keep && it.at) { one.lat = it.at.lat; one.lon = it.at.lon; }
+                return one;
+            });
+            const birds = new Set(chosen.map((it) => it.choice.sci));
+            setBusy(true);
+            tell(saveStatus, "Saving…", true);
+            try {
+                const t = await RECAP.save(TRIP.recapUrl, photos, Array.from(happy).filter((sci) => birds.has(sci)), csrf,
+                    (n, total) => tell(saveStatus, "Saved " + plural(n, "photo") + " of " + total.toLocaleString() + "…", true));
+                const back = el("a", "", "See your trip recap");
+                back.href = TRIP.url + "#trip-recap";
+                saveStatus.replaceChildren(RECAP.saidOfSave(t) + " ", back);
+                saveStatus.classList.add("is-ok");
+            } catch (e) {
+                tell(saveStatus, e.message, false);
+            }
+            setBusy(false);
         });
     }
 

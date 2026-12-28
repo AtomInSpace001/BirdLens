@@ -183,6 +183,36 @@ class Shoot(_Days, models.Model):
         return f"https://www.google.com/maps/dir/?api=1&destination={self.lat},{self.lon}"
 
 
+class TripPhoto(models.Model):
+    """One photo in a trip's recap: the bird in it, its day and its shoot.
+    Never the photo itself, its name or (unless asked) its place. The code is
+    made in the browser from the photo's name, size and date (SHA-256), so a
+    photo added twice counts once."""
+
+    MAX_PER_TRIP = 5000
+
+    trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name="photos")
+    code = models.CharField(max_length=64)
+    scientific_name = models.CharField(max_length=120)
+    common_name = models.CharField(max_length=120)
+    day = models.DateField(null=True, blank=True)        # empty when the photo doesn't say
+    # The shoot it was taken at: empty for elsewhere on the trip, and when the shoot is removed
+    shoot = models.ForeignKey(Shoot, on_delete=models.SET_NULL, null=True, blank=True, related_name="photos")
+    # Where, to about 100 m: only when the person asks, and never for the birds eBird hides
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["day", "added_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["trip", "code"], name="users_tripphoto_one_per_code"),
+        ]
+
+    def __str__(self):
+        return f"{self.common_name}, {self.day}"
+
+
 class UserBird(models.Model):
     """A bird on someone's lists: found (with the day they found it),
     photographed (the day they got a photo of it they're happy with, which

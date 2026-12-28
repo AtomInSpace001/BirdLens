@@ -33,6 +33,8 @@ from core.limits import HOUR, count, visitor
 from core.lookups import run_all
 from sightings.services.inaturalist import get_taxon_profile
 
+from users.recap import shoot_places
+
 from .services import model, ranking
 
 MAX_FIND_BYTES = model.DETECT_SIZE ** 2 * 3        # a photo scaled to fit 640 x 640 pixels
@@ -235,10 +237,22 @@ def rank_view(request):
 ORT_WEB = "vendor/onnxruntime-web-1.31.1/"
 
 
+def _trip_of(request):
+    """The trip whose recap the sort page saves to (?trip=), when it's this person's."""
+    trip_id = request.GET.get("trip", "")
+    if not trip_id.isdigit() or not request.user.is_authenticated:
+        return None
+    return request.user.trips.filter(pk=int(trip_id)).first()
+
+
 @require_GET
 def sort_page(request):
+    """Sort a folder of photos by bird; with ?trip=, save them to that trip's
+    recap too (users.views.trip_photos_view), the place step left out as each
+    photo takes its shoot's."""
     files = model.browser_files()
-    context = {"available": bool(files)}
+    trip = _trip_of(request)
+    context = {"available": bool(files), "trip": trip}
     if files:
         manifest = model.read_manifest()
         context.update({
@@ -261,6 +275,12 @@ def sort_page(request):
                 "ebirdUrl": reverse("birds:species_ebird", args=["SCI"]),
                 "batch": MAX_RANK_PHOTOS,
                 "signedIn": request.user.is_authenticated,
+                "trip": trip and {
+                    "name": trip.short_name, "first": trip.date.isoformat(), "last": trip.last_day.isoformat(),
+                    "shoots": shoot_places(trip.shoots.all()),
+                    "recapUrl": reverse("users:trip_photos", args=[trip.pk]),
+                    "url": trip.url,
+                },
             },
             "birds": [[b.common_name, b.scientific_name] for b in all_birds()],
         })

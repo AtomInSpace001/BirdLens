@@ -122,6 +122,37 @@ class SortPageTests(ViewTestCase):
         for path in folder.glob("*.*js"):
             self.assertNotIn(b"sourceMappingURL", path.read_bytes(), path.name)
 
+    def test_with_one_of_your_trips_it_saves_to_the_trips_recap(self):
+        from users.models import Trip
+        from users.tests.test_accounts import make_user
+        user = make_user()
+        trip = Trip.objects.plan(user=user, place_name="Cape May, New Jersey, United States", lat=38.9372, lon=-74.9651,
+                                 radius=10, date=date(2027, 5, 14), end_date=date(2027, 5, 16))
+        theirs = Trip.objects.plan(user=make_user("bo@example.com"), place_name="Duvall, Washington", lat=47.742,
+                                   lon=-121.985, radius=5, date=date(2027, 1, 9))
+        self.client.force_login(user)
+        html = self.client.get(SORT + f"?trip={trip.pk}").content.decode()
+        self.assertIn("Add a folder of photos to your trip recap", html)
+        self.assertIn(f'href="{trip.url}#trip-recap">Your trip to Cape May, New Jersey</a>', html)
+        self.assertIn("js/trip-recap.js", html)
+        self.assertIn('id="srt-save"', html)
+        shoot = trip.shoots.get()
+        self.assertEqual(json_block(html, "srt-config")["trip"], {
+            "name": "Cape May, New Jersey", "first": "2027-05-14", "last": "2027-05-16", "url": trip.url,
+            "recapUrl": reverse("users:trip_photos", args=[trip.pk]),
+            "shoots": [{"id": shoot.pk, "first": "2027-05-14", "last": "2027-05-16", "lat": 38.9, "lon": -75.0,
+                        "at": [38.9372, -74.9651], "miles": 10}]})
+        assert_inline_scripts_parse(self, html)
+        # Someone else's trip, or none, or signed out: the plain sort
+        for query in (f"?trip={theirs.pk}", "?trip=x", ""):
+            with self.subTest(query):
+                html = self.client.get(SORT + query).content.decode()
+                self.assertIsNone(json_block(html, "srt-config")["trip"])
+                self.assertIn("Sort a folder of photos by bird", html)
+                self.assertNotIn('id="srt-save"', html)
+        self.client.logout()
+        self.assertIsNone(json_block(self.client.get(SORT + f"?trip={trip.pk}").content.decode(), "srt-config")["trip"])
+
     def test_without_the_models_the_sort_page_says_photo_id_isnt_set_up(self):
         (self.folder / "manifest.json").unlink()
         response = self.client.get(SORT)

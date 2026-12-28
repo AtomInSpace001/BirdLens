@@ -1,6 +1,7 @@
 """Account pages and the small endpoints the rest of BirdLens calls when
 someone is signed in: their birds, trips and place history."""
 import json
+import math
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -22,7 +23,7 @@ from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from birds.directory import by_scientific_name
+from birds.directory import SENSITIVE, by_scientific_name
 from birds.trip_plan import MAX_PLACES, build_plan
 from core.dates import long_date
 from core.geo import on_map
@@ -32,7 +33,8 @@ from photo_id.services.model import available as photo_id_available
 
 from . import places
 from .lists import bird_state
-from .models import Shoot, Trip, UserBird, results_url
+from .models import Shoot, Trip, TripPhoto, UserBird, results_url
+from .recap import recap, shoot_places
 
 # eBird's scientific names: a genus and species, sometimes a subspecies,
 # a hybrid ("x"), a slash, or "sp." for a bird known only to genus
@@ -238,11 +240,19 @@ def birds_found_view(request):
         if bird.get("photographed") is True and (sci not in photographed or day < photographed[sci]):
             photographed[sci] = day
 
+    return _no_store(JsonResponse(_mark_found(request.user, days, photographed)))
+
+
+def _mark_found(user, days: dict[str, tuple[str, date]], photographed: dict[str, date]) -> dict:
+    """Mark birds found, each on its day ({sci: (common, day)}), and some of
+    them photographed ({sci: day}). A bird already found or photographed keeps
+    the earlier day. Returns how many were new, got an earlier day or kept the
+    one they had, how many are newly photographed, and each one's found day."""
     added = earlier = kept = newly_photographed = 0
     found_on = {}
-    existing = {b.scientific_name: b for b in UserBird.objects.filter(user=request.user, scientific_name__in=days)}
+    existing = {b.scientific_name: b for b in UserBird.objects.filter(user=user, scientific_name__in=days)}
     for sci, (common, day) in days.items():
-        entry = existing.get(sci) or UserBird(user=request.user, scientific_name=sci, common_name=common)
+        entry = existing.get(sci) or UserBird(user=user, scientific_name=sci, common_name=common)
         had = (entry.found_on, entry.photographed_on)
         if entry.found_on is None:   # new, or saved to see and now found
             entry.found_on = day
@@ -261,8 +271,7 @@ def birds_found_view(request):
         if entry.pk is None or (entry.found_on, entry.photographed_on) != had:
             entry.save()
         found_on[sci] = entry.found_on.isoformat()
-    return _no_store(JsonResponse({"added": added, "earlier": earlier, "kept": kept,
-                                   "photographed": newly_photographed, "found_on": found_on}))
+    return {"added": added, "earlier": earlier, "kept": kept, "photographed": newly_photographed, "found_on": found_on}
 
 
 @require_GET
@@ -400,9 +409,7 @@ def trip_view(request, trip_id):
         "user": request.user.pk,
         "first": trip.date.isoformat(),
         "last": trip.last_day.isoformat(),
-        # Where each shoot is, as near as Photo ID asks: about 10 km
-        "shoots": [{"first": s.date.isoformat(), "last": s.last_day.isoformat(),
-                    "lat": round(s.lat, 1), "lon": round(s.lon, 1)} for s in shoots],
+        "shoots": shoot_places(shoots),
         "staticUrl": settings.STATIC_URL,
         "planUrl": reverse("users:trip_plan", args=[trip.pk]),
         "workerUrl": reverse("users:trip_worker"),
@@ -415,23 +422,191 @@ def trip_view(request, trip_id):
                   for b in request.user.birds.filter(found_on__isnull=False)},
         "photographed": sorted(request.user.birds.filter(photographed_on__isnull=False)
                                .values_list("scientific_name", flat=True)),
+        "recapUrl": reverse("users:trip_photos", args=[trip.pk]),
     }
     if photo_id:
-        config |= {"findUrl": reverse("photo_id:find"), "identifyUrl": reverse("photo_id:identify_photo"),
-                   "foundUrl": reverse("users:birds_found")}
+        config |= {"findUrl": reverse("photo_id:find"), "identifyUrl": reverse("photo_id:identify_photo")}
     last = shoots[-1] if shoots else None
     return render(request, "users/trip.html", {
         "trip": trip,
         "shoots": shoots,
         "over": trip.last_day < timezone.localdate(),
+        "begun": trip.date <= timezone.localdate(),
         "max_days": Trip.MAX_DAYS,
         "photo_id": photo_id,
         "config": config,
+        "recap": recap(trip),
+        # The folder sort, saving to this trip's recap (computers with Chrome or Edge)
+        "sort_url": photo_id and reverse("photo_id:sort") + "?" + urlencode({"trip": trip.pk}),
         # Add a shoot: the hotspot map, around the trip's last place, ready to plan the next
         "add_shoot_url": last and reverse("birds:map") + "?" + urlencode({
             "lat": last.lat, "lon": last.lon, "place": last.place_name, "trip": trip.pk,
             "date": _after_trip(trip).isoformat()}),
     })
+
+
+# ---------------------------------------------------------------------------
+# A trip's recap: the photos taken on it
+# ---------------------------------------------------------------------------
+
+RECAP_AT_ONCE = 500
+PHOTO_CODE = re.compile(r"[0-9a-f]{64}")
+
+
+class _BadPhotos(ValueError):
+    """The photos sent aren't what a recap takes; the message says why."""
+
+
+def _coordinate(raw, limit: float) -> float | None:
+    """A latitude or longitude to 3 places (about 100 m), or None."""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return round(value, 3) if math.isfinite(value) and -limit <= value <= limit else None
+
+
+def _recap_photos(trip, sent) -> tuple[list[dict], int]:
+    """The photos sent, checked, one for each code: (photos, how many named
+    a bird that isn't on the US list, which are left out). Each day is within
+    the trip or a day either side (a camera on another time zone), and each
+    shoot is this trip's. A spot is kept only when sent, and never for a bird
+    eBird hides."""
+    if not isinstance(sent, list) or not 1 <= len(sent) <= RECAP_AT_ONCE:
+        raise _BadPhotos(f"Send 1 to {RECAP_AT_ONCE} photos at a time.")
+    shoots = set(trip.shoots.values_list("pk", flat=True))
+    earliest, latest = trip.date - timedelta(days=1), trip.last_day + timedelta(days=1)
+    birds = by_scientific_name()
+    photos, skipped = {}, 0
+    for photo in sent:
+        if not isinstance(photo, dict):
+            raise _BadPhotos("Each photo is an object.")
+        code = str(photo.get("code", ""))
+        if not PHOTO_CODE.fullmatch(code):
+            raise _BadPhotos("Each photo needs its code: 64 hexadecimal digits.")
+        bird = birds.get(str(photo.get("sci", "")))
+        if bird is None:
+            skipped += 1
+            continue
+        day = None
+        if photo.get("day"):
+            try:
+                day = date.fromisoformat(str(photo["day"]))
+            except ValueError as exc:
+                raise _BadPhotos("A photo's day isn't a date.") from exc
+            if not earliest <= day <= latest:
+                raise _BadPhotos("A photo's day is outside the trip. If its days have changed, reload the page.")
+        shoot = photo.get("shoot")
+        if shoot is not None and (isinstance(shoot, bool) or shoot not in shoots):
+            raise _BadPhotos("A photo's shoot isn't on this trip. If its shoots have changed, reload the page.")
+        lat, lon = _coordinate(photo.get("lat"), 90), _coordinate(photo.get("lon"), 180)
+        if lat is None or lon is None or bird.common_name in SENSITIVE:
+            lat = lon = None
+        photos[code] = {"code": code, "scientific_name": bird.scientific_name, "common_name": bird.common_name,
+                        "day": day, "shoot_id": shoot, "lat": lat, "lon": lon}
+    return list(photos.values()), skipped
+
+
+def _recap_html(request, trip) -> str:
+    return render_to_string("users/_recap_photos.html", {"trip": trip, "recap": recap(trip)}, request=request)
+
+
+@require_POST
+def trip_photos_view(request, trip_id):
+    """Add photos to a trip's recap: {"photos": [{"code", "sci", "day",
+    "shoot", "lat", "lon"}], "photographed": [sci, ...]}, up to 500 at a time.
+
+    A code already in the recap counts once, and takes the bird it's sent with
+    (the person may have picked another). The recap holds up to 5,000 photos.
+    Each bird is marked found on the day of its first photo here, kept within
+    the trip, and those in "photographed" (a photo of it they're happy with)
+    photographed that day too; an earlier day on their lists stays. Answers
+    with what changed, each bird's found day and the recap's new HTML."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to keep a trip recap."}, status=401)
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+    try:
+        body = json.loads(request.body)
+        if not isinstance(body, dict):
+            raise _BadPhotos("Send {\"photos\": [...]}.")
+        photos, skipped = _recap_photos(trip, body.get("photos"))
+        happy = body.get("photographed", [])
+        if not isinstance(happy, list):
+            raise _BadPhotos("\"photographed\" is a list of scientific names.")
+    except ValueError as exc:   # _BadPhotos, or not JSON
+        return JsonResponse({"error": str(exc) if isinstance(exc, _BadPhotos) else "Send {\"photos\": [...]}."}, status=400)
+
+    added = changed = same = over = 0
+    with transaction.atomic():
+        existing = {p.code: p for p in trip.photos.filter(code__in=[p["code"] for p in photos])}
+        room = TripPhoto.MAX_PER_TRIP - trip.photos.count()
+        new = []
+        for p in photos:
+            had = existing.get(p["code"])
+            if had is None:
+                if len(new) < room:
+                    new.append(TripPhoto(trip=trip, **p))
+                else:
+                    over += 1
+                continue
+            moved = had.scientific_name != p["scientific_name"]
+            changed += moved
+            same += not moved
+            fields = ["scientific_name", "common_name", "day", "shoot_id"] + (["lat", "lon"] if p["lat"] is not None else [])
+            if any(getattr(had, f) != p[f] for f in fields):
+                for f in fields:
+                    setattr(had, f, p[f])
+                had.save(update_fields=fields)
+        TripPhoto.objects.bulk_create(new, ignore_conflicts=True)   # a code added by another tab meanwhile
+        added = len(new)
+
+    # Found on the day of each bird's first photo, kept within the trip; a photo
+    # that doesn't say when counts as today's, or the last day's once it's over
+    fallback = min(max(timezone.localdate(), trip.date), trip.last_day)
+    days: dict[str, tuple[str, date]] = {}
+    for p in photos:
+        day = min(max(p["day"], trip.date), trip.last_day) if p["day"] else fallback
+        if p["scientific_name"] not in days or day < days[p["scientific_name"]][1]:
+            days[p["scientific_name"]] = (p["common_name"], day)
+    photographed = {sci: days[sci][1] for sci in happy if isinstance(sci, str) and sci in days}
+    marked = _mark_found(request.user, days, photographed)
+    return _no_store(JsonResponse({
+        "added": added, "changed": changed, "same": same, "over": over, "skipped": skipped,
+        "newly_found": marked["added"], "newly_photographed": marked["photographed"], "found_on": marked["found_on"],
+        "photographed": sorted(request.user.birds.filter(scientific_name__in=days, photographed_on__isnull=False)
+                               .values_list("scientific_name", flat=True)),
+        "html": _recap_html(request, trip),
+    }))
+
+
+@require_POST
+def trip_photos_remove_view(request, trip_id):
+    """Take photos off a trip's recap: one bird's on one day at one shoot
+    (sci, and group as "day|shoot", either part empty for none), all of one
+    bird's (sci alone), or all of them (all=1). The birds stay on the person's
+    found and photographed lists."""
+    if not request.user.is_authenticated:
+        return _sign_in_first(request, reverse("users:trip", args=[trip_id]))
+    trip = get_object_or_404(request.user.trips, pk=trip_id)
+    photos = trip.photos.all()
+    if request.POST.get("all") != "1":
+        sci = request.POST.get("sci", "")
+        if not sci:
+            return HttpResponseBadRequest("Say which bird's photos to remove")
+        photos = photos.filter(scientific_name=sci)
+        if "group" in request.POST:
+            day, _, shoot = request.POST["group"].partition("|")
+            try:
+                photos = photos.filter(day=date.fromisoformat(day) if day else None,
+                                       shoot_id=int(shoot) if shoot else None)
+            except ValueError:
+                return HttpResponseBadRequest("The group is a day and a shoot")
+    removed, _ = photos.delete()
+    if _wants_json(request):
+        return _no_store(JsonResponse({"removed": removed, "html": _recap_html(request, trip)}))
+    if removed:
+        messages.success(request, f"Removed {removed} photo{'s' if removed != 1 else ''} from the recap.")
+    return redirect(trip.url + "#trip-recap")
 
 
 PLAN_SECONDS = 15   # under the 20 s a trip's worker (js/trip-worker.js) waits for its plan

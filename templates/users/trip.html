@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Trip to {{ trip.short_name }} — LeBird{% endblock %}
-{% block head %}{% if photo_id %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endif %}{% endblock %}
+{% block head %}{% if photo_id %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endif %}
+{% if recap.photos or photo_id and begun %}{% include "partials/map_head.html" %}{% endif %}{% endblock %}
 
 {% block content %}
 <header class="trip-hero">
@@ -35,17 +36,18 @@
 {# A row of links to the plan's sections, once it's loaded (js/section-nav.js) #}
 <nav class="section-nav" data-sections="#trip-plan > section[id]" data-min="3" aria-label="Sections of this page" hidden></nav>
 <script src="{% static 'js/section-nav.js' %}" defer></script>
-{% if over %}{% include "users/_trip_found.html" %}{% endif %}
+{% if over %}{% include "users/_trip_recap.html" %}{% endif %}
 <div id="trip-plan" aria-busy="true">
     <p class="trip-loading waiting" role="status">Choosing your birds, places and times…</p>
     <div class="trip-birds" aria-hidden="true">{% for i in "123456" %}<div class="sk-tile"><div class="sk sk-photo"></div></div>{% endfor %}</div>
 </div>
-{% if not over %}{% include "users/_trip_found.html" %}{% endif %}
+{% if not over %}{% include "users/_trip_recap.html" %}{% endif %}
 
 {{ config|json_script:"trip-config" }}
 <script src="{% static 'js/trip-marks.js' %}"></script>
 <script src="{% static 'js/trip.js' %}"></script>
 <script src="{% static 'js/card-photos.js' %}" data-url="{% url 'birds:species_photos' 'SCI' %}"></script>
+<script src="{% static 'js/trip-recap.js' %}"></script>
 {% if photo_id %}
 {% include "partials/photo_id_core.html" %}
 <script src="{% static 'js/trip-photos.js' %}"></script>

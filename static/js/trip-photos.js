@@ -1,11 +1,13 @@
-/* A trip's photos: LeBird finds the bird in each one, the same way Photo ID
-   does, and lists the birds so the person can check them and mark them found.
+/* A trip's photos, for its recap: LeBird finds the bird in each one, the same
+   way Photo ID does, and lists the birds so the person can check them. Saving
+   adds each photo's bird, day and shoot to the recap (js/trip-recap.js), and
+   marks the birds found, and photographed when they're happy with a photo.
 
    Each photo is sent as two small copies, used once and not kept. Photos taken
    outside the trip's days are left out: the camera's date says which those are. */
 (function() {
     "use strict";
-    var MOST = 40;   // photos at a time
+    var MOST = 100;   // photos at a time
     var DAY = 24 * 60 * 60 * 1000;
 
     // "2026-12-19" moved by some days
@@ -25,14 +27,14 @@
     function shootOn(day, shoots) {
         return shoots.filter(function(s) { return day >= s.first && day <= s.last; })[0] || shoots[0];
     }
-    // What the photos show, as one row for each bird, the surest first.
-    // photos: [{day, thumb, sure, guesses: [{sci, common, score}]}]
+    // What the photos show, as one row for each bird, the surest first, each with its photos.
+    // photos: [{day, thumb, sure, guesses: [{sci, common, score}], ...}]
     function rows(photos) {
         var bySci = {};
         photos.forEach(function(p) {
             var top = p.guesses[0], row = bySci[top.sci];
-            if (!row) row = bySci[top.sci] = { sci: top.sci, common: top.common, sure: false, score: 0, photos: 0, day: p.day, guesses: p.guesses };
-            row.photos++;
+            if (!row) row = bySci[top.sci] = { sci: top.sci, common: top.common, sure: false, score: 0, photos: [], day: p.day, guesses: p.guesses };
+            row.photos.push(p);
             row.sure = row.sure || p.sure;
             if (p.day < row.day) row.day = p.day;          // the first of its photos
             if (top.score > row.score) { row.score = top.score; row.thumb = p.thumb; row.guesses = p.guesses; }
@@ -45,13 +47,19 @@
 
     var input = document.getElementById("trip-photos-input");
     if (!input) return;
-    var PID = BirdLensPhotoId, TRIP = LeBirdTrip, CFG = TRIP.config, el = LeBird.el;
+    var PID = BirdLensPhotoId, TRIP = LeBirdTrip, RECAP = LeBirdRecap, CFG = TRIP.config, el = LeBird.el;
     var status = document.getElementById("trip-photos-status");
     var answers = document.getElementById("trip-photos-answers");
     var pick = input.closest("label");
 
+    // On a computer that can open a folder (Chrome or Edge), the folder sort can add thousands
+    if (typeof window.showDirectoryPicker === "function") {
+        document.getElementById("trip-photos-folder").hidden = false;
+        document.getElementById("trip-photos-folder-note").hidden = false;
+    }
+
     function say() { status.replaceChildren.apply(status, arguments); }
-    function count(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+    function count(n, word) { return n.toLocaleString() + " " + word + (n === 1 ? "" : "s"); }
 
     function post(url, body, type) {
         return fetch(url, { method: "POST", body: body, credentials: "same-origin",
@@ -65,7 +73,8 @@
         });
     }
 
-    // One photo's answer: {day, thumb, sure, guesses}, or {skip: "why"}
+    // One photo's answer: {code, day, taken, lat, lon, shoot, thumb, sure, guesses}, or {skip: "why"}.
+    // day is the one to identify it with and mark it found on; taken is the camera's, or "".
     async function look(file) {
         var exif = {}, bitmap;
         try { exif = PID.readExif(await file.slice(0, 256 * 1024).arrayBuffer()) || {}; } catch (e) { /* no date in it */ }
@@ -78,12 +87,18 @@
             var bird = PID.pickBird((found.birds || []).map(function(b) { return { score: b.score, box: PID.photoBox(b.box, w, h) }; }));
             var square = PID.frameSquare(bitmap, bird ? bird.box : null, w, h);
             var day = within(exif.date || TRIP.dayFound(), CFG.first, CFG.last);
-            var here = exif.lat !== null && exif.lat !== undefined ? PID.roundPlace(exif.lat, exif.lon) : shootOn(day, CFG.shoots);
+            var placed = exif.lat !== null && exif.lat !== undefined;
+            var here = placed ? PID.roundPlace(exif.lat, exif.lon) : shootOn(day, CFG.shoots);
             var q = { date: day, lat: here.lat, lon: here.lon, refs: 0 };
             if (bird) q.box = Math.min(bird.score, 1);
             var said = await post(CFG.identifyUrl + "?" + new URLSearchParams(q), PID.rawPixels(square), PID.RAW_TYPE);
             if (said.verdict === "none") return { skip: "bird" };
-            return { day: day, thumb: square.toDataURL("image/jpeg", 0.85), sure: said.verdict === "sure", guesses: said.guesses };
+            var taken = exif.date || "", lat = placed ? exif.lat : null, lon = placed ? exif.lon : null;
+            return {
+                code: await RECAP.code(file.name, file.size, taken), day: day, taken: taken, lat: lat, lon: lon,
+                shoot: RECAP.shootFor({ day: taken, lat: lat, lon: lon }, CFG.shoots),
+                thumb: square.toDataURL("image/jpeg", 0.85), sure: said.verdict === "sure", guesses: said.guesses
+            };
         } finally { bitmap.close(); }
     }
 
@@ -120,20 +135,28 @@
         else if (!notes.length) say("No birds found in these photos.");
     });
 
-    // The birds found, to check: a tick for each, and its name as a menu, for when LeBird's first guess is wrong
+    // The birds found, to check: a tick for each, its name as a menu for when
+    // LeBird's first guess is wrong, and a box for a photo of it they're happy with
     function ask(birds) {
         var list = el("ul", "trip-checks"), go = el("button", "btn btn-primary"), items;
+        var placed = birds.some(function(b) { return b.photos.some(function(p) { return p.lat !== null; }); });
+        var spots = el("label", "trip-spots small"), spotsBox = el("input");
         go.type = "button";
         items = birds.map(function(bird, i) {
             var item = el("li", "trip-check"), tick = el("input"), photo = el("img"), words = el("div");
-            var label = el("label"), menu = el("select");
-            function named(common) { tick.setAttribute("aria-label", "Mark " + common + " as found"); }
+            var label = el("label"), menu = el("select"), happy = el("label", "trip-check-happy small"), happyBox = el("input");
+            function named(common) {
+                tick.setAttribute("aria-label", common + " is right");
+                happyBox.setAttribute("aria-label", "Happy with a photo of " + common);
+            }
             tick.type = "checkbox";
             tick.id = "trip-check-" + i;
             tick.checked = bird.sure;
             label.htmlFor = tick.id;
             photo.src = bird.thumb;
             photo.alt = "";
+            happyBox.type = "checkbox";
+            happy.append(happyBox, " Happy with a photo");
             named(bird.common);
             bird.guesses.forEach(function(g) {
                 var option = el("option", "", g.common);
@@ -147,43 +170,61 @@
                 total();
             });
             tick.addEventListener("change", total);
+            happyBox.addEventListener("change", function() {
+                if (happyBox.checked && !tick.checked) tick.checked = true;   // a photo to be happy with is of this bird
+                total();
+            });
             label.append(photo);   // a tap on the photo ticks it too
-            words.append(menu, el("p", "muted small", (bird.sure ? "" : "Not sure. ") + count(bird.photos, "photo") + ", " + LeBird.MONTHS[bird.day.slice(5, 7) - 1] + " " + Number(bird.day.slice(8))));
+            words.append(menu, el("p", "muted small", (bird.sure ? "" : "Not sure. ") + count(bird.photos.length, "photo") + ", " +
+                                  LeBird.MONTHS[bird.day.slice(5, 7) - 1] + " " + Number(bird.day.slice(8))), happy);
             item.append(tick, label, words);
             list.append(item);
-            return { tick: tick, menu: menu, bird: bird };
+            return { tick: tick, menu: menu, happy: happyBox, bird: bird };
         });
-        function chosen() {
-            return items.filter(function(i) { return i.tick.checked; }).map(function(i) {
-                var g = i.bird.guesses[i.menu.selectedIndex];
-                return { sci: g.sci, common: g.common, found_on: i.bird.day };
-            });
-        }
+        spotsBox.type = "checkbox";
+        spots.append(spotsBox, " Remember where each bird was, to about 100 m, for the recap's map");
+        function chosen() { return items.filter(function(i) { return i.tick.checked; }); }
         function total() {
-            var n = chosen().length;
-            go.disabled = !n;
-            go.textContent = n ? "Mark " + count(n, "bird") + " as found" : "Tick the birds that are right";
+            var picked = chosen(), n = picked.reduce(function(sum, i) { return sum + i.bird.photos.length; }, 0);
+            go.disabled = !picked.length;
+            go.textContent = picked.length ? "Add " + count(picked.length, "bird") + " to your recap" : "Tick the birds that are right";
+            go.setAttribute("aria-label", picked.length ? "Add " + count(n, "photo") + " of " + count(picked.length, "bird") + " to your trip recap" : go.textContent);
         }
         go.addEventListener("click", function() {
-            var birds = chosen();
-            go.disabled = true;
-            post(CFG.foundUrl, JSON.stringify({ birds: birds }), "application/json").then(function(d) {
-                birds.forEach(function(b) {
-                    var day = d.found_on[b.sci];
-                    if (day >= CFG.first && day <= CFG.last) TRIP.found[b.sci] = { common: b.common, day: day };
+            var picked = chosen(), keep = placed && spotsBox.checked, photos = [], happy = [];
+            picked.forEach(function(i) {
+                var g = i.bird.guesses[i.menu.selectedIndex];
+                if (i.happy.checked) happy.push(g.sci);
+                i.bird.photos.forEach(function(p) {
+                    var one = { code: p.code, sci: g.sci, day: p.taken || null, shoot: p.shoot };
+                    if (keep && p.lat !== null) { one.lat = p.lat; one.lon = p.lon; }
+                    photos.push(one);
                 });
-                TRIP.show();
-                TRIP.keepFound();
+            });
+            go.disabled = true;
+            LeBird.busy(go, true);
+            say("Saving…");
+            RECAP.save(CFG.recapUrl, photos, happy, LeBirdMarks.csrf()).then(function(t) {
+                Object.keys(t.found_on).forEach(function(sci) {
+                    var bird = picked.map(function(i) { return i.bird.guesses[i.menu.selectedIndex]; }).filter(function(g) { return g.sci === sci; })[0];
+                    TRIP.found[sci] = { common: bird ? bird.common : sci, day: t.found_on[sci] };
+                });
+                t.photographed.forEach(function(sci) { TRIP.photographed[sci] = true; });
                 answers.replaceChildren();
-                say((d.added || d.earlier ? "Marked " + count(d.added + d.earlier, "bird") + " as found. " : "") +
-                    (d.kept ? "You'd already found " + count(d.kept, "bird") + ", which keep" + (d.kept === 1 ? "s its" : " their") + " first day." : ""));
+                RECAP.replace(t.html);
+                TRIP.keepFound();
+                say(RECAP.saidOfSave(t));
+                document.getElementById("trip-recap").scrollIntoView({ behavior: "smooth", block: "start" });
             }).catch(function(e) {
                 total();
-                say(e.stop ? e.message : "No signal, so nothing was saved. Try again when it's back.");
-            });
+                say(e.message);
+            }).then(function() { LeBird.busy(go, false); });
         });
         total();
-        answers.replaceChildren(el("p", "trip-checks-ask", "Are these right? Untick any that aren't, or pick another bird."), list, go);
+        var parts = [el("p", "trip-checks-ask", "Are these right? Untick any that aren't, or pick another bird."), list];
+        if (placed) parts.push(spots);
+        parts.push(go);
+        answers.replaceChildren.apply(answers, parts);
         LeBirdFx.appear(answers);
     }
 }());

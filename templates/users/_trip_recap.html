@@ -1,0 +1,39 @@
+{% comment %}
+A trip's recap: what its photos show (users/_recap_photos.html), the birds found
+on it without photos, those the plan has that weren't photographed, and adding
+photos. Before the trip it's just the birds marked as found. js/trip.js fills
+the found and missed lists, js/trip-recap.js draws the map and takes photos
+off, js/trip-photos.js adds them. Needs: trip, recap, begun, photo_id, sort_url.
+{% endcomment %}
+<section class="trip-sec card trip-recap" id="trip-recap" aria-labelledby="trip-recap-h">
+    <h2 class="heading" id="trip-recap-h" tabindex="-1">{% if begun %}Trip recap{% else %}Found on this trip{% endif %}</h2>
+    <div class="recap-photos" id="recap-photos"{% if not begun %} hidden{% endif %}>{% include "users/_recap_photos.html" %}</div>
+    <p class="recap-status" id="recap-status" role="status"></p>
+    <div class="recap-part" id="recap-found">
+        <h3 class="subheading" id="trip-found-h"{% if not begun %} hidden{% endif %}>Found on this trip <span class="trip-count" id="trip-found-count"></span></h3>
+        <ul class="trip-found" id="trip-found-list"></ul>
+        <p class="muted" id="trip-found-none"></p>
+    </div>
+    <div class="recap-part" id="recap-missed" hidden>
+        <h3 class="subheading" id="recap-missed-h">Still to photograph</h3>
+        <p class="muted small" id="recap-missed-about"></p>
+        <ul class="trip-found" id="recap-missed-list"></ul>
+        <details class="more-birds" id="recap-missed-fold" hidden>
+            <summary><span class="when-closed">Show all <span id="recap-missed-count"></span></span><span class="when-open">Show fewer</span></summary>
+            <ul class="trip-found" id="recap-missed-rest"></ul>
+        </details>
+    </div>
+    {% if photo_id %}
+    <div class="trip-photos" id="trip-photos"{% if not begun %} hidden{% endif %}>
+        <h3 class="subheading">Add your photos</h3>
+        <p class="muted" id="trip-photos-about">Choose the photos you took, up to 100 at a time. LeBird works out which bird is in each, and you check its answers before anything is saved. Your photos aren't kept: just each one's bird, day and shoot.</p>
+        <div class="trip-photos-ways">
+            <label class="btn btn-primary trip-photos-pick">Choose photos<input type="file" class="sr-only" id="trip-photos-input" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="trip-photos-about"></label>
+            <a class="btn btn-quiet" id="trip-photos-folder" href="{{ sort_url }}" aria-describedby="trip-photos-folder-note" hidden>Choose a folder</a>
+        </div>
+        <p class="muted small" id="trip-photos-folder-note" hidden>A folder is identified on this computer, however many photos it holds.</p>
+        <p id="trip-photos-status" role="status"></p>
+        <div id="trip-photos-answers"></div>
+    </div>
+    {% endif %}
+</section>

@@ -1799,6 +1799,62 @@ input[type=range] { accent-color: var(--accent); }
     width: 100%; min-height: 40px; margin-bottom: 6px; padding: 0 8px; font-size: 16px; font-weight: 600;
     background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
 }
+.trip-check-happy, .trip-spots { display: flex; align-items: center; gap: 8px; color: var(--ink-2); cursor: pointer; }
+.trip-check-happy { margin-top: 6px; }
+.trip-spots { margin: 0 0 16px; }
+.trip-check-happy input, .trip-spots input { width: 18px; height: 18px; flex: none; accent-color: var(--blue-light); }
+.trip-photos-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#trip-photos-folder-note { margin-top: 8px; }
+
+/* A trip's recap (users/_trip_recap.html): a headline, a map, and each day's birds */
+.trip-recap .recap-part { margin-top: 22px; }
+.trip-recap:has(.recap-headline) .recap-part { padding-top: 22px; border-top: 1px solid var(--line); }
+.recap-empty { margin-top: 10px; max-width: 65ch; font-size: 15px; }
+.recap-status { margin-top: 12px; font-size: 15px; color: var(--ink-2); }
+.recap-status:empty { display: none; }
+#recap-missed-about { margin-top: 4px; }
+.recap-headline { margin-top: 8px; font-size: 18px; color: var(--ink-2); }
+.recap-big { font-family: var(--serif); font-size: 44px; line-height: 1; color: var(--ink); }
+.recap-map { height: 300px; margin-top: 18px; border-radius: var(--r-tile); overflow: hidden; isolation: isolate; }
+.recap-map .recap-pin {   /* over leaflet.css's own display, which loads later */
+    display: grid; place-items: center; border-radius: 50%; background: #ffffff; color: #1c302d;
+    font: 700 14px/1 var(--sans); box-shadow: 0 0 0 2px #3d5a99, 0 2px 6px rgba(0, 0, 0, .25);
+}
+.recap-day { margin-top: 24px; }
+.recap-day-name { font-family: var(--serif); font-weight: 400; font-size: 21px; line-height: 1.25; }
+.recap-where { font-family: var(--sans); font-size: 15px; color: var(--ink-2); }
+.recap-where::before { content: "· "; }
+.recap-birds { list-style: none; margin-top: 4px; }
+.recap-bird {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 14px;
+    padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.recap-bird-name { min-width: 0; }
+.recap-bird-name a { font-family: var(--serif); font-size: 20px; color: var(--ink); text-decoration: none; }
+.recap-bird-name a:hover { color: var(--accent-hover); text-decoration: underline; }
+.recap-count { margin-left: 6px; font-family: var(--mono); font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.recap-bird .tag-new { display: none; margin-left: 6px; vertical-align: 2px; color: var(--moss); background: transparent; box-shadow: inset 0 0 0 1px var(--moss); }
+.recap-bird.is-new .tag-new { display: inline-block; }
+.recap-bird-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.recap-bird-actions .list-btn { min-height: 36px; padding: 0 13px; font-size: 14px; }
+.recap-remove .link-btn { font-size: 14px; }
+.recap-clear { margin-top: 18px; }
+.recap-clear > summary {
+    display: inline-block; cursor: pointer; list-style: none; font-size: 14px; font-weight: 500; color: var(--ink-2);
+    text-decoration: underline; text-underline-offset: .18em; text-decoration-thickness: 1px;
+}
+.recap-clear > summary::-webkit-details-marker { display: none; }
+.recap-clear > summary:hover { color: var(--ink); }
+.recap-clear form { max-width: 560px; margin-top: 10px; padding: 14px 16px; background: var(--surface-2); border-radius: var(--r-tile); }
+.recap-clear form p { margin-bottom: 10px; font-size: 15px; }
+@media (max-width: 560px) {
+    /* Remove beside the bird's name, and its two buttons on one line under it */
+    .recap-bird { grid-template-columns: minmax(0, 1fr) auto; }
+    .recap-bird-actions { grid-column: 1 / -1; grid-row: 2; gap: 6px; }
+    .recap-bird-actions .list-btn { min-height: 34px; padding: 0 9px; gap: 5px; font-size: 13px; }
+    .recap-bird-actions .list-btn svg { width: 14px; height: 14px; }
+    .recap-remove .link-btn { font-size: 13px; }
+}
 
 @media (max-width: 760px) {
     .trip-day { grid-template-columns: minmax(0, 1fr); }

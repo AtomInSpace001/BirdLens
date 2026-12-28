@@ -82,32 +82,69 @@
         }
     }
 
+    var recap = document.getElementById("trip-recap");
+    var recapTitle = document.getElementById("trip-recap-h");
+    var recapPhotos = document.getElementById("recap-photos");
+    var foundPart = document.getElementById("recap-found");
+    var foundHead = document.getElementById("trip-found-h");
     var foundList = document.getElementById("trip-found-list");
     var foundNone = document.getElementById("trip-found-none");
     var foundCount = document.getElementById("trip-found-count");
     var photos = document.getElementById("trip-photos");
+    var MISSED_SHOWN = 9;
 
     function dayWords(day) {
         var parts = day.split("-");
         return LeBird.MONTHS[parts[1] - 1] + " " + Number(parts[2]);
     }
 
+    function onTrip(day) { return day >= CFG.first && day <= CFG.last; }
+
+    // A list of birds' names, each linking to its page, with a word on the right
+    function birdItems(names, words) {
+        return names.map(function(b) {
+            var item = el("li", "trip-found-bird"), link = el("a", "", b.common);
+            link.href = birdUrl(b.sci);
+            item.append(link, el("span", "trip-found-day", words(b)));
+            return item;
+        });
+    }
+
     function show() {
         plan.classList.toggle("is-before", !begun());
-        // Found on this trip: its own days. A bird marked before it is found all the same, and its card says so
-        var names = Object.keys(found).filter(function(sci) { return found[sci].day >= CFG.first && found[sci].day <= CFG.last; })
+        // The birds in the recap's photos, each day's rows marked as found and photographed
+        var inRecap = {};
+        recapPhotos.querySelectorAll(".recap-bird").forEach(function(row) {
+            var sci = row.dataset.sci, on = !!found[sci], shot = !!photographed[sci];
+            inRecap[sci] = true;
+            pressed(row.querySelector(".recap-found"), on, "is-found", on ? "Found" : "Mark as found");
+            pressed(row.querySelector(".recap-shot"), shot, "is-photographed", shot ? "Photographed" : "Mark as photographed");
+            row.classList.toggle("is-new", on && onTrip(found[sci].day));
+        });
+        var newCount = recapPhotos.querySelector("#recap-new-count");
+        if (newCount) {
+            var fresh = Object.keys(inRecap).filter(function(sci) { return found[sci] && onTrip(found[sci].day); }).length;
+            newCount.textContent = fresh;
+            newCount.parentNode.hidden = !fresh;
+        }
+        var anyPhotos = Object.keys(inRecap).length > 0;
+        recapTitle.textContent = begun() ? "Trip recap" : "Found on this trip";
+        recapPhotos.hidden = !begun();
+        // Found on this trip, its own days, and not in the recap already. A bird
+        // marked before it is found all the same, and its card says so
+        var names = Object.keys(found).filter(function(sci) { return !inRecap[sci] && onTrip(found[sci].day); })
             .sort(function(a, b) { return found[a].common.localeCompare(found[b].common); });
-        foundList.replaceChildren.apply(foundList, names.map(function(sci) {
-            var item = el("li", "trip-found-bird"), link = el("a", "", found[sci].common);
-            link.href = birdUrl(sci);
-            item.append(link, el("span", "trip-found-day", dayWords(found[sci].day)));
-            return item;
-        }));
+        foundList.replaceChildren.apply(foundList, birdItems(names.map(function(sci) { return { sci: sci, common: found[sci].common }; }),
+                                                             function(b) { return dayWords(found[b.sci].day); }));
+        foundPart.hidden = anyPhotos && !names.length;
+        foundHead.hidden = !begun();
+        foundHead.firstChild.textContent = anyPhotos ? "Also found, no photos added " : "Found on this trip ";
         foundNone.hidden = names.length > 0;
         foundNone.textContent = !begun() ? "Birds you mark as found from " + dayWords(CFG.first) + " are listed here." :
             "None yet. Press “Mark as found” on a bird here, or on any bird's page.";
         if (photos) photos.hidden = !begun();
         foundCount.textContent = names.length ? names.length : "";
+        showMissed(inRecap);
         plan.querySelectorAll(".trip-mark").forEach(function(button) {
             var on = !!found[button.dataset.sci];
             button.classList.toggle("is-found", on);
@@ -117,6 +154,88 @@
             card.classList.toggle("is-found", on);
             card.classList.toggle("is-photographed", !!photographed[button.dataset.sci]);
         });
+    }
+
+    function pressed(button, on, cls, words) {
+        if (!button) return;
+        button.classList.toggle(cls, on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+        button.querySelector(".recap-words").textContent = words;
+    }
+
+    // The plan's birds with no photo in the recap, nor one they're happy with:
+    // still to photograph on the trip, missed once it's over
+    var missedPart = document.getElementById("recap-missed");
+    function showMissed(inRecap) {
+        var seen = {}, birds = [];
+        plan.querySelectorAll(".trip-bird[data-sci]").forEach(function(card) {
+            var sci = card.dataset.sci;
+            if (seen[sci] || inRecap[sci] || photographed[sci]) return;
+            seen[sci] = true;
+            birds.push({ sci: sci, common: card.dataset.common, wanted: card.classList.contains("is-wanted") });
+        });
+        missedPart.hidden = !begun() || !birds.length;
+        if (missedPart.hidden) return;
+        var over = LeBird.today() > CFG.last;
+        document.getElementById("recap-missed-h").textContent = over ? "Planned, no photos this time" : "Still to photograph";
+        document.getElementById("recap-missed-about").textContent = over ?
+            "The birds in your plan that aren't in your photos." : "The birds in your plan with no photo yet, the ones you want to see first.";
+        birds.sort(function(a, b) { return b.wanted - a.wanted; });
+        function words(b) { return b.wanted ? "Want to see" : ""; }
+        var list = document.getElementById("recap-missed-list"), rest = document.getElementById("recap-missed-rest");
+        var fold = document.getElementById("recap-missed-fold");
+        list.replaceChildren.apply(list, birdItems(birds.slice(0, MISSED_SHOWN), words));
+        rest.replaceChildren.apply(rest, birdItems(birds.slice(MISSED_SHOWN), words));
+        fold.hidden = birds.length <= MISSED_SHOWN;
+        document.getElementById("recap-missed-count").textContent = birds.length;
+    }
+
+    // The recap's buttons: Found works without a signal, as on the plan's cards;
+    // Photographed needs one, as on a bird's page
+    recap.addEventListener("click", function(e) {
+        var button = e.target.closest(".recap-found, .recap-shot");
+        if (!button) return;
+        var row = button.closest(".recap-bird"), sci = row.dataset.sci, common = row.dataset.common;
+        var day = firstPhoto(sci);
+        if (button.classList.contains("recap-found")) {
+            var on = !found[sci];
+            mark(sci, common, on, day);
+            said.textContent = common + (on ? " found on this trip." : " taken off the birds you've found.");
+        } else {
+            togglePhotographed(button, sci, common, day);
+        }
+    });
+
+    // The day of a bird's first photo in the recap, or the day it'd be marked found
+    function firstPhoto(sci) {
+        var days = Array.prototype.map.call(recapPhotos.querySelectorAll(".recap-bird"), function(row) {
+            return row.dataset.sci === sci ? row.dataset.day : "";
+        }).filter(Boolean).sort();
+        return days.length ? (days[0] < CFG.first ? CFG.first : days[0] > CFG.last ? CFG.last : days[0]) : dayFound();
+    }
+
+    function togglePhotographed(button, sci, common, day) {
+        if (button.getAttribute("aria-disabled") === "true") return;
+        var on = !photographed[sci], data = new FormData(), note = document.getElementById("recap-status");
+        data.append("action", on ? "photographed" : "not-photographed");
+        data.append("common_name", common);
+        data.append("photographed_on", day);
+        data.append("keep_earliest", "1");
+        button.setAttribute("aria-disabled", "true");   // not disabled, which would drop the keyboard's focus
+        LeBird.busy(button, true);
+        note.textContent = "";
+        fetch(CFG.markUrl.replace("SCI", encodeURIComponent(sci)), {
+            method: "POST", body: data, credentials: "same-origin",
+            headers: { "Accept": "application/json", "X-CSRFToken": LeBirdMarks.csrf() }
+        }).then(LeBird.json).then(function(state) {
+            if (state.photographed) photographed[sci] = true; else delete photographed[sci];
+            if (state.found) found[sci] = { common: common, day: state.found_on };
+            show();
+            keepFound();
+            said.textContent = common + (state.photographed ? " added to the birds you've photographed." : " taken off the birds you've photographed.");
+        }).catch(function() {
+            note.textContent = "Couldn't save that. Check your connection and try again.";
+        }).then(function() { button.removeAttribute("aria-disabled"); LeBird.busy(button, false); });
     }
 
     plan.addEventListener("click", function(e) {
@@ -180,7 +299,7 @@
                 plan.setAttribute("aria-busy", "false");
                 markToday();
                 fillRows(plan);
-                show();
+                show();   // the recap's missed list comes from the plan
                 if (stamp) {
                     copyLine.hidden = false;
                     var again = el("button", "link-btn", "Try again");
@@ -276,7 +395,16 @@
         }).catch(function() { /* storage blocked: no copy to keep up to date */ });
     }
 
-    window.LeBirdTrip = { config: CFG, found: found, show: show, dayFound: dayFound, keepFound: keepFound };
+    // After the recap changes: a new copy of the page, if one is kept
+    function refreshCopy() {
+        if (CFG.last < LeBird.today() || !navigator.serviceWorker || !window.caches) return;
+        caches.open(KEPT).then(function(cache) {
+            return cache.match(location.pathname, { ignoreVary: true }).then(function(had) { if (had) return keepPage(cache); });
+        }).then(keepFound).catch(function() { /* the old copy stays */ });
+    }
+
+    window.LeBirdTrip = { config: CFG, found: found, photographed: photographed, show: show, dayFound: dayFound,
+                          keepFound: keepFound, refreshCopy: refreshCopy };
     show();
     send();
     load();

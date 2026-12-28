@@ -1,0 +1,33 @@
+{% comment %}
+The photos in a trip's recap (users/recap.py): its headline, its map, and each
+day's birds at each shoot, the most photos first. Adding or removing photos
+answers with this again. Needs: trip, recap.
+{% endcomment %}
+{% if recap.photos %}
+<p class="recap-headline"><span class="recap-big">{{ recap.birds }}</span> bird{{ recap.birds|pluralize }} in {{ recap.photos|floatformat:"0g" }} photo{{ recap.photos|pluralize }}<span class="recap-new-line"{% if not recap.new %} hidden{% endif %}> · <span id="recap-new-count">{{ recap.new }}</span> new for your list</span></p>
+<div class="recap-map" id="recap-map" role="img" aria-label="Map of the trip's shoots, each with how many birds were photographed there{% if recap.map.spots %}, and the spots where each bird was{% endif %}"></div>
+{{ recap.map|json_script:"recap-map-data" }}
+{% for g in recap.groups %}
+<section class="recap-day" aria-labelledby="recap-day-{{ forloop.counter }}">
+    <h4 class="recap-day-name" id="recap-day-{{ forloop.counter }}">{{ g.title }}{% if g.where %} <span class="recap-where">{{ g.where }}</span>{% endif %}</h4>
+    <ul class="recap-birds">{% for b in g.birds %}{% include "users/_recap_bird.html" %}{% endfor %}</ul>
+    {% if g.more %}
+    <details class="more-birds">
+        <summary><span class="when-closed">Show {{ g.more|length }} more</span><span class="when-open">Show fewer</span></summary>
+        <ul class="recap-birds">{% for b in g.more %}{% include "users/_recap_bird.html" %}{% endfor %}</ul>
+    </details>
+    {% endif %}
+</section>
+{% endfor %}
+<details class="recap-clear">
+    <summary>Clear the recap</summary>
+    <form method="post" action="{% url 'users:trip_photos_remove' trip.pk %}" class="recap-remove">
+        {% csrf_token %}
+        <input type="hidden" name="all" value="1">
+        <p>Take all {{ recap.photos|floatformat:"0g" }} photo{{ recap.photos|pluralize }} off this recap? The birds stay on your lists of birds you've found and photographed.</p>
+        <button type="submit" class="btn btn-quiet">Clear the recap</button>
+    </form>
+</details>
+{% else %}
+<p class="muted recap-empty">No photos yet. Add the ones you take, and LeBird sums up the trip: the birds you photographed, where and when, and which were new for your list.</p>
+{% endif %}
