@@ -827,6 +827,7 @@ input[type=range] { accent-color: var(--accent); }
         box-shadow: var(--shadow-lift);
     }
     :is(.tile, .trip-bird).is-found .tile-more::before { border-color: var(--moss); }
+    :is(.tile, .trip-bird).is-photographed .tile-more::before { border-color: var(--blue-light); }
     .tile-more-in { min-height: 0; overflow: hidden; }
     /* Open, its buttons say what the photo's mark does, so the mark makes way for the bird */
     .tile-mark { transition: opacity .2s; }
@@ -1728,6 +1729,8 @@ input[type=range] { accent-color: var(--accent); }
 .trip-bird:is(:hover, :has(:focus-visible)) { border-color: var(--line); background: var(--surface-2); }
 .trip-bird.is-found { border-color: rgba(181, 214, 143, .45); }
 .trip-bird.is-found:is(:hover, :has(:focus-visible)) { border-color: var(--moss); }
+.trip-bird.is-photographed { border-color: rgba(154, 185, 222, .45); }   /* --blue-light, as its mark */
+.trip-bird.is-photographed:is(:hover, :has(:focus-visible)) { border-color: var(--blue-light); }
 .trip-bird :is(.trip-found-mark, .trip-want-mark, .trip-photographed-mark), .trip-bird.is-found .trip-want { display: none; }   /* over .tile-mark's own */
 .trip-bird.is-found:not(.is-photographed) .trip-found-mark, .trip-bird.is-wanted:not(.is-found) .trip-want-mark,
 .trip-bird.is-photographed .trip-photographed-mark { display: inline-flex; }
@@ -1857,6 +1860,8 @@ input[type=range] { accent-color: var(--accent); }
 /* Results: found birds carry a check on their photo and a moss edge */
 .tile.is-found { border-color: rgba(181, 214, 143, .45); }
 .tile.is-found:is(:hover, :has(:focus-visible)) { border-color: var(--moss); }
+.tile.is-photographed { border-color: rgba(154, 185, 222, .45); }   /* --blue-light, as its mark */
+.tile.is-photographed:is(:hover, :has(:focus-visible)) { border-color: var(--blue-light); }
 .tile-mark {
     position: absolute; left: 10px; top: 10px; z-index: 1;
     display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 10px;
