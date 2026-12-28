@@ -302,10 +302,67 @@
             (raws ? ", with " + plural(raws, "raw or .xmp file") + " that go with them" : "") + "." +
             (otherCount ? " " + plural(otherCount, "other file") + (otherCount === 1 ? " stays where it is." : " stay where they are.") : "");
         destHereNote.textContent = "Bird folders inside " + quoted(dir.name) + ".";
+        if (TRIP) {
+            const away = await readDays(dir.name);
+            if (away === items.length) {
+                stepIdentify.hidden = true;
+                return;
+            }
+            if (away) {
+                folderSummary.textContent += " " + plural(away, "photo") + (away === 1 ? " was" : " were") +
+                    " taken on other days, so " + (away === 1 ? "it's" : "they're") + " left out.";
+            }
+        }
         stepPlace.hidden = !!TRIP;   // on a trip, a photo without a place takes its shoot's
         stepIdentify.hidden = false;
         progressEl.hidden = true;
         showStart();
+    }
+
+    function dayWords(day, noYear) {
+        return new Date(day + "T00:00:00Z").toLocaleDateString("en-US",
+            Object.assign({month: "long", day: "numeric", timeZone: "UTC"}, noYear ? {} : {year: "numeric"}));
+    }
+    function daysWords(first, last) {
+        return first === last ? dayWords(first) : dayWords(first, first.slice(0, 4) === last.slice(0, 4)) + " to " + dayWords(last);
+    }
+
+    // On a trip, every photo's camera date, read before anything is identified,
+    // so the photos from other days are left out from the start. How many are,
+    // and when none was taken on the trip, says so and when they were taken
+    async function readDays(name) {
+        const summary = folderSummary.textContent;
+        pickBtn.disabled = true;
+        try {
+            for (let i = 0; i < items.length; i++) {
+                if (i % 25 === 0) {
+                    folderSummary.textContent = "Reading the photos' dates: " + i.toLocaleString() + " of " + items.length.toLocaleString() + "…";
+                }
+                const item = items[i];
+                try {
+                    const file = await item.photo.handle.getFile();
+                    item.day = (PID.readExif(await file.slice(0, 256 * 1024).arrayBuffer()) || {}).date || "";
+                } catch (e) {
+                    item.day = "";
+                }
+                if (item.day && !onTrip(item.day)) item.skip = "day";
+            }
+        } finally {
+            pickBtn.disabled = false;
+        }
+        folderSummary.textContent = summary;
+        const away = items.filter((it) => it.skip === "day").map((it) => it.day).sort();
+        if (away.length === items.length) {
+            const trip = daysWords(TRIP.first, TRIP.last);
+            const first = away[0], last = away[away.length - 1];
+            folderSummary.textContent = (items.length === 1 ? "The photo in " + quoted(name) + " wasn't"
+                                                            : "None of the " + plural(items.length, "photo") + " in " + quoted(name) + " was") +
+                " taken on your trip (" + trip + ", give or take a day): " +
+                (first === last ? (items.length === 1 ? "its" : "their") + " camera date is " + dayWords(first)
+                                : "their camera dates run from " + daysWords(first, last)) +
+                ". Choose the folder with this trip's photos.";
+        }
+        return away.length;
     }
 
     pickBtn.addEventListener("click", async () => {
@@ -605,9 +662,9 @@
     }
 
     function showStart() {
-        const left = items.filter((it) => !it.result && !it.skip).length;
+        const left = items.filter((it) => !it.result && !it.skip).length, onIt = items.filter((it) => !it.skip).length;
         startBtn.hidden = !left;
-        startBtn.textContent = left === items.length ? "Identify " + plural(left, "photo") : "Identify the other " + plural(left, "photo");
+        startBtn.textContent = left === onIt ? "Identify " + plural(left, "photo") : "Identify the other " + plural(left, "photo");
         runChoices.hidden = !left;
     }
 
