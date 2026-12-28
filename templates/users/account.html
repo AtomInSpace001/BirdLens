@@ -9,6 +9,7 @@
     <p class="lede">Signed in as {{ user.email|default:user.username }}. Everything here follows you to any device you sign in on.</p>
     <ul class="account-counts" aria-label="At a glance">
         <li><a href="#found"><b>{{ found|length }}</b> {% if found|length == 1 %}bird{% else %}birds{% endif %} found</a></li>
+        {% if found %}<li><a href="{% if to_photograph %}#to-photograph{% else %}#found{% endif %}"><b>{{ photographed_count }}</b> photographed</a></li>{% endif %}
         <li><a href="#saved"><b>{{ saved|length }}</b> to see</a></li>
         <li><a href="#trips"><b>{{ upcoming_trips|length }}</b> upcoming {% if upcoming_trips|length == 1 %}trip{% else %}trips{% endif %}</a></li>
     </ul>
@@ -34,6 +35,24 @@
     <p class="muted">None yet. When you see a bird, open its page and press <b>Mark as found</b>. Found birds get a check on every list, so the ones you still need stand out.</p>
     {% endif %}
 </section>
+
+{% if to_photograph %}
+<section class="card account-section" id="to-photograph" aria-labelledby="to-photograph-h" data-nav="To photograph">
+    <h2 class="heading" id="to-photograph-h">Found, not photographed yet</h2>
+    <p class="muted">Birds you've found without a photo you're happy with. Trips plan for them until you mark them photographed.</p>
+    <ol class="my-birds">
+        {% for b in to_photograph_first %}{% include "users/_to_photograph.html" %}{% endfor %}
+    </ol>
+    {% if to_photograph_rest %}
+    <details class="more-birds">
+        <summary><span class="when-closed">Show all {{ to_photograph|length }}</span><span class="when-open">Show fewer</span></summary>
+        <ol class="my-birds" start="{{ to_photograph_first|length|add:1 }}">
+            {% for b in to_photograph_rest %}{% include "users/_to_photograph.html" %}{% endfor %}
+        </ol>
+    </details>
+    {% endif %}
+</section>
+{% endif %}
 
 <section class="card account-section" id="saved" aria-labelledby="saved-h" data-nav="Want to see">
     <h2 class="heading" id="saved-h">Birds you want to see</h2>

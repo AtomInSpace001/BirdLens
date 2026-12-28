@@ -55,7 +55,7 @@ class MarkingBirdsTests(TestCase):
                                     content_type="application/json")
         self.assertEqual(response.status_code, 200)
         # The robin is new and the eagle, saved to see, is now found: both added
-        self.assertEqual(response.json(), {"added": 2, "earlier": 1, "kept": 1, "found_on": {
+        self.assertEqual(response.json(), {"added": 2, "earlier": 1, "kept": 1, "photographed": 0, "found_on": {
             OWL: "2024-03-02", "Dryobates pubescens": "2026-05-02", "Haliaeetus leucocephalus": "2026-05-03",
             "Turdus migratorius": "2026-04-30"}})
         found = dict(UserBird.objects.filter(user=self.user).values_list("scientific_name", "found_on"))
@@ -63,6 +63,29 @@ class MarkingBirdsTests(TestCase):
                                  "Haliaeetus leucocephalus": date(2026, 5, 3),
                                  "Turdus migratorius": date(2026, 4, 30)})
         self.assertTrue(UserBird.objects.get(scientific_name="Haliaeetus leucocephalus").saved)
+
+    def test_many_birds_at_once_can_be_photographed_too(self):
+        post(self.client, "found", found_on="2024-03-02")                       # Barred Owl, found before
+        post(self.client, "photographed", sci="Dryobates pubescens", found_on="2025-01-09")   # Downy, photographed before
+        birds = [
+            {"sci": OWL, "common": "Barred Owl", "found_on": "2026-05-01", "photographed": True},
+            {"sci": "Dryobates pubescens", "common": "Downy Woodpecker", "found_on": "2026-05-02", "photographed": True},
+            {"sci": "Turdus migratorius", "common": "American Robin", "found_on": "2026-05-04", "photographed": True},
+            {"sci": "Turdus migratorius", "common": "American Robin", "found_on": "2026-05-03"},
+            {"sci": "Sialia sialis", "common": "Eastern Bluebird", "found_on": "2026-05-04", "photographed": "yes"},
+        ]
+        answer = self.client.post(reverse("users:birds_found"), data=json.dumps({"birds": birds}),
+                                  content_type="application/json").json()
+        self.assertEqual(answer["photographed"], 2)   # the owl and the robin; the Downy already was
+        days = {sci: (found_on, photographed_on) for sci, found_on, photographed_on in
+                UserBird.objects.values_list("scientific_name", "found_on", "photographed_on")}
+        self.assertEqual(days, {
+            OWL: (date(2024, 3, 2), date(2026, 5, 1)),
+            "Dryobates pubescens": (date(2025, 1, 9), date(2025, 1, 9)),   # its earlier photo stays
+            # Found on its earliest photo, photographed on the earliest it's happy with
+            "Turdus migratorius": (date(2026, 5, 3), date(2026, 5, 4)),
+            "Sialia sialis": (date(2026, 5, 4), None),   # only true counts
+        })
 
     def test_many_birds_at_once_needs_a_list_and_an_account(self):
         url = reverse("users:birds_found")
@@ -126,6 +149,50 @@ class MarkingBirdsTests(TestCase):
         self.assertEqual(UserBird.objects.get().found_on, date(2024, 3, 2))
         self.assertNotIn("was_found_on", post(self.client, "save", json_answer=True).json())
 
+    def test_photographed_means_found_by_then_too(self):
+        post(self.client, "photographed", photographed_on="2026-05-01")
+        bird = UserBird.objects.get()
+        self.assertEqual((bird.found_on, bird.photographed_on), (date(2026, 5, 1), date(2026, 5, 1)))
+        # Found earlier: that day stays. Found later than the photo: it moves back to it.
+        post(self.client, "not-found")
+        post(self.client, "found", found_on="2024-03-02")
+        post(self.client, "photographed", photographed_on="2026-05-01")
+        self.assertEqual(UserBird.objects.get().found_on, date(2024, 3, 2))
+        post(self.client, "not-found")
+        post(self.client, "found", found_on="2026-06-01")
+        post(self.client, "photographed", photographed_on="2026-05-01")
+        self.assertEqual(UserBird.objects.get().found_on, date(2026, 5, 1))
+
+    def test_photo_id_keeps_an_earlier_photo(self):
+        post(self.client, "photographed", photographed_on="2024-03-02")
+        post(self.client, "photographed", photographed_on="2026-05-01", keep_earliest="1")
+        self.assertEqual(UserBird.objects.get().photographed_on, date(2024, 3, 2))
+        post(self.client, "photographed", photographed_on="2026-05-01")   # the bird page's own button
+        self.assertEqual(UserBird.objects.get().photographed_on, date(2026, 5, 1))
+
+    def test_a_day_for_photographed_can_come_as_found_on(self):
+        # Photo ID's buttons send one day for both
+        post(self.client, "photographed", found_on="2026-05-01")
+        self.assertEqual(UserBird.objects.get().photographed_on, date(2026, 5, 1))
+
+    def test_off_the_found_list_is_off_the_photographed_one_but_not_the_other_way(self):
+        post(self.client, "photographed", photographed_on="2026-05-01")
+        answer = post(self.client, "not-photographed", json_answer=True).json()
+        self.assertEqual((answer["found"], answer["photographed"], answer["was_photographed_on"]), (True, False, "2026-05-01"))
+        self.assertNotIn("was_found_on", answer)
+        post(self.client, "photographed", photographed_on="2026-05-02")
+        answer = post(self.client, "not-found", json_answer=True).json()
+        self.assertEqual((answer["found"], answer["photographed"]), (False, False))
+        self.assertEqual((answer["was_found_on"], answer["was_photographed_on"]), ("2026-05-01", "2026-05-02"))
+        self.assertFalse(UserBird.objects.exists())
+
+    def test_a_photographed_bird_says_when_on_its_buttons(self):
+        answer = post(self.client, "photographed", json_answer=True, photographed_on="2026-05-01").json()
+        self.assertEqual((answer["photographed"], answer["photographed_on_text"]), (True, "May 1, 2026"))
+        self.assertIn("Photographed on May 1, 2026", answer["html"])
+        self.assertIn("Found on May 1, 2026", answer["html"])
+        self.assertIn('value="not-photographed" class="list-btn is-photographed" aria-pressed="true"', answer["html"])
+
     def test_unknown_actions_and_gets_are_refused(self):
         self.assertEqual(post(self.client, "eat").status_code, 400)
         self.assertEqual(self.client.get(UPDATE).status_code, 405)
@@ -149,20 +216,23 @@ class SignedOutMarkingTests(TestCase):
 
     def test_my_birds_is_empty_and_never_cached_for_others(self):
         response = self.client.get(reverse("users:my_birds"))
-        self.assertEqual(response.json(), {"signed_in": False, "found": [], "saved": []})
+        self.assertEqual(response.json(), {"signed_in": False, "found": [], "saved": [], "photographed": []})
         self.assertIn("private", response["Cache-Control"])
 
 
 class MyBirdsTests(TestCase):
-    def test_found_and_still_to_see_by_scientific_name(self):
+    def test_found_still_to_see_and_photographed_by_scientific_name(self):
         user = make_user()
         UserBird.objects.create(user=user, scientific_name="Strix varia", common_name="Barred Owl",
                                 found_on="2026-05-01", saved=True)
         UserBird.objects.create(user=user, scientific_name="Bubo scandiacus", common_name="Snowy Owl", saved=True)
+        UserBird.objects.create(user=user, scientific_name="Bubo virginianus", common_name="Great Horned Owl",
+                                found_on="2026-05-01", photographed_on="2026-05-02")
         self.client.force_login(user)
         answer = self.client.get(reverse("users:my_birds")).json()
         # A bird found is no longer one to see
-        self.assertEqual(answer, {"signed_in": True, "found": ["Strix varia"], "saved": ["Bubo scandiacus"]})
+        self.assertEqual(answer, {"signed_in": True, "found": ["Bubo virginianus", "Strix varia"],
+                                  "saved": ["Bubo scandiacus"], "photographed": ["Bubo virginianus"]})
 
 
 class BirdPageTests(StubbedSourcesMixin, TestCase):
@@ -173,7 +243,7 @@ class BirdPageTests(StubbedSourcesMixin, TestCase):
         response = self.client.get(self.url)
         self.assertEqual(self.url, "/species/Strix%20varia/")
         self.assertContains(response, 'class="list-btn" href="/accounts/login/?next=/species/Strix%2520varia/"',
-                            count=2)
+                            count=3)
         self.assertContains(response, "Sign in to keep lists")
         self.assertNotContains(response, UPDATE)
 
@@ -202,6 +272,7 @@ class BirdPageTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, 'value="not-found" class="list-btn is-found" aria-pressed="true"')
         self.assertNotContains(response, "Undo")
         self.assertNotContains(response, "Want to see</button>")
+        self.assertContains(response, 'value="photographed" class="list-btn" aria-pressed="false"')
 
 
 class BirdsPageMarksTests(StubbedSourcesMixin, TestCase):
@@ -219,6 +290,16 @@ class BirdsPageMarksTests(StubbedSourcesMixin, TestCase):
         self.assertIn("Want to see", snowy)
         self.assertEqual(html.count('class="bird-row is-found"'), 1)
 
+    def test_photographed_birds_say_so_instead(self):
+        user = make_user()
+        UserBird.objects.create(user=user, scientific_name="Strix varia", common_name="Barred Owl",
+                                found_on="2026-05-01", photographed_on="2026-05-01")
+        self.client.force_login(user)
+        html = self.client.get(reverse("birds:bird_index") + "?q=owl").content.decode()
+        barred = html[html.index(">Barred Owl<"):][:600]
+        self.assertIn("tag-photographed", barred)
+        self.assertNotIn("tag-found", barred)
+
     def test_signed_out_rows_are_unmarked(self):
         html = self.client.get(reverse("birds:bird_index") + "?q=owl").content.decode()
         self.assertNotIn("tag-found", html)
@@ -233,6 +314,7 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, "var SIGNED_IN = true;")
         self.assertContains(response, f'fetch("{reverse("users:my_birds")}"')
         self.assertContains(response, 'id="hide-found"')
+        self.assertContains(response, 'id="hide-photographed"')
         assert_inline_scripts_parse(self, response.content.decode())
 
     def test_signed_out_nothing_is_asked_and_the_cards_lead_to_sign_in(self):
@@ -247,14 +329,17 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         html = self.client.get(self.url).content.decode()
         self.assertIn(f'fetch("{reverse("users:bird_update", args=["SCI"])}".replace("SCI", encodeURIComponent(sci))', html)
         self.assertIn('<meta name="csrf-token"', html)
-        for action, found, saved in (("save", False, True), ("found", True, True), ("not-found", False, True),
-                                     ("unsave", False, False)):
+        for action, found, saved, photographed in (
+                ("save", False, True, False), ("found", True, True, False), ("photographed", True, True, True),
+                ("not-photographed", True, True, False), ("photographed", True, True, True),
+                ("not-found", False, True, False), ("unsave", False, False, False)):
             with self.subTest(action):
                 state = self.client.post(
                     reverse("users:bird_update", args=["Pandion haliaetus"]),
-                    {"action": action, "common_name": "Osprey", "found_on": "2026-12-10", "keep_earliest": "1"},
+                    {"action": action, "common_name": "Osprey", "found_on": "2026-12-10",
+                     "photographed_on": "2026-12-10", "keep_earliest": "1"},
                     headers={"accept": "application/json"}).json()
-                self.assertEqual((state["found"], state["saved"]), (found, saved))
+                self.assertEqual((state["found"], state["saved"], state["photographed"]), (found, saved, photographed))
 
     def test_the_bird_list_itself_holds_nothing_personal(self):
         # It's the same for everyone at a place, so it may be cached for everyone

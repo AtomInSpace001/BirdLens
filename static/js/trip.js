@@ -32,13 +32,19 @@
     // ── Found on this trip ───────────────────────────────────────────────────
 
     var found = CFG.found;   // {scientific name: {common, day}}
+    // Photographed, which takes a signal to mark: the bird's page and Photo ID do it
+    var photographed = {};
+    (CFG.photographed || []).forEach(function(sci) { photographed[sci] = true; });
 
     var marks = LeBirdMarks.waiting(CFG.user, CFG.markUrl, signalBack);
     marks.waiting().forEach(apply);
 
     function apply(mark) {
         if (mark.action === "found") found[mark.sci] = { common: mark.common, day: mark.day };
-        else delete found[mark.sci];
+        else {
+            delete found[mark.sci];
+            delete photographed[mark.sci];   // off the found list, off the photographed one too
+        }
     }
 
     // Found today, or on the trip's last day when it's marked after the trip
@@ -107,7 +113,9 @@
             button.classList.toggle("is-found", on);
             button.setAttribute("aria-pressed", on ? "true" : "false");
             button.querySelector(".trip-mark-words").textContent = on ? "Found" : "Mark as found";
-            button.closest(".trip-bird").classList.toggle("is-found", on);
+            var card = button.closest(".trip-bird");
+            card.classList.toggle("is-found", on);
+            card.classList.toggle("is-photographed", !!photographed[button.dataset.sci]);
         });
     }
 
@@ -254,10 +262,11 @@
         }).catch(function() { /* storage blocked or full: the page just needs a signal */ });
     }
 
-    // Write the birds found into the kept copy of this page, so it never shows fewer than this one
+    // Write the birds found (and photographed) into the kept copy of this page, so it never shows fewer than this one
     var writing = Promise.resolve();
     function keepFound() {
         if (!navigator.serviceWorker || !window.caches) return;
+        CFG.photographed = Object.keys(photographed).sort();
         writing = writing.then(function() { return caches.open(KEPT); }).then(function(cache) {
             return cache.match(location.pathname, { ignoreVary: true }).then(function(copy) {
                 return copy && copy.text().then(function(html) {

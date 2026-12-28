@@ -202,13 +202,34 @@ class AccountPageTests(TestCase):
 
     def test_a_long_found_list_shows_a_dozen_and_folds_the_rest(self):
         for i in range(15):
+            day = f"2026-01-{i + 1:02d}"
             UserBird.objects.create(user=self.user, scientific_name=f"Genus species{i}",
-                                    common_name=f"Bird {i:02d}", found_on=f"2026-01-{i + 1:02d}")
+                                    common_name=f"Bird {i:02d}", found_on=day, photographed_on=day)
         self.client.force_login(self.user)
         html = self.client.get(reverse("users:account")).content.decode()
         self.assertIn("Show all 15", html)
         self.assertIn('<ol class="my-birds" start="13">', html)
         self.assertEqual(html.count('class="my-bird"'), 15)
+        self.assertNotIn('id="to-photograph"', html)   # every one photographed
+
+    def test_found_birds_without_a_photo_are_listed_to_photograph(self):
+        UserBird.objects.create(user=self.user, scientific_name="Bubo virginianus", common_name="Great Horned Owl",
+                                found_on="2026-03-01", photographed_on="2026-03-02")
+        UserBird.objects.create(user=self.user, scientific_name="Strix varia", common_name="Barred Owl",
+                                found_on="2026-05-01")
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("users:account"))
+        html = response.content.decode()
+        self.assertIn("<b>1</b> photographed", html)
+        found = html[html.index('id="found"'):html.index('id="to-photograph"')]
+        horned = found[found.index("Great Horned Owl"):][:400]
+        self.assertIn("tag-photographed", horned)
+        later = html[html.index('id="to-photograph"'):html.index('id="saved"')]
+        self.assertIn("Barred Owl", later)
+        self.assertNotIn("Great Horned Owl", later)
+        self.assertIn(f'action="{reverse("users:bird_update", args=["Strix varia"])}"', later)
+        self.assertIn('value="photographed"', later)
+        assert_inline_scripts_parse(self, html)
 
     def test_lists_trips_coming_up_and_past(self):
         trip = Trip.objects.plan(user=self.user, place_name="Cape May, New Jersey, United States",

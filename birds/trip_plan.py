@@ -1,8 +1,8 @@
 """A trip's plan: which birds to go for, where to stand, and when.
 
 The birds are the ones on the person's Want to see list that are likely there
-then, and the best of the rest they haven't found: those the trip gives a good
-chance of and few other places do, so Cape May in May is terns and an
+then, and the best of the rest they haven't photographed: those the trip gives
+a good chance of and few other places do, so Cape May in May is terns and an
 oystercatcher, not its cardinals. The shoot's own place comes first: the eBird
 hotspot it's at, or else every hotspot within its radius. The suggested places
 are other hotspots that, with the trip's own, give the best chance of seeing
@@ -61,12 +61,13 @@ MORNING = ("before_sunrise", "early", "mid_morning")
 EVENING = ("late", "after_sunset")
 
 
-def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str, str], found: set[str],
+def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str, str], done: set[str],
                name: str = "", trip_places=()) -> dict:
     """The plan, as templates/users/_trip_plan.html shows it.
 
-    wanted: {scientific name: common name} of the birds they want to see; found:
-    the birds they'd already found before the trip, which it leaves out. name:
+    wanted: {scientific name: common name} of the birds they want to see; done:
+    the birds they'd already photographed before the trip, which it leaves out
+    (birds only found stay in: a photo of them is still to get). name:
     the shoot's place; trip_places: (name, lat, lon) of each of the trip's
     shoots, this one's too, so the places it suggests are new ones."""
     middle = days[len(days) // 2]
@@ -74,7 +75,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
     cards = views._ranked_cards(data)
 
     others = [_bird(c, data, False) for c in cards
-              if c["scientific_name"] not in wanted and c["scientific_name"] not in found and _likely(c, data)]
+              if c["scientific_name"] not in wanted and c["scientific_name"] not in done and _likely(c, data)]
     others.sort(key=lambda b: _worth(b, len(days) * OUTINGS_A_DAY), reverse=True)
     birds = [_bird(c, data, True) for c in cards if c["scientific_name"] in wanted] + others[:OTHERS_SHOWN]
     named = hotspot_names() or {}

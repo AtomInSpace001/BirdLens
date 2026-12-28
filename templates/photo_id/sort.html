@@ -119,11 +119,11 @@
         <div id="srt-done-summary"></div>
         <div class="pid-done-actions">
             <button type="button" class="btn btn-quiet" id="srt-undo">Undo this sort</button>
-            {% if user.is_authenticated %}<button type="button" class="btn btn-quiet" id="srt-found">Add these birds to your found birds</button>{% endif %}
+            {% if user.is_authenticated %}<button type="button" class="btn btn-quiet" id="srt-found">Add these birds to your lists</button>{% endif %}
             <button type="button" class="btn btn-quiet" id="srt-again">Sort another folder</button>
         </div>
         {% if user.is_authenticated %}<p class="muted small" id="srt-found-note" hidden></p>{% endif %}
-        {% if not user.is_authenticated %}<p class="muted small" id="srt-found-signin"><a href="{% url 'account_login' %}?next={{ request.path|urlencode }}">Sign in</a> before you sort, and LeBird can add the birds you sort to your found birds.</p>{% endif %}
+        {% if not user.is_authenticated %}<p class="muted small" id="srt-found-signin"><a href="{% url 'account_login' %}?next={{ request.path|urlencode }}">Sign in</a> before you sort, and LeBird can add the birds you sort to your lists of birds you've found and photographed.</p>{% endif %}
         <p class="form-status" id="srt-done-status" role="status"></p>
     </section>
 </div>
@@ -189,6 +189,7 @@
     let busy = false;       // identifying or sorting
     let destHandle = null;  // "another folder"
     let lastSort = null;    // what the last sort did, for undo and found birds
+    const happy = new Set();  // birds with a photo the person is happy with: marked photographed too
     const engine = {detector: null, vision: null, ep: null};
 
     const BIRD_BY_NAME = new Map(BIRDS.map((b) => [b[0].toLowerCase(), {common: b[0], sci: b[1]}]));
@@ -241,6 +242,7 @@
         items.forEach((it) => { if (it.thumb) URL.revokeObjectURL(it.thumb); });
         items = [];
         lastSort = null;
+        happy.clear();
         groupsEl.innerHTML = "";
         [stepReview, stepSort, doneEl, progressEl, confirmEl].forEach((e) => { e.hidden = true; });
         [runStatus, sortStatus, sortProgress, doneStatus, reviewNote].forEach((e) => { e.textContent = ""; });
@@ -756,6 +758,16 @@
         sec.appendChild(head);
         if (g.key === "unsure") sec.appendChild(el("p", "muted small", "LeBird isn't sure of these, so they stay where they are unless you pick a bird."));
         if (g.key === "none") sec.appendChild(el("p", "muted small", "LeBird didn't find a bird in these, so they stay where they are unless you pick one."));
+        // Signed in: a photo of it to be happy with marks the bird photographed, as well as found
+        if (foundBtn && g.key !== "unsure" && g.key !== "none") {
+            const label = el("label", "pid-group-happy small"), box = el("input");
+            box.type = "checkbox";
+            box.checked = happy.has(g.key);
+            box.disabled = busy;
+            box.addEventListener("change", () => { if (box.checked) happy.add(g.key); else happy.delete(g.key); });
+            label.append(box, " Happy with a photo of it");
+            sec.appendChild(label);
+        }
         const list = el("ul", "pid-tiles");
         g.items.forEach((item, i) => {
             const t = tile(item);
@@ -975,7 +987,7 @@
             const birds = foundBirds();
             foundBtn.hidden = !birds.length;
             foundBtn.disabled = false;
-            foundBtn.textContent = "Add " + (birds.length === 1 ? "this bird" : "these " + birds.length.toLocaleString() + " birds") + " to your found birds";
+            foundBtn.textContent = "Add " + (birds.length === 1 ? "this bird" : "these " + birds.length.toLocaleString() + " birds") + " to your lists";
             const undated = sortedItems().filter((it) => !it.day).length, note = $("srt-found-note");
             note.textContent = undated ? plural(undated, "photo") + (undated === 1 ? " doesn't say when it was" : " don't say when they were") +
                 " taken: for " + (undated === 1 ? "it" : "them") + ", the day found is the file's date." : "";
@@ -996,13 +1008,16 @@
     }
 
     // Each bird sorted, on the day of its earliest photo (the file's date when
-    // a photo doesn't say)
+    // a photo doesn't say), and whether the person is happy with a photo of it
     function foundBirds() {
         const byBird = new Map();
         sortedItems().forEach((it) => {
             const day = it.day || it.fileDay;
             const had = byBird.get(it.choice.sci);
-            if (!had || (day && day < had.found_on)) byBird.set(it.choice.sci, {sci: it.choice.sci, common: it.choice.common, found_on: day});
+            if (!had || (day && day < had.found_on)) {
+                byBird.set(it.choice.sci, {sci: it.choice.sci, common: it.choice.common, found_on: day,
+                                           photographed: happy.has(it.choice.sci)});
+            }
         });
         return Array.from(byBird.values());
     }
@@ -1022,6 +1037,7 @@
             if (d.added) parts.push("Added " + plural(d.added, "bird") + " to your found birds.");
             if (d.earlier) parts.push(plural(d.earlier, "bird") + " you'd found already now " + (d.earlier === 1 ? "has" : "have") + " an earlier day.");
             if (d.kept) parts.push(plural(d.kept, "bird") + " " + (d.kept === 1 ? "was" : "were") + " already on your found birds from earlier.");
+            if (d.photographed) parts.push("Added " + plural(d.photographed, "bird") + " to your photographed birds.");
             tell(doneStatus, parts.join(" ") || "Those birds are already on your found birds.", true);
             foundBtn.hidden = true;
         });

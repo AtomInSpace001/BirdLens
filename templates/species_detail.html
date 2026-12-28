@@ -1013,24 +1013,31 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 }());
 </script>
 <script>
-// Found and Want to see: saved without reloading the page. The buttons come
-// back drawn by the server, from the same template the page used.
+// Found, Want to see and Photographed: saved without reloading the page. The
+// buttons come back drawn by the server, from the same template the page used.
 (function() {
     var status = document.getElementById("bird-lists-status");
     var SAID = {
         "found": "Added to the birds you've found.",
         "not-found": "Taken off the birds you've found.",
+        "photographed": "Added to the birds you've photographed.",
+        "not-photographed": "Taken off the birds you've photographed.",
         "save": "Added to the birds you want to see.",
         "unsave": "Taken off the birds you want to see."
     };
-    var foundBefore = null;   // the day it had, once taken off the found list: pressed again, it's put back
+    var AGAIN = { "save": "unsave", "unsave": "save", "found": "not-found", "not-found": "found",
+                  "photographed": "not-photographed", "not-photographed": "photographed" };
+    // The days it had, once taken off a list: pressed again, they're put back
+    var before = { found: null, photographed: null };
     function wire(pressed) {
         var box = document.getElementById("bird-lists");
-        box.querySelectorAll("input[data-today]").forEach(function(input) { input.value = foundBefore || LeBird.today(); });
+        box.querySelectorAll("input[data-today]").forEach(function(input) {
+            input.value = before[input.dataset.today] || LeBird.today();
+        });
         var form = box.querySelector("form");
         if (pressed) {   // back to the button that was pressed, which was redrawn
-            var again = { "save": "unsave", "unsave": "save", "found": "not-found", "not-found": "found" }[pressed];
-            box.querySelector('button[value="' + again + '"]').focus();
+            var again = box.querySelector('button[value="' + AGAIN[pressed] + '"]') || box.querySelector("button");
+            if (again) again.focus();
         }
         if (!form || !window.fetch) return;
         form.addEventListener("submit", function(e) {
@@ -1046,7 +1053,8 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
                                 headers: {"Accept": "application/json"}})
                 .then(LeBird.json)
                 .then(function(answer) {
-                    if (answer.was_found_on) foundBefore = answer.was_found_on;
+                    if (answer.was_found_on) before.found = answer.was_found_on;
+                    if (answer.was_photographed_on) before.photographed = answer.was_photographed_on;
                     box.outerHTML = answer.html;
                     wire(button.value);
                     status.classList.remove("is-error");

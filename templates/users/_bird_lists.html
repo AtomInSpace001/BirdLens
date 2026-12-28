@@ -1,26 +1,34 @@
 {% comment %}
-A bird page's list buttons: Mark as found, and Want to see. Pressing one again
-takes the bird off that list. Signed out, they lead to sign in and back.
-users.views.bird_update_view redraws this after each change, so the page and
-the update always agree.
+A bird page's list buttons: Mark as found, Want to see, and Mark as
+photographed, for a photo of it they're happy with (which marks it found too).
+Pressing one again takes the bird off that list. Signed out, they lead to sign
+in and back. users.views.bird_update_view redraws this after each change, so
+the page and the update always agree.
 Needs: scientific_name, common_name, my_bird (None when signed out), back.
 {% endcomment %}
 <div class="bird-lists" id="bird-lists">
 {% if my_bird is None %}
     <a class="list-btn" href="{% url 'account_login' %}?next={{ back|urlencode }}">{% icon "check" %}Mark as found</a>
     <a class="list-btn" href="{% url 'account_login' %}?next={{ back|urlencode }}">{% icon "bookmark" %}Want to see</a>
-    <p class="bird-lists-note">Sign in to keep lists of the birds you've found and want to see.</p>
+    <a class="list-btn" href="{% url 'account_login' %}?next={{ back|urlencode }}">{% icon "camera" %}Mark as photographed</a>
+    <p class="bird-lists-note">Sign in to keep lists of the birds you've found, photographed and want to see.</p>
 {% else %}
     <form method="post" action="{% url 'users:bird_update' scientific_name %}" class="bird-lists-form">
         {% csrf_token %}
         <input type="hidden" name="common_name" value="{{ common_name }}">
         <input type="hidden" name="next" value="{{ back }}">
-        <input type="hidden" name="found_on" value="" data-today>
+        <input type="hidden" name="found_on" value="" data-today="found">
+        <input type="hidden" name="photographed_on" value="" data-today="photographed">
         {% if my_bird.found %}
-        <button type="submit" name="action" value="not-found" class="list-btn is-found" aria-pressed="true" title="Press again to take it off the birds you've found">{% icon "check" %}Found on {{ my_bird.found_on_text }}</button>
+        <button type="submit" name="action" value="not-found" class="list-btn is-found" aria-pressed="true" title="Press again to take it off the birds you've found{% if my_bird.photographed %} and photographed{% endif %}">{% icon "check" %}Found on {{ my_bird.found_on_text }}</button>
         {% else %}
         <button type="submit" name="action" value="found" class="list-btn" aria-pressed="false">{% icon "check" %}Mark as found</button>
         <button type="submit" name="action" value="{% if my_bird.saved %}unsave{% else %}save{% endif %}" class="list-btn{% if my_bird.saved %} is-saved{% endif %}" aria-pressed="{% if my_bird.saved %}true{% else %}false{% endif %}">{% if my_bird.saved %}{% icon "bookmark-filled" %}{% else %}{% icon "bookmark" %}{% endif %}Want to see</button>
+        {% endif %}
+        {% if my_bird.photographed %}
+        <button type="submit" name="action" value="not-photographed" class="list-btn is-photographed" aria-pressed="true" title="Press again to take it off the birds you've photographed">{% icon "camera" %}Photographed on {{ my_bird.photographed_on_text }}</button>
+        {% else %}
+        <button type="submit" name="action" value="photographed" class="list-btn" aria-pressed="false" title="For a photo of it you're happy with">{% icon "camera" %}Mark as photographed</button>
         {% endif %}
     </form>
 {% endif %}

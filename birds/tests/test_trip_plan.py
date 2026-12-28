@@ -63,9 +63,9 @@ class PlanMixin:
             patch.start()
             self.addCleanup(patch.stop)
 
-    def plan(self, wanted=(), found=(), days=1, radius=10, lat=38.94, name="", trip_places=()):
+    def plan(self, wanted=(), done=(), days=1, radius=10, lat=38.94, name="", trip_places=()):
         return trip_plan.build_plan(lat, -74.96, radius, [DAY + timedelta(days=n) for n in range(days)],
-                                    {sci: NAMES[sci] for sci in wanted}, set(found), name, trip_places)
+                                    {sci: NAMES[sci] for sci in wanted}, set(done), name, trip_places)
 
 
 def common(birds):
@@ -85,8 +85,8 @@ class BirdsTests(PlanMixin, SimpleTestCase):
         self.assertEqual(plan["others"][0]["special"], "20 times the US average")
         self.assertEqual(plan["others"][0]["share"], "40%")
 
-    def test_birds_already_found_are_left_out(self):
-        self.assertEqual(common(self.plan(found=[WILLET])["others"]), ["American Robin", "Bald Eagle"])
+    def test_birds_already_photographed_are_left_out(self):
+        self.assertEqual(common(self.plan(done=[WILLET])["others"]), ["American Robin", "Bald Eagle"])
 
     def test_a_wanted_bird_that_is_hardly_reported_there_is_unlikely_whatever_its_score(self):
         plan = self.plan(wanted=[KNOT])

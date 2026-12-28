@@ -75,6 +75,8 @@ def account_view(request):
     birds = list(user.birds.all())
     found = sorted((b for b in birds if b.found), key=lambda b: (b.found_on, b.updated_at), reverse=True)
     saved = [b for b in birds if b.saved and not b.found]
+    # Found, and still waiting for a photo they're happy with
+    to_photograph = [b for b in found if not b.photographed]
     today = timezone.localdate()
     trips = list(user.trips.prefetch_related("shoots"))
     return render(request, "users/account.html", {
@@ -82,6 +84,10 @@ def account_view(request):
         # A long list shows its latest dozen; the rest open below them
         "found_first": found[:FOUND_SHOWN],
         "found_rest": found[FOUND_SHOWN:],
+        "photographed_count": sum(b.photographed for b in found),
+        "to_photograph": to_photograph,
+        "to_photograph_first": to_photograph[:FOUND_SHOWN],
+        "to_photograph_rest": to_photograph[FOUND_SHOWN:],
         "saved": saved,
         "upcoming_trips": [t for t in trips if t.last_day >= today],
         "past_trips": sorted((t for t in trips if t.last_day < today), key=lambda t: t.date, reverse=True),
@@ -124,35 +130,56 @@ def _found_date(raw: str) -> date:
     return day
 
 
+BIRD_ACTIONS = {"found", "not-found", "photographed", "not-photographed", "save", "unsave"}
+
+
+def _marked_day(request, field: str, had: date | None) -> date:
+    """The day a bird is marked found or photographed: the one posted, or the
+    earlier one it had when Photo ID asks to keep that (keep_earliest)."""
+    day = _found_date(request.POST.get(field) or request.POST.get("found_on", ""))
+    if request.POST.get("keep_earliest") and had and had < day:
+        return had
+    return day
+
+
 @require_POST
 def bird_update_view(request, scientific_name):
-    """Mark a bird found or not, saved or not. Forms come back to the page
-    they were on; fetch callers (Accept: application/json) get the new state,
-    and the bird page's buttons redrawn from the same template the page uses.
-    Taking a bird off the found list also answers with "was_found_on", the day
-    it had, so pressing the button again can put that day back."""
+    """Mark a bird found or not, photographed or not, saved or not. Forms come
+    back to the page they were on; fetch callers (Accept: application/json)
+    get the new state, and the bird page's buttons redrawn from the same
+    template the page uses. Taking a bird off a list also answers with the day
+    it had ("was_found_on", "was_photographed_on"), so pressing the button
+    again can put that day back.
+
+    Photographed means a photo of it they're happy with, so it means found by
+    then too: marking it photographed marks it found that day unless it was
+    found earlier, and taking it off the found list takes it off the
+    photographed one."""
     back = _next_url(request, reverse("birds:species_detail", args=[scientific_name]))
     if not request.user.is_authenticated:
         return _sign_in_first(request, back)
     action = request.POST.get("action", "")
-    if action not in {"found", "not-found", "save", "unsave"}:
+    if action not in BIRD_ACTIONS:
         return HttpResponseBadRequest("Unknown action")
     sci, common = _bird_names(scientific_name, request.POST.get("common_name", ""))
 
     entry = UserBird.objects.filter(user=request.user, scientific_name=sci).first()
     if entry is None:
         entry = UserBird(user=request.user, scientific_name=sci, common_name=common)
-    was_found_on = entry.found_on
+    was_found_on, was_photographed_on = entry.found_on, entry.photographed_on
     if action == "found":
-        day = _found_date(request.POST.get("found_on", ""))
         # Photo ID marks a bird found on the photo's day: an earlier find stays
-        if request.POST.get("keep_earliest") and entry.found_on and entry.found_on < day:
-            day = entry.found_on
-        entry.found_on = day
+        entry.found_on = _marked_day(request, "found_on", entry.found_on)
+    elif action == "photographed":
+        entry.photographed_on = _marked_day(request, "photographed_on", entry.photographed_on)
     elif action == "not-found":
-        entry.found_on = None
+        entry.found_on = entry.photographed_on = None
+    elif action == "not-photographed":
+        entry.photographed_on = None
     else:
         entry.saved = action == "save"
+    if entry.photographed_on and (entry.found_on is None or entry.found_on > entry.photographed_on):
+        entry.found_on = entry.photographed_on
 
     if entry.found_on is None and not entry.saved:
         if entry.pk:
@@ -168,6 +195,8 @@ def bird_update_view(request, scientific_name):
         }, request=request)
         if action == "not-found" and was_found_on:
             state["was_found_on"] = was_found_on.isoformat()
+        if action in {"not-found", "not-photographed"} and was_photographed_on:
+            state["was_photographed_on"] = was_photographed_on.isoformat()
         return _no_store(JsonResponse({**state, "html": html}))
     return redirect(back)
 
@@ -178,10 +207,13 @@ MAX_BIRDS_AT_ONCE = 1500   # more than the US list holds
 @require_POST
 def birds_found_view(request):
     """Mark many birds found at once, each on its own day: Photo ID's folder
-    sort sends {"birds": [{"sci", "common", "found_on"}]} for the birds in the
-    photos it sorted. A bird already found keeps the earlier of its two days,
-    and a name that isn't a bird is skipped. Answers with how many were new, got
-    an earlier day or kept the one they had, and each bird's day now."""
+    sort sends {"birds": [{"sci", "common", "found_on", "photographed"}]} for
+    the birds in the photos it sorted, "photographed" true for those the
+    person is happy with a photo of. A bird already found keeps the earlier of
+    its two days, as does one already photographed, and a name that isn't a
+    bird is skipped. Answers with how many were new, got an earlier day or kept
+    the one they had, how many are newly photographed, and each bird's found
+    day now."""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Sign in to keep lists."}, status=401)
     try:
@@ -192,6 +224,7 @@ def birds_found_view(request):
         return JsonResponse({"error": 'Send {"birds": [...]} with 1 to 1,500 birds.'}, status=400)
 
     days: dict[str, tuple[str, date]] = {}
+    photographed: dict[str, date] = {}   # the earliest day of a photo they're happy with
     for bird in birds:
         if not isinstance(bird, dict):
             return JsonResponse({"error": "Each bird is an object."}, status=400)
@@ -202,41 +235,48 @@ def birds_found_view(request):
         day = _found_date(str(bird.get("found_on", "")))
         if sci not in days or day < days[sci][1]:
             days[sci] = (common, day)
+        if bird.get("photographed") is True and (sci not in photographed or day < photographed[sci]):
+            photographed[sci] = day
 
-    added = earlier = kept = 0
+    added = earlier = kept = newly_photographed = 0
     found_on = {}
     existing = {b.scientific_name: b for b in UserBird.objects.filter(user=request.user, scientific_name__in=days)}
     for sci, (common, day) in days.items():
-        entry = existing.get(sci)
-        if entry is None:
-            UserBird.objects.create(user=request.user, scientific_name=sci, common_name=common, found_on=day)
-            added += 1
-        elif entry.found_on is None:   # saved to see, and now found
+        entry = existing.get(sci) or UserBird(user=request.user, scientific_name=sci, common_name=common)
+        had = (entry.found_on, entry.photographed_on)
+        if entry.found_on is None:   # new, or saved to see and now found
             entry.found_on = day
-            entry.save(update_fields=["found_on", "updated_at"])
             added += 1
         elif day < entry.found_on:
             entry.found_on = day
-            entry.save(update_fields=["found_on", "updated_at"])
             earlier += 1
         else:
             kept += 1
-            day = entry.found_on
-        found_on[sci] = day.isoformat()
-    return _no_store(JsonResponse({"added": added, "earlier": earlier, "kept": kept, "found_on": found_on}))
+        if sci in photographed:
+            newly_photographed += entry.photographed_on is None
+            if entry.photographed_on is None or photographed[sci] < entry.photographed_on:
+                entry.photographed_on = photographed[sci]
+        if entry.photographed_on and entry.found_on > entry.photographed_on:
+            entry.found_on = entry.photographed_on
+        if entry.pk is None or (entry.found_on, entry.photographed_on) != had:
+            entry.save()
+        found_on[sci] = entry.found_on.isoformat()
+    return _no_store(JsonResponse({"added": added, "earlier": earlier, "kept": kept,
+                                   "photographed": newly_photographed, "found_on": found_on}))
 
 
 @require_GET
 def my_birds_view(request):
-    """The scientific names of the birds this person has found and saved,
-    for marking cards on pages that are built in the browser."""
+    """The scientific names of the birds this person has found, saved and
+    photographed, for marking cards on pages that are built in the browser."""
     if not request.user.is_authenticated:
-        return _no_store(JsonResponse({"signed_in": False, "found": [], "saved": []}))
-    rows = request.user.birds.values_list("scientific_name", "found_on", "saved")
+        return _no_store(JsonResponse({"signed_in": False, "found": [], "saved": [], "photographed": []}))
+    rows = request.user.birds.values_list("scientific_name", "found_on", "saved", "photographed_on")
     return _no_store(JsonResponse({
         "signed_in": True,
-        "found": sorted(sci for sci, found_on, _ in rows if found_on),
-        "saved": sorted(sci for sci, found_on, saved in rows if saved and not found_on),
+        "found": sorted(sci for sci, found_on, _, _ in rows if found_on),
+        "saved": sorted(sci for sci, found_on, saved, _ in rows if saved and not found_on),
+        "photographed": sorted(sci for sci, _, _, photographed_on in rows if photographed_on),
     }))
 
 
@@ -369,8 +409,12 @@ def trip_view(request, trip_id):
         "birdUrl": reverse("birds:species_detail", args=["SCI"]),
         "markUrl": reverse("users:bird_update", args=["SCI"]),
         "signInUrl": f"{reverse('account_login')}?{urlencode({'next': trip.url})}",
+        # Every bird they've found: the plan keeps those still to photograph, marked,
+        # and "Found on this trip" lists those found on its days
         "found": {b.scientific_name: {"common": b.common_name, "day": b.found_on.isoformat()}
-                  for b in request.user.birds.filter(found_on__range=(trip.date, trip.last_day))},
+                  for b in request.user.birds.filter(found_on__isnull=False)},
+        "photographed": sorted(request.user.birds.filter(photographed_on__isnull=False)
+                               .values_list("scientific_name", flat=True)),
     }
     if photo_id:
         config |= {"findUrl": reverse("photo_id:find"), "identifyUrl": reverse("photo_id:identify_photo"),
@@ -393,14 +437,14 @@ def trip_view(request, trip_id):
 PLAN_SECONDS = 15   # under the 20 s a trip's worker (js/trip-worker.js) waits for its plan
 
 
-def _plan_for(shoot, wanted, found, trip_places):
-    return build_plan(shoot.lat, shoot.lon, shoot.radius, shoot.days, wanted, found, shoot.place_name, trip_places)
+def _plan_for(shoot, wanted, done, trip_places):
+    return build_plan(shoot.lat, shoot.lon, shoot.radius, shoot.days, wanted, done, shoot.place_name, trip_places)
 
 
-def _shoot_plan(shoot, wanted, found, trip_places):
+def _shoot_plan(shoot, wanted, done, trip_places):
     """_plan_for in a thread of its own."""
     try:
-        return _plan_for(shoot, wanted, found, trip_places)
+        return _plan_for(shoot, wanted, done, trip_places)
     finally:
         connection.close()   # this thread's own, opened by the caches
 
@@ -419,20 +463,25 @@ def _planner_url(place, shoot) -> str:
 def trip_plan_view(request, trip_id):
     """The trip's birds, places and days, shoot by shoot, as a piece of HTML for its page."""
     trip = get_object_or_404(request.user.trips, pk=trip_id)
-    wanted, found = {}, set()
+    wanted, done = {}, set()
+
+    def elsewhen(day):
+        return day and not trip.date <= day <= trip.last_day
+
     for bird in request.user.birds.all():
-        # Birds found on this trip stay in its plan, marked
-        if bird.found_on and not trip.date <= bird.found_on <= trip.last_day:
-            found.add(bird.scientific_name)
-        elif bird.saved:
+        # Birds photographed before are left out. Those found but not photographed
+        # stay in, marked, as do those photographed on this trip.
+        if elsewhen(bird.photographed_on):
+            done.add(bird.scientific_name)
+        elif bird.saved and not elsewhen(bird.found_on):
             wanted[bird.scientific_name] = bird.common_name
     shoots = list(trip.shoots.all())
     # The places the trip goes to already, so none is suggested again
     trip_places = [(s.place_name, s.lat, s.lon) for s in shoots]
     if len(shoots) == 1:
-        plans = {0: _plan_for(shoots[0], wanted, found, trip_places)}
+        plans = {0: _plan_for(shoots[0], wanted, done, trip_places)}
     else:
-        plans = run_all({i: (lambda s=s: _shoot_plan(s, wanted, found, trip_places)) for i, s in enumerate(shoots)},
+        plans = run_all({i: (lambda s=s: _shoot_plan(s, wanted, done, trip_places)) for i, s in enumerate(shoots)},
                         timeout=PLAN_SECONDS)
     over = trip.last_day < timezone.localdate()
     parts = []

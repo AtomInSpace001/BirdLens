@@ -92,11 +92,17 @@ class TripPageTests(TripPageMixin, TestCase):
         self.client.logout()
         self.assertRedirects(self.client.get(self.trip.url), f"/accounts/login/?next={self.trip.url}")
 
-    def test_lists_the_birds_found_on_its_days(self):
+    def test_knows_every_bird_found_and_photographed(self):
+        # Its cards mark them all; "Found on this trip" (js/trip.js) lists those found on its days
         for sci, day in ((EAGLE, "2027-05-13"), (WILLET, "2027-05-14"), (KNOT, "2027-05-16")):
-            UserBird.objects.create(user=self.user, scientific_name=sci, common_name=sci, found_on=day)
-        self.assertEqual(self.config(self.client.get(self.trip.url))["found"],
-                         {WILLET: {"common": WILLET, "day": "2027-05-14"}, KNOT: {"common": KNOT, "day": "2027-05-16"}})
+            UserBird.objects.create(user=self.user, scientific_name=sci, common_name=sci, found_on=day,
+                                    photographed_on=day if sci == KNOT else None)
+        UserBird.objects.create(user=self.user, scientific_name="Pandion haliaetus", common_name="Osprey", saved=True)
+        config = self.config(self.client.get(self.trip.url))
+        self.assertEqual(config["found"], {EAGLE: {"common": EAGLE, "day": "2027-05-13"},
+                                           WILLET: {"common": WILLET, "day": "2027-05-14"},
+                                           KNOT: {"common": KNOT, "day": "2027-05-16"}})
+        self.assertEqual(config["photographed"], [KNOT])
 
     def test_a_trip_thats_over_starts_with_what_was_found(self):
         today = timezone.localdate()
@@ -140,16 +146,21 @@ class TripPlanTests(TripPageMixin, TestCase):
                       "A beanbag", "Face west.", "Face east.", "Expect ISO 1600."):
             self.assertContains(response, words)
 
-    def test_plans_for_wanted_birds_and_leaves_out_those_found_before(self):
-        UserBird.objects.create(user=self.user, scientific_name=WILLET, common_name="Willet", saved=True)
-        UserBird.objects.create(user=self.user, scientific_name=EAGLE, common_name="Bald Eagle", found_on="2026-01-01")
-        # Found on the trip itself: still in its plan, marked
-        UserBird.objects.create(user=self.user, scientific_name=KNOT, common_name="Red Knot", saved=True, found_on="2027-05-15")
+    def test_plans_for_wanted_birds_and_leaves_out_those_photographed_before(self):
+        def bird(sci, **lists):
+            UserBird.objects.create(user=self.user, scientific_name=sci, common_name=sci, **lists)
+        bird(WILLET, saved=True)
+        # Found before, but no photo yet: still a bird to go for, though no longer one to see
+        bird(EAGLE, found_on="2026-01-01", saved=True)
+        bird("Pandion haliaetus", found_on="2026-01-01", photographed_on="2026-02-01")   # done
+        # Found, and photographed, on the trip itself: still in its plan, marked
+        bird(KNOT, saved=True, found_on="2027-05-15")
+        bird("Haematopus palliatus", found_on="2027-05-15", photographed_on="2027-05-15")
         self.get()
-        lat, lon, radius, days, wanted, found, name, trip_places = self.asked
+        lat, lon, radius, days, wanted, done, name, trip_places = self.asked
         self.assertEqual(days, [date(2027, 5, 14), date(2027, 5, 15), date(2027, 5, 16)])
-        self.assertEqual(wanted, {WILLET: "Willet", KNOT: "Red Knot"})
-        self.assertEqual(found, {EAGLE})
+        self.assertEqual(wanted, {WILLET: WILLET, KNOT: KNOT})
+        self.assertEqual(done, {"Pandion haliaetus"})
 
     def test_folds_the_rest_of_a_long_list_and_names_the_unlikely(self):
         response = self.get(more_wanted=[bird(KNOT, "Red Knot")], unlikely=[{"sci": EAGLE, "common": "Bald Eagle"}])

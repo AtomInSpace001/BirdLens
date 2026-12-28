@@ -83,7 +83,7 @@ from core.dates import date_range, iso_week, long_date, month_day
 from core.geo import KM_PER_MILE, distance_km, on_map
 from core.limits import limited
 from core.lookups import ServiceBusy, ask, run_all
-from users.lists import found_and_saved, state_for
+from users.lists import my_lists, state_for
 from users.models import Shoot, Trip, UserBird
 from sightings.services.local_rates import (
     MIN_WEEK_CHECKLISTS,
@@ -1172,8 +1172,8 @@ MAP_SEARCH_SHOWN = 8      # birds the Migration page's search lists
 def _bird_rows(birds, shares: dict, week: int | None = None, user=None) -> list[dict]:
     """What a list row shows for each bird: its names, family and group,
     how commonly it's reported, links to its page and migration map, and,
-    for someone signed in, whether they've found it or want to see it."""
-    found, saved = found_and_saved(user) if user is not None else (set(), set())
+    for someone signed in, whether they've found or photographed it, or want to see it."""
+    found, saved, photographed = my_lists(user) if user is not None else (set(), set(), set())
     rows = []
     for bird in birds:
         share = national_share(bird, shares)
@@ -1190,6 +1190,7 @@ def _bird_rows(birds, shares: dict, week: int | None = None, user=None) -> list[
             "map_url": map_url,
             "found": bird.scientific_name in found,
             "saved": bird.scientific_name in saved,
+            "photographed": bird.scientific_name in photographed,
         })
     return rows
 

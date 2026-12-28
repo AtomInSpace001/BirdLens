@@ -1728,8 +1728,9 @@ input[type=range] { accent-color: var(--accent); }
 .trip-bird:is(:hover, :has(:focus-visible)) { border-color: var(--line); background: var(--surface-2); }
 .trip-bird.is-found { border-color: rgba(181, 214, 143, .45); }
 .trip-bird.is-found:is(:hover, :has(:focus-visible)) { border-color: var(--moss); }
-.trip-bird :is(.trip-found-mark, .trip-want-mark), .trip-bird.is-found .trip-want { display: none; }   /* over .tile-mark's own */
-.trip-bird.is-found .trip-found-mark, .trip-bird.is-wanted:not(.is-found) .trip-want-mark { display: inline-flex; }
+.trip-bird :is(.trip-found-mark, .trip-want-mark, .trip-photographed-mark), .trip-bird.is-found .trip-want { display: none; }   /* over .tile-mark's own */
+.trip-bird.is-found:not(.is-photographed) .trip-found-mark, .trip-bird.is-wanted:not(.is-found) .trip-want-mark,
+.trip-bird.is-photographed .trip-photographed-mark { display: inline-flex; }
 .trip-want-on, .trip-want-off { display: contents; }   /* the icon is the button's own */
 .trip-want:not(.is-saved) .trip-want-on, .trip-want.is-saved .trip-want-off { display: none; }
 /* No pointer to rest on a phone, and it's there the trip is used: the buttons show outright */
@@ -1828,6 +1829,7 @@ input[type=range] { accent-color: var(--accent); }
 .list-btn.is-saved { border-color: var(--accent); color: var(--accent); }
 .list-btn.is-saved:hover { color: var(--accent-hover); }
 .list-btn.is-found { border-color: var(--moss); color: var(--moss); }
+.list-btn.is-photographed { border-color: var(--blue-light); color: var(--blue-light); }
 .list-btn[disabled] { opacity: .65; cursor: progress; }
 .found-status {
     display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 18px;
@@ -1835,6 +1837,7 @@ input[type=range] { accent-color: var(--accent); }
     font-size: 15px; font-weight: 600;
 }
 .found-status svg { width: 16px; height: 16px; flex: none; }
+.found-status.is-photographed { box-shadow: inset 0 0 0 1px var(--blue-light); color: var(--blue-light); }
 .bird-lists-note { flex-basis: 100%; font-size: 14px; color: var(--ink-2); }
 .bird-lists-status { text-align: left; color: var(--ink-2); min-height: 0; margin-top: 8px; font-size: 14px; }
 .bird-lists-status:empty { display: none; }
@@ -1846,6 +1849,10 @@ input[type=range] { accent-color: var(--accent); }
 .tag-found { color: var(--moss); background: transparent; box-shadow: inset 0 0 0 1px var(--moss); }
 .tag-found svg { width: 12px; height: 12px; }
 .tag-want { color: var(--accent); background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+.tag-photographed { display: inline-flex; align-items: center; gap: 4px; color: var(--blue-light); background: transparent;
+                    box-shadow: inset 0 0 0 1px var(--blue-light); }
+.tag-photographed svg { width: 12px; height: 12px; flex: none; }
+.my-bird-when .tag-photographed { margin-left: 6px; vertical-align: 1px; }
 
 /* Results: found birds carry a check on their photo and a moss edge */
 .tile.is-found { border-color: rgba(181, 214, 143, .45); }
@@ -1859,6 +1866,7 @@ input[type=range] { accent-color: var(--accent); }
 .tile-mark svg { width: 14px; height: 14px; flex: none; }
 .tile-found { color: var(--moss); }
 .tile-want { color: var(--accent); }
+.tile-photographed { color: var(--blue-light); }
 .found-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; color: var(--ink-2); }
 
 /* Results: Create trip and Add to trip */
@@ -2199,6 +2207,8 @@ input[type=range] { accent-color: var(--accent); }
 .pid-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1.15; }
 .pid-group-head a { color: var(--ink); text-decoration: none; }
 .pid-group-head a:hover { color: var(--accent-hover); text-decoration: underline; }
+.pid-group-happy { display: inline-flex; align-items: center; gap: 8px; width: fit-content; color: var(--ink-2); cursor: pointer; }
+.pid-group-happy input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue-light); }
 .pid-group-count { font-family: var(--mono); font-size: 13px; letter-spacing: .02em; color: var(--ink-2); }
 .pid-tiles { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .pid-tile { display: grid; gap: 6px; align-content: start; min-width: 0; padding: 8px; background: var(--surface); border-radius: var(--r-tile); }

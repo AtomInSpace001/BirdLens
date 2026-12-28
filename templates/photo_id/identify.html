@@ -478,20 +478,25 @@
             "Not your bird? Tap another box, draw one closely around the bird, or try a sharper photo where the bird is larger."));
     }
 
-    // "This is my bird": marks it found on the photo's day (an earlier find
-    // stays). Signed out, the list ends with one sign-in link instead.
+    // "Found it" marks the bird found on the photo's day, and "Happy with this
+    // photo" marks it photographed (and so found) then; an earlier day stays.
+    // Signed out, the list ends with one sign-in link instead.
     function foundButton(g) {
         var wrap = el("div", "pid-found");
         if (!SIGNED_IN) return wrap;
-        var btn = el("button", "list-btn", "This is my bird");
-        btn.type = "button";
+        var found = el("button", "list-btn", "Found it"), happy = el("button", "list-btn", "Happy with this photo");
+        found.type = happy.type = "button";
+        found.insertAdjacentHTML("afterbegin", '{% icon "check" %}');
+        happy.insertAdjacentHTML("afterbegin", '{% icon "camera" %}');
+        happy.title = "Marks it photographed, and found too";
         var note = el("span", "form-status");
-        btn.addEventListener("click", function () {
-            btn.disabled = true;
+        function mark(btn, action) {
+            found.disabled = happy.disabled = true;
             LeBird.busy(btn, true);
             note.textContent = "";
             var day = dateInput.value || LeBird.today();
-            var body = new URLSearchParams({action: "found", common_name: g.common, found_on: day, keep_earliest: "1"});
+            var body = new URLSearchParams({action: action, common_name: g.common, found_on: day,
+                                            photographed_on: day, keep_earliest: "1"});
             fetch(BIRD_URL.replace("SCI", encodeURIComponent(g.sci)), {
                 method: "POST", body: body, credentials: "same-origin",
                 headers: {"X-CSRFToken": csrf, "Accept": "application/json"},
@@ -499,18 +504,31 @@
                 if (!r.ok) throw new Error();
                 return r.json();
             }).then(function (s) {
+                LeBird.busy(btn, false);
                 wrap.innerHTML = "";
-                wrap.appendChild(el("span", "found-status", s.found_on && s.found_on !== day
+                if (action === "photographed") {
+                    wrap.appendChild(el("span", "found-status is-photographed", s.photographed_on !== day
+                        ? "Already on your photographed birds, from " + s.photographed_on_text
+                        : "Added to your photographed birds, on " + s.photographed_on_text));
+                    return;
+                }
+                wrap.appendChild(el("span", "found-status", s.found_on !== day
                     ? "Already on your found birds, from " + s.found_on_text
                     : "Added to your found birds, on " + s.found_on_text));
+                // Found, and the photo may still be one to keep
+                if (!s.photographed) {
+                    happy.disabled = false;
+                    wrap.append(happy, note);
+                }
             }).catch(function () {
-                btn.disabled = false;
+                found.disabled = happy.disabled = false;
                 LeBird.busy(btn, false);
                 note.textContent = "That didn't save. Try again.";
             });
-        });
-        wrap.appendChild(btn);
-        wrap.appendChild(note);
+        }
+        found.addEventListener("click", function () { mark(found, "found"); });
+        happy.addEventListener("click", function () { mark(happy, "photographed"); });
+        wrap.append(found, happy, note);
         return wrap;
     }
 

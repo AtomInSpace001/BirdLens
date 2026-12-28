@@ -184,13 +184,16 @@ class Shoot(_Days, models.Model):
 
 
 class UserBird(models.Model):
-    """A bird on someone's lists: found (with the day they found it) and/or
-    saved to see later. A row with neither is deleted."""
+    """A bird on someone's lists: found (with the day they found it),
+    photographed (the day they got a photo of it they're happy with, which
+    means found by then too), and/or saved to see later. A row with none of
+    them is deleted."""
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="birds")
     scientific_name = models.CharField(max_length=120)
     common_name = models.CharField(max_length=120)
     found_on = models.DateField(null=True, blank=True)
+    photographed_on = models.DateField(null=True, blank=True)
     saved = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -207,3 +210,7 @@ class UserBird(models.Model):
     @property
     def found(self) -> bool:
         return self.found_on is not None
+
+    @property
+    def photographed(self) -> bool:
+        return self.photographed_on is not None
