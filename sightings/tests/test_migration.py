@@ -1,6 +1,7 @@
 """A bird's year across the lower 48 for its migration map (sightings.services.migration),
 read from small rates20/denom20 parquet files written per test."""
 import csv
+import os
 from unittest import mock
 
 import duckdb
@@ -395,6 +396,15 @@ class EveryBirdTests(MigrationTestCase):
     def test_the_sums_are_kept_beside_the_data_for_next_time(self):
         first = get_all_paths(2026)
         self.assertEqual(len(self.kept()), 1)
+        self.forget()
+        with mock.patch.object(migration, "_work_out_sums") as work_out:
+            self.assertEqual(get_all_paths(2026), first)
+        work_out.assert_not_called()
+
+    def test_a_copy_of_the_folder_on_another_computer_keeps_them_too(self):
+        first = get_all_paths(2026)
+        for file in self.data_dir.iterdir():
+            os.utime(file, (1, 1))
         self.forget()
         with mock.patch.object(migration, "_work_out_sums") as work_out:
             self.assertEqual(get_all_paths(2026), first)

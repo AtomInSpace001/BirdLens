@@ -125,7 +125,7 @@ def _checklists_by_block() -> dict:
 
 def _reports_by_block(names: list[str]) -> dict:
     """{(wk, bx, by): checklists reporting the bird}."""
-    return _sum_by_block("detections", local_rates._rates_file(), names)
+    return _sum_by_block("detections", local_rates._rates_file("birds"), names)
 
 
 def get_migration(names, year: int | None = None) -> dict | None:
@@ -315,14 +315,22 @@ def _direction(start, end) -> str:
 
 def _sums_file() -> Path:
     """Where every bird's flyway sums are kept between runs: beside the data,
-    named for the data files and the settings that shape the sums, so new
-    data or a change here starts afresh."""
-    sources = [Path(local_rates._rates_file()), Path(local_rates._denom_file())]
+    named for what's in the data files and the settings that shape the sums, so
+    new data or a change here starts afresh, and a copy of the folder doesn't."""
+    sources = [Path(local_rates._rates_file("birds")), Path(local_rates._denom_file())]
     key = repr((
-        [(f.stat().st_size, f.stat().st_mtime_ns) for f in sources],
+        [_fingerprint(file) for file in sources],
         BLOCK_CELLS, MIN_BLOCK_CHECKLISTS, MIN_BLOCK_REPORTS, MIN_BLOCK_SHARE, FLYWAYS,
     ))
     return sources[0].with_name(f"migration-sums-{hashlib.sha1(key.encode()).hexdigest()[:12]}.parquet")
+
+
+def _fingerprint(file: Path) -> tuple[int, str]:
+    """A data file's size and its end, where parquet says what each part of it holds."""
+    with open(file, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        f.seek(max(0, size - 65536))
+        return size, hashlib.sha1(f.read()).hexdigest()
 
 
 def _sums_for_every_bird() -> dict:
@@ -376,7 +384,7 @@ def _work_out_sums(con, saved: Path) -> list[tuple]:
             FROM shares JOIN blocks USING (bx, by_)
             GROUP BY ALL
         """,
-        [local_rates._rates_file(), local_rates._denom_file()],
+        [local_rates._rates_file("birds"), local_rates._denom_file()],
     )
     # Keep it for next time, replacing sums from older data or settings.
     # Written under a name of its own first, so a reader never sees half a file.

@@ -46,7 +46,7 @@ def get_hotspot_rates(names, wk: int) -> dict[str, dict] | None:
             found = dict(con.execute(
                 f"""SELECT "LOCALITY ID", SUM(detections)::BIGINT FROM read_parquet(?)
                     WHERE wk = ? AND species IN ({", ".join("?" * len(names))}) GROUP BY 1""",
-                [data_file(RATES_FILE), wk, *names]).fetchall())
+                [data_file(RATES_FILE, "birds"), wk, *names]).fetchall())
     except Exception:
         return None
     result = {loc: {"checklists": int(n), "detections": int(found.get(loc) or 0)} for loc, n in totals}
@@ -72,7 +72,7 @@ def get_rates_at(loc_ids, names, wk: int) -> tuple[dict[str, int], dict[tuple[st
             rows = con.execute(
                 f"""SELECT "LOCALITY ID", species, SUM(detections)::BIGINT FROM read_parquet(?)
                     WHERE wk = ? AND {here} AND species IN ({", ".join("?" * len(names))}) GROUP BY 1, 2""",
-                [data_file(RATES_FILE), wk, *loc_ids, *names]).fetchall()
+                [data_file(RATES_FILE, "places"), wk, *loc_ids, *names]).fetchall()
     except duckdb.Error as exc:
         logger.warning("Couldn't read the birds at a trip's hotspots: %s", exc)
         return None
@@ -102,7 +102,7 @@ def get_group_counts(loc_ids, group_of: dict[str, tuple[str, str]], wk: int) -> 
             reported = con.execute(
                 f"""SELECT "LOCALITY ID", species, COALESCE(SUM(detections) FILTER (WHERE wk = ?), 0)::BIGINT
                     FROM read_parquet(?) WHERE {here} AND detections > 0 GROUP BY 1, 2""",
-                [wk, data_file(RATES_FILE), *loc_ids]).fetchall()
+                [wk, data_file(RATES_FILE, "places"), *loc_ids]).fetchall()
     except duckdb.Error as exc:
         logger.warning("Couldn't count the species groups at hotspots: %s", exc)
         return None

@@ -37,6 +37,7 @@ Optional keys and data (see [.env.example](.env.example) for every setting):
   - `hotspot_names.parquet` (optional, about 0.5 MB) names those hotspots, so a bird's page without a place can say where in the US it's likeliest and when (Where to go). Build it after copying the hotspot files: `EBIRD_API_KEY=<your key> python scripts/build_hotspot_names.py`. It asks eBird once for its list of US hotspots and keeps the ones in `denom_hs.parquet`. Run it again now and then, since eBird renames and merges hotspots. It is eBird data, so it stays out of the repository too. Without it, the page leaves Where to go out, and place suggestions leave hotspots out.
   - `photo_id/` (optional, about 235 MB) holds the Photo ID models. Build it with `scripts/build_photo_id.py`, as [Photo ID](#photo-id) explains. Without it, the Photo ID pages say it isn't set up.
   - `sounds/` (optional, about 600 MB) holds LeBird's own recordings, three a bird with two spectrograms each. Build it with `scripts/build_sounds.py`, as [Bird sounds](#bird-sounds) explains. Without it, or for a bird it doesn't have, sounds come from xeno-canto or iNaturalist as they're asked for.
+  - `python manage.py sort_data` writes sorted copies of `rates20.parquet` and `rates_hs.parquet` beside them, about 300 MB in all. With them a bird's page reads about 20 MB instead of 800, which a small server needs. Run it again when either file changes; until then, LeBird reads the file itself.
 
 ## Tests
 ```sh

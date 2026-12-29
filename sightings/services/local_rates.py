@@ -74,13 +74,31 @@ def keep(cache: dict, key, value, limit: int):
     return value
 
 
-def data_file(name: str) -> str:
-    """The path of one of the local eBird data files."""
-    return str(Path(settings.BIRDLENS_DATA_DIR) / name)
+def data_file(name: str, by: str = "") -> str:
+    """The path of one of the local eBird data files.
+
+    by: "birds" or "places", for the file's copy sorted that way (manage.py
+    sort_data). A page finds its rows there in a few MB, where the file itself
+    takes up to 300 MB of reading. It's the file itself where there's no copy, or
+    only one made from an older file."""
+    file = Path(settings.BIRDLENS_DATA_DIR) / name
+    if by:
+        copy = file.with_stem(f"{file.stem}_{by}")
+        made = _last_changed(copy)
+        if made and made >= _last_changed(file):
+            return str(copy)
+    return str(file)
 
 
-def _rates_file() -> str:
-    return data_file("rates20.parquet")
+def _last_changed(file: Path) -> int:
+    try:
+        return file.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _rates_file(by: str) -> str:
+    return data_file("rates20.parquet", by)
 
 
 def _denom_file() -> str:
@@ -183,7 +201,7 @@ def _local_survey(
                 WHERE {where}
                 GROUP BY species
                 """,
-                [_rates_file(), *bounds],
+                [_rates_file("places"), *bounds],
             ).fetchall()
     except Exception:
         return None
@@ -240,7 +258,7 @@ def get_local_year(lat: float, lon: float, radius_km: float, names) -> list[dict
                 WHERE species IN ({", ".join("?" * len(names))}) AND {where}
                 GROUP BY cx, cy, wk
                 """,
-                [_rates_file(), *names, *_bounds(cells)],
+                [_rates_file("birds"), *names, *_bounds(cells)],
             ).fetchall()
     except Exception:
         return None
@@ -339,7 +357,7 @@ def get_local_squares(lat: float, lon: float, names, wk: int, extent_km: float =
             found = {(cx, cy): n for cx, cy, n in con.execute(
                 f"""SELECT cx, cy, SUM(detections)::BIGINT FROM read_parquet(?)
                     WHERE species IN ({", ".join("?" * len(names))}) AND {where} GROUP BY cx, cy""",
-                [_rates_file(), *names, *box]).fetchall()}
+                [_rates_file("birds"), *names, *box]).fetchall()}
     except Exception:
         return None
     squares = []
@@ -366,7 +384,7 @@ def _tracked_species() -> frozenset[str]:
     global _species
     if _species is None:
         with duckdb.connect() as con:
-            rows = con.execute("SELECT DISTINCT species FROM read_parquet(?)", [_rates_file()]).fetchall()
+            rows = con.execute("SELECT DISTINCT species FROM read_parquet(?)", [_rates_file("birds")]).fetchall()
         _species = frozenset(species for (species,) in rows if species)
     return _species
 
@@ -388,7 +406,7 @@ def get_national_shares() -> dict[str, float]:
                 ).fetchone()[0]
                 rows = con.execute(
                     "SELECT species, SUM(detections)::BIGINT FROM read_parquet(?) GROUP BY species",
-                    [_rates_file()],
+                    [_rates_file("birds")],
                 ).fetchall()
         except Exception:
             return {}
@@ -486,10 +504,10 @@ def get_area_rates(
             detections = con.execute(
                 f"""SELECT cx, cy, species, SUM(detections)::BIGINT FROM read_parquet(?)
                     WHERE wk = ? AND {box} GROUP BY cx, cy, species""",
-                [_rates_file(), wk, *_bounds(cells)]).fetchall()
+                [_rates_file("places"), wk, *_bounds(cells)]).fetchall()
             ever = con.execute(
                 f"SELECT DISTINCT cx, cy, species FROM read_parquet(?) WHERE {box} AND detections > 0",
-                [_rates_file(), *_bounds(own)]).fetchall()
+                [_rates_file("places"), *_bounds(own)]).fetchall()
         found: dict[str, int] = {}
         found_here: dict[str, int] = {}
         for cx, cy, species, n in detections:

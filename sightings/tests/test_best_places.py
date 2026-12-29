@@ -61,6 +61,8 @@ class FilesMixin(DataFolderMixin):
         write_parquet(
             self.data_dir / bp.RATES_FILE,
             'species VARCHAR, "LOCALITY ID" VARCHAR, wk INTEGER, detections BIGINT, checklists BIGINT', rows)
+        write_parquet(self.data_dir / bp.DENOM_FILE, '"LOCALITY ID" VARCHAR, wk BIGINT, checklists BIGINT',
+                      sorted({(spot, wk, checklists) for _, spot, wk, _, checklists in rows}))
 
     def write_names(self, rows):
         write_parquet(

@@ -22,7 +22,7 @@ import duckdb
 from core.geo import STATES, distance_km
 from core.lookups import LookupCache
 
-from .hotspot_rates import MIN_CHECKLISTS, RATES_FILE
+from .hotspot_rates import DENOM_FILE, MIN_CHECKLISTS, RATES_FILE
 from .local_rates import covered_names, data_file
 
 NAMES_FILE = "hotspot_names.parquet"
@@ -95,10 +95,10 @@ def rank_hotspots(names) -> list[dict] | None:
         return None
     with duckdb.connect() as con:
         rows = con.execute(
-            f"""SELECT "LOCALITY ID", wk, SUM(detections)::BIGINT, MAX(checklists)::BIGINT
-                FROM read_parquet(?) WHERE species IN ({", ".join("?" * len(names))})
-                GROUP BY 1, 2 HAVING MAX(checklists) >= ?""",
-            [data_file(RATES_FILE), *names, MIN_CHECKLISTS],
+            f"""SELECT "LOCALITY ID", wk, SUM(r.detections)::BIGINT, MAX(d.checklists)::BIGINT
+                FROM read_parquet(?) r JOIN read_parquet(?) d USING ("LOCALITY ID", wk)
+                WHERE r.species IN ({", ".join("?" * len(names))}) AND d.checklists >= ? GROUP BY 1, 2""",
+            [data_file(RATES_FILE, "birds"), data_file(DENOM_FILE), *names, MIN_CHECKLISTS],
         ).fetchall()
     by_hotspot: dict[str, dict[int, tuple[int, int]]] = {}
     for loc, wk, d, n in rows:
@@ -153,7 +153,7 @@ def places_available(names) -> bool:
     one the data measures, and the hotspot and names files are there. Only
     looks at the files, so a page can ask before offering the places."""
     return bool(covered_names(names)) and all(
-        Path(data_file(name)).is_file() for name in (RATES_FILE, NAMES_FILE))
+        Path(file).is_file() for file in (data_file(RATES_FILE, "birds"), data_file(DENOM_FILE), data_file(NAMES_FILE)))
 
 
 def get_best_places(names, shown: int = SHOWN) -> dict | None:
