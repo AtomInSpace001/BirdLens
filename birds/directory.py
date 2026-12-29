@@ -159,6 +159,12 @@ def has_map(share: float | None) -> bool:
     return share is not None and share >= MIN_MAP_SHARE
 
 
+def is_regular(bird: Bird, share: float | None) -> bool:
+    """Whether birders in the lower 48 report it regularly, or would if eBird didn't hide
+    it or count it with another."""
+    return has_map(share) or bird.common_name in SENSITIVE or bird.common_name in SPLIT_FROM
+
+
 def share_text(bird: Bird, share: float | None) -> str:
     """How commonly the bird is reported, in words for a list row."""
     if bird.common_name in SENSITIVE:

@@ -47,7 +47,7 @@ class RobotsTests(TestCase):
         bird = reverse("birds:species_detail", args=["Strix varia"])
         for path in (bird, "/", "/birds/", "/learn/light/", "/privacy/", "/map/", "/photo-id/"):
             self.assertTrue(allowed(path), path)
-        for path in (f"{bird}?lat=47.7&lon=-122", f"{bird}guide/", f"{bird}photo/", "/results/", "/map/seasonal/",
+        for path in (f"{bird}?lat=47.7&lon=-122", f"{bird}guide/", f"{bird}photo/", f"{bird}photos/", "/species/compare/Strix varia/Strix occidentalis/", "/results/", "/map/seasonal/",
                      "/accounts/login/", "/admin/", "/locations/geocode/"):
             self.assertFalse(allowed(path), path)
 

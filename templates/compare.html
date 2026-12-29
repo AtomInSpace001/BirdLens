@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load static %}
+{# Two birds side by side (birds.views.compare_view). birds: the two; search: the place, if there's one #}
+{% block title %}{{ birds.0.common_name }} or {{ birds.1.common_name }}? — LeBird{% endblock %}
+
+{% block content %}
+<a class="back-link" id="back-link" href="{{ birds.0.url }}#look-alikes">Back to {{ birds.0.common_name }}</a>
+<script>LeBird.backLink(document.getElementById("back-link"));</script>
+
+<div class="learn-hero">
+    <p class="kicker">Look-alikes</p>
+    <h1 class="display compare-title">{{ birds.0.common_name }} or {{ birds.1.common_name }}?</h1>
+    {% if likelier %}<p class="lede">{{ likelier }}</p>{% endif %}
+</div>
+
+<section class="compare-birds" aria-label="The two birds">
+    {% for bird in birds %}
+    <article class="compare-bird" data-sci="{{ bird.scientific_name }}" data-common="{{ bird.common_name }}">
+        <div class="tile-photo">
+            {% if bird.photo_url %}
+            <img src="{{ bird.photo_url }}" alt="{{ bird.common_name }}">
+            {% if bird.photo_credit %}<span class="tile-credit">{{ bird.photo_credit }}</span>{% endif %}
+            {% else %}
+            <div class="no-photo">No photo yet</div>
+            {% endif %}
+        </div>
+        <h2 class="heading compare-name"><a href="{{ bird.url }}">{{ bird.common_name }}</a></h2>
+        <p class="sci">{{ bird.scientific_name }}</p>
+        <p class="compare-share">{% if bird.share %}<strong>{{ bird.share|capfirst }}</strong> {% endif %}{{ bird.share_note }}</p>
+    </article>
+    {% endfor %}
+</section>
+<p class="muted small compare-where">{% if has_shares %}Checklists: eBird's from 2010 to 2025, within {{ miles }} miles of {{ search.display_name }}, in the weeks around {{ around }}.{% elif search %}Near {{ search.display_name }}, within {{ miles }} miles.{% else %}Checklists: eBird's from 2010 to 2025, across the lower 48 states and all year.{% endif %} Photos: iNaturalist.</p>
+
+<section class="card data-section" id="listen" aria-labelledby="listen-h">
+    <h2 class="heading" id="listen-h">Listen</h2>
+    <p class="guide-status waiting" id="listen-status" role="status">Finding recordings…</p>
+    <div class="compare-pair" id="compare-sounds" hidden>
+        {% for bird in birds %}
+        <div class="compare-sound" data-sci="{{ bird.scientific_name }}">
+            <h3 class="compare-whose">{{ bird.common_name }}</h3>
+            <div class="compare-player"></div>
+            <p class="small"><a href="{{ bird.url }}#listen">More of its recordings</a></p>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="card data-section" id="in-the-field" aria-labelledby="field-h">
+    <h2 class="heading" id="field-h">In the field</h2>
+    <dl class="photo-notes compare-notes">
+        {% for note in notes %}
+        <dt>{{ note.label }}</dt>
+        {% if note.same %}<dd>{{ note.a }}</dd>
+        {% else %}<dd class="compare-pair">
+            <div><strong class="compare-whose">{{ birds.0.common_name }}</strong><p>{{ note.a }}</p></div>
+            <div><strong class="compare-whose">{{ birds.1.common_name }}</strong><p>{{ note.b }}</p></div>
+        </dd>{% endif %}
+        {% endfor %}
+    </dl>
+    <p class="muted small notes-credit">LeBird field notes: general guidance for each bird's family, so check what you see in the field. A note that holds for both birds is given once.</p>
+</section>
+
+<script src="{% static 'js/card-photos.js' %}" data-url="{% url 'birds:species_photos' 'SCI' %}"></script>
+<script>
+(function() {
+    var esc = LeBird.esc, box = document.getElementById("compare-sounds"), status = document.getElementById("listen-status");
+    fetch("{{ sounds_url|escapejs }}")
+        .then(LeBird.json)
+        .then(function(found) {
+            var any = false;
+            box.querySelectorAll(".compare-sound").forEach(function(side) {
+                var s = found.sounds[side.dataset.sci], player = side.querySelector(".compare-player");
+                if (!s) { player.innerHTML = '<p class="muted">No recording found.</p>'; return; }
+                any = true;
+                player.innerHTML = '<p class="sound-head"><span class="sound-label">' + esc(s.label) + "</span>" +
+                    (s.length ? ' <span class="muted num">' + esc(s.length) + "</span>" : "") + "</p>" +
+                    LeBird.soundPlayer(s) + '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p>";
+            });
+            if (!any) { status.textContent = "No recordings found for either bird."; status.classList.remove("waiting"); return; }
+            status.hidden = true;
+            box.hidden = false;
+        })
+        .catch(function(e) {
+            status.classList.remove("waiting");
+            status.textContent = LeBird.why(e, "Couldn't load recordings. Reload the page to try again.");
+        });
+    // One bird at a time: starting one stops the other
+    box.addEventListener("play", function(e) {
+        box.querySelectorAll("audio").forEach(function(audio) { if (audio !== e.target) audio.pause(); });
+    }, true);
+}());
+</script>
+{% endblock %}

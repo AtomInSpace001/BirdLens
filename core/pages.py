@@ -23,6 +23,8 @@ Disallow: /photo-id/model/
 Disallow: /species/*/ebird/
 Disallow: /species/*/guide/
 Disallow: /species/*/photo/
+Disallow: /species/*/photos/
+Disallow: /species/compare/
 Disallow: /species/*/migration/data/
 Disallow: /*?
 Crawl-delay: 10

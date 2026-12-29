@@ -148,7 +148,7 @@ def get_inat_metadata(all_results: list[dict]) -> dict[str, dict]:
     return metadata
 
 
-def _usable_photos(photos: list[dict | None], most: int = PHOTOS_PER_BIRD) -> list[dict]:
+def usable_photos(photos: list[dict | None], most: int = PHOTOS_PER_BIRD) -> list[dict]:
     """Up to most of these iNaturalist photos that LeBird may show, each with
     its credit: [{"photo_url", "photo_credit"}], in the order given."""
     usable = []
@@ -164,14 +164,15 @@ def _usable_photos(photos: list[dict | None], most: int = PHOTOS_PER_BIRD) -> li
 def _usable_photo(photos: list[dict | None]) -> dict:
     """The first of these iNaturalist photos that LeBird may show, with its
     credit: {"photo_url", "photo_credit"}, both "" when there's none."""
-    return (_usable_photos(photos, 1) or [{"photo_url": "", "photo_credit": ""}])[0]
+    return (usable_photos(photos, 1) or [{"photo_url": "", "photo_credit": ""}])[0]
 
 
-def _fetch_usable_photos(taxon_ids: list[int]) -> dict[int, list[dict]]:
+def fetch_usable_photos(taxon_ids: list[int], most: int = PHOTOS_PER_BIRD) -> dict[int, list[dict]]:
+    """Asks iNaturalist for up to most usable photos of each of these birds, [] for one with none."""
     response = ask(INAT_TAXON_PHOTOS_URL + ",".join(map(str, taxon_ids)),
                    params={"fields": INAT_TAXON_PHOTOS_FIELDS}, timeout=(4, 8))
     # In the order iNaturalist's curators put them, best first
-    found = {taxon.get("id"): _usable_photos([p.get("photo") for p in taxon.get("taxon_photos") or []])
+    found = {taxon.get("id"): usable_photos([p.get("photo") for p in taxon.get("taxon_photos") or []], most)
              for taxon in response.json().get("results") or []}
     return {taxon_id: found.get(taxon_id, []) for taxon_id in taxon_ids}
 
@@ -200,7 +201,7 @@ def get_photo_lists(taxon_ids) -> dict[int, list[dict]]:
     missing = sorted(set(keys.values()) - set(found))
     if missing and not cache.get(_PHOTOS_PAUSED):
         batches = [missing[i:i + PHOTOS_PER_REQUEST] for i in range(0, len(missing), PHOTOS_PER_REQUEST)]
-        answers = run_all({i: (lambda ids=ids: _fetch_usable_photos(ids)) for i, ids in enumerate(batches)},
+        answers = run_all({i: (lambda ids=ids: fetch_usable_photos(ids)) for i, ids in enumerate(batches)},
                           timeout=10, workers=3)
         for answer in answers.values():
             if answer is None:

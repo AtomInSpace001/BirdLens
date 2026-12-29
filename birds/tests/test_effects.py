@@ -303,7 +303,7 @@ globalThis.Image = class { set src(url) { this.url = url; setTimeout(() => this.
 globalThis.fetch = (url) => { asked.push(url); return Promise.resolve({ok: true, json: () => Promise.resolve({photos: [
     {url: "https://x.test/photos/1/large.jpg", credit: "same photo, another size"},
     ...[2, 3, 4, 5].map((n) => ({url: `https://x.test/photos/${n}/medium.jpg`, credit: `© P${n}`}))]})}); };
-globalThis.document = {currentScript: {dataset: {url: "/species/SCI/photos/"}}, createElement: el,
+globalThis.document = {currentScript: {dataset: {url: "/species/SCI/photos/"}}, createElement: el, querySelectorAll: () => [],
                        addEventListener(type, f) { (listeners[type] = listeners[type] || []).push(f); }};
 const fire = (type, ev) => (listeners[type] || []).forEach((f) => f(ev));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -330,8 +330,8 @@ class CardPhotosScriptTests(SimpleTestCase):
             const next = card.querySelector(".card-photo-next"), prev = card.querySelector(".card-photo-prev");
             const seen = () => [img.src.split("/")[4], credit.textContent, card.querySelector(".card-photo-count").textContent];
             const out = [asked.slice(), card.classes.has("has-photos"), next.attrs["aria-label"], seen()];
-            for (let i = 0; i < 4; i++) { fire("click", {target: next}); await wait(20); out.push(seen()); }
-            fire("click", {target: prev}); await wait(20); out.push(seen());
+            for (let i = 0; i < 4; i++) { fire("click", {target: next}); await wait(80); out.push(seen()); }
+            fire("click", {target: prev}); await wait(80); out.push(seen());
             out.push(asked.length);
             return out;
         """)

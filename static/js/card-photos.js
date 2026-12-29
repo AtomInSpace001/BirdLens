@@ -5,13 +5,15 @@
    pointer rests on a card, so a pointer only passing over asks for nothing.
    The arrows show only for a bird with more than one photo, and only where
    there's a pointer to rest (birdlens.css, "More photos of a card's bird"):
-   on a phone a tap opens the bird, whose page has its photos. */
+   on a phone a tap opens the bird, whose page has its photos. The Compare
+   page's two photos open nothing, so theirs are always there, on phones too. */
 (function() {
     "use strict";
     var me = document.currentScript, address = me && me.dataset.url;
     if (!address || !document.addEventListener) return;
 
-    var CARDS = ".species-card[data-sci], .trip-bird[data-sci]";
+    var ALWAYS = ".compare-bird[data-sci]";
+    var CARDS = ".species-card[data-sci], .trip-bird[data-sci], " + ALWAYS;
     var MOST = 4;          // as PHOTOS_PER_BIRD in sightings/services/inaturalist.py
     var ASK_AFTER = 400;   // how long the pointer rests on a card before its photos are asked for
     var lists = {};        // each bird's photos once asked for, by scientific name
@@ -140,5 +142,11 @@
         if (!pressed) return;
         var card = pressed.closest(CARDS);
         if (card && card.photoNav) step(card, pressed.classList.contains("card-photo-prev") ? -1 : 1);
+    });
+
+    document.querySelectorAll(ALWAYS).forEach(function(card) {
+        if (!setUp(card)) return;
+        new ResizeObserver(function() { place(card); }).observe(card.querySelector(".tile-photo"));
+        learn(card);
     });
 }());

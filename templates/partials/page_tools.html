@@ -279,6 +279,7 @@ window.LeBird = (function() {
         [exact("{% url 'birds:map' %}"), says("Back to the hotspot map")],
         [exact("{% url 'birds:migration' %}"), says("Back to Migration")],
         [like("{% url 'birds:species_migration' 'SCI' %}", "SCI", "[^/]+"), says("Back to the migration map")],
+        [like("{% url 'birds:compare' 'SCI' 'SCI' %}", "SCI", "[^/]+"), says("Back to the comparison")],
         [like("{% url 'birds:species_detail' 'SCI' %}", "SCI", "[^/]+"), function(from) {
             var title = titleOf(from);
             return title ? "Back to " + title : "Back";

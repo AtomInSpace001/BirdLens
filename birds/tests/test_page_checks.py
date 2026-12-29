@@ -355,6 +355,42 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
                         shows=["Also on your Want to see list: Willet 50%, Sanderling 35%", "Show all 5", "In the field"],
                         extra=self.map_click_problems)
 
+    def test_comparing_two_birds(self):
+        taxa = {sci: self.photo_taxa[common] for sci, common in (SWAN, MALLARD)}
+        for target, kwargs in (("inat_taxa", {"return_value": taxa}),
+                               ("get_bird_photos", {"side_effect": self.photo_lists.get})):
+            patcher = mock.patch(f"birds.views.{target}", **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.check_page("compare", reverse("birds:compare", args=[SWAN[0], MALLARD[0]]), CAPE_MAY,
+                        shows=["Mute Swan or Mallard?", "Listen", "Where to look"], extra=self.compare_problems)
+
+    def compare_problems(self, page):
+        """The photos stay side by side and step apart from each other; playing one bird's
+        recording stops the other's."""
+        problems = []
+        sides = [page.locator(f".compare-bird >> nth={i}") for i in range(2)]
+        for side in sides:   # on phones too, with no pointer to rest
+            side.locator(".card-photo-count").wait_for(state="visible", timeout=CLICK_MS)
+        a, b = (side.bounding_box() for side in sides)
+        if abs(a["y"] - b["y"]) > 1 or b["x"] < a["x"] + a["width"]:
+            problems.append(f"The two birds aren't side by side: {a}, {b}")
+        sides[1].locator(".card-photo-next").click(timeout=CLICK_MS)
+        page.wait_for_timeout(300)
+        counts = [side.locator(".card-photo-count").inner_text() for side in sides]
+        if counts != ["1 of 2", "2 of 2"]:
+            problems.append(f"After one press on the second bird's arrow the photos read {counts}")
+        stopped = page.evaluate("""() => {
+            const [a, b] = document.querySelectorAll("#compare-sounds audio");
+            let paused = false;
+            a.pause = () => { paused = true; };
+            b.dispatchEvent(new Event("play"));
+            return paused;
+        }""")
+        if not stopped:
+            problems.append("Playing one bird's recording doesn't stop the other's")
+        return problems
+
     def test_back_links(self):
         """Every way into a page with a Back link: Back leads to the page before, says
         where that is, never returns to a sign-in page, never loops, and still leads
@@ -372,6 +408,9 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         birds, hotspot_map, account = reverse("birds:bird_index"), reverse("birds:map"), reverse("users:account")
         overview, learn = f"{reverse('birds:migration')}?week=17", reverse("birds:learn")
         open_map = ("click", "a:text-is('Open its migration map')")
+        # By their names on the US list, which Compare goes by
+        bird_now, other_bird = (reverse("birds:species_detail", args=[sci]) for sci in ("Astur cooperii", "Accipiter striatus"))
+        compare = reverse("birds:compare", args=["Astur cooperii", "Accipiter striatus"])
         BACK = "back"
         routes = [
             # (what, the pages and clicks, where Back must end, what each Back must say)
@@ -398,6 +437,9 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
             # From one quiz to the other, Back leads on to the birds, not round again
             ("Results, Sound ID, Sight ID", [results, sounds_here, ("click", "a:text-is('Quiz by sight instead')"), BACK],
              results, ["Back to birds near Cape May, New Jersey"]),
+            ("A bird, Compare", [birds, bird_now, compare, BACK, BACK], birds, [f"Back to {HAWK[1]}", "Back to Birds"]),
+            ("Compare, its other bird", [compare, other_bird, BACK], compare, ["Back to the comparison"]),
+            ("Compare, straight in", [compare, BACK], bird_now, [f"Back to {HAWK[1]}"]),
             ("A trip's Your trips", [trip.url, BACK], account, ["Your trips"]),
             # No page before it, or none to go back to: its own link, and no loop
             ("A bird, straight in", [bird, BACK], hotspot_map, ["Back to the hotspot map"]),

@@ -251,6 +251,19 @@ class SightQuizTests(StubbedSourcesMixin, TestCase):
         self.assertNotIn("sounds", data["birds"][0])
         self.mocks["get_sounds"].assert_not_called()
 
+    def test_each_bird_has_the_birds_there_its_taken_for(self):
+        # Bird 2 is out of the quiz without photos, but still a wrong answer; Bird 99 doesn't live there
+        self.mocks["get_photo_lists"].return_value = {k: v for k, v in self.photo_lists.items() if k != 2}
+        sci = {common: name for name, common in COMMON}
+        alike = {sci["Bird 1"]: ("Avis nowhere", sci["Bird 2"], sci["Bird 3"], *[sci[f"Bird {n}"] for n in range(4, 9)])}
+        with patch("birds.views.look_alikes", side_effect=lambda name: alike.get(name, ())):
+            birds = {b["common_name"]: b for b in self.quiz()["birds"]}
+        self.assertNotIn("Bird 2", birds)
+        self.assertEqual(birds["Bird 1"]["look_alikes"], ["Bird 2", "Bird 3", "Bird 4", "Bird 5", "Bird 6"])
+        self.assertEqual(birds["Bird 3"]["look_alikes"], [])
+        # A bird can look like another and sound nothing like it
+        self.assertNotIn("look_alikes", self.client.get(reverse("birds:ear_training_data"), SEARCH).content.decode())
+
     def test_birds_with_no_photo_lebird_may_show_are_skipped(self):
         # Bird 1 has none, and iNaturalist couldn't be asked about Bird 3
         self.mocks["get_photo_lists"].return_value = {**{k: v for k, v in self.photo_lists.items() if k != 3}, 1: []}

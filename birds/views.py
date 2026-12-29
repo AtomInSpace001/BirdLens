@@ -34,6 +34,7 @@ from birds.directory import (
     by_scientific_name,
     count_of,
     has_map,
+    is_regular,
     missing_weeks,
     most_reported,
     national_share,
@@ -50,6 +51,7 @@ from birds.field_guide import (
     time_of_day_summary,
     time_of_day_where,
 )
+from birds.look_alikes import look_alikes
 from birds.photo_advice import START, for_birds, for_day, light_for, shoot_subjects
 from birds.services.news import get_headlines
 from birds.services.solar import get_sun_times
@@ -96,6 +98,7 @@ from users.lists import my_lists, state_for
 from users.models import Shoot, Trip, UserBird
 from sightings.services.local_rates import (
     MIN_WEEK_CHECKLISTS,
+    NOT_COVERED,
     RENAMED,
     get_area_rates,
     get_local_checklists,
@@ -940,7 +943,149 @@ def species_detail_view(request, scientific_name):
     context["photo_page"] = photo_page(context.get("photo_url") or "")
     if has_migration_data(_dataset_names(scientific_name, "")):
         context["migration_url"] = _migration_url(scientific_name, _search_from(request))
+    here = lat is not None and not wide_miles
+    context["look_alikes"] = _look_alikes(scientific_name, data if here else None,
+                                          _search_query(_search_from(request)) if here else "")
     return render(request, "species_detail.html", context)
+
+
+# ── Birds that look alike ────────────────────────────────────────────────────
+
+LOOK_ALIKES_SHOWN = 3
+# On at least this share of a place's checklists: likely enough there to be taken for another
+LIKELY_RATE = 0.005
+
+
+def _first_photos(names) -> dict[str, dict]:
+    """Each bird's best photo that LeBird may show: {scientific name: {"photo_url", "photo_credit"}}."""
+    taxa = inat_taxa()
+    found = get_photo_lists([taxa[sci] for sci in names if sci in taxa])
+    return {sci: (found.get(taxa.get(sci)) or [{"photo_url": "", "photo_credit": ""}])[0] for sci in names}
+
+
+def _is_here(sci: str, data: _ScoredSpecies) -> bool:
+    """Whether a bird is likely at a search's place and date: by its checklists, or
+    where there are none (Alaska, Hawaii) by whether it's been recorded at all. Never
+    for one eBird hides."""
+    if by_scientific_name()[sci].common_name in SENSITIVE:
+        return False
+    if data.local_rates:
+        return data.local_rates.get(sci, {}).get("rate", 0) >= LIKELY_RATE
+    scores = data.expected.get(sci, {})
+    return scores.get("baseline", 0) > 0 or scores.get("recent", 0) > 0
+
+
+def _look_alikes(scientific_name: str, data: _ScoredSpecies | None, query: str) -> dict | None:
+    """The bird page's Look-alikes: {"birds": the ones likely at the search's place and
+    date (data), nearest in looks first, or without a place or any such the nearest of
+    all, those regular in the US before strays, "here": whether they're likely there}.
+    None for a bird with none known."""
+    known = by_scientific_name()
+    names = [sci for sci in look_alikes(scientific_name) if sci in known]
+    if not names:
+        return None
+    here = [sci for sci in names if _is_here(sci, data)] if data else []
+    if not here and (shares := get_national_shares()):
+        names.sort(key=lambda sci: not is_regular(known[sci], national_share(known[sci], shares)))
+    shown = (here or names)[:LOOK_ALIKES_SHOWN]
+    photos = _first_photos(shown)
+    end = f"?{query}" if query else ""
+    birds = []
+    for sci in shown:
+        rate = data.local_rates.get(sci) if here else None
+        birds.append({
+            "common_name": known[sci].common_name, "scientific_name": sci, **photos[sci],
+            "share": percent(rate["rate"]) if rate else "", "month": rate.get("month", "") if rate else "",
+            "url": reverse("birds:species_detail", args=[sci]) + end,
+            "compare_url": reverse("birds:compare", args=[scientific_name, sci]) + end,
+        })
+    return {"birds": birds, "here": bool(here), "shares": any(b["share"] for b in birds),
+            "miles": data.area_miles if data else None}
+
+
+def _compared(sci: str, photo: dict, data: _ScoredSpecies | None, query: str) -> dict:
+    """One side of the Compare page. "rate" is its share of the place's checklists, or
+    without a place None; "share" and "share_note" say how likely it is, in words."""
+    bird = by_scientific_name()[sci]
+    rate, share, note = None, "", ""
+    if bird.common_name in SENSITIVE:
+        note = "Hidden by eBird to protect it"
+    elif data is None:
+        note = share_text(bird, national_share(bird, get_national_shares()))
+    elif bird.common_name in NOT_COVERED:
+        note = share_text(bird, None)
+    elif data.local_rates:
+        local = data.local_rates.get(sci, {})
+        rate = local.get("rate", 0)
+        share = percent(rate) if rate else ""
+        note = "Not reported here at this time of year" if not rate else \
+            f"of checklists in {local['month']} (the data has none from spring)" if local.get("month") else "of checklists"
+    else:
+        note = "Recorded near here" if _is_here(sci, data) else "No records near here"
+    notes = get_field_notes(bird.common_name, sci)
+    return {
+        "common_name": bird.common_name, "scientific_name": sci, **photo,
+        "url": reverse("birds:species_detail", args=[sci]) + (f"?{query}" if query else ""),
+        "rate": rate, "share": share, "share_note": note,
+        "light": light_for(bird.common_name, sci), "where": notes["where_to_look"], "does": notes["watch_for"],
+    }
+
+
+def _likelier(a: dict, b: dict, where: str) -> str:
+    """Which of two compared birds a place has more of, in words; "" when its checklists
+    can't say. where: "near Duvall, Washington"."""
+    if a["rate"] is None or b["rate"] is None or max(a["rate"], b["rate"]) < LIKELY_RATE:
+        return ""
+    more, less = (a, b) if a["rate"] >= b["rate"] else (b, a)
+    if not less["rate"]:
+        return f"Only {more['common_name']} is reported {where} at this time of year."
+    times = more["rate"] / less["rate"]
+    if times < 1.25:
+        return f"The two are about equally likely {where} at this time of year."
+    much = "over 20 times" if times > 20 else f"about {times:.0f} times" if times >= 2.5 else \
+        "about twice" if times >= 1.75 else "about one and a half times"
+    return f"{more['common_name']} is {much} as likely as {less['common_name']} {where} at this time of year."
+
+
+def _pair(first: str, second: str) -> None:
+    """Raises Http404 unless they're two birds on the US list, so the address can't
+    be used to look up anything else."""
+    known = by_scientific_name()
+    if first not in known or second not in known or first == second:
+        raise Http404("No such pair of birds")
+
+
+@limited
+def compare_view(request, first, second):
+    """Two birds side by side: photos, sounds and notes, and with a place in the query
+    string how likely each is there. Its recordings come from compare_sounds_view."""
+    _pair(first, second)
+    search = _search_from(request) if request.GET.get("area") != "wide" else None
+    query = _search_query(search) if search else ""
+    data = None
+    if search:
+        data = _score_species(search["lat"], search["lon"], round(search["radius"] * KM_PER_MILE), search["target_date"])
+    photos = _first_photos([first, second])
+    a, b = (_compared(sci, photos[sci], data, query) for sci in (first, second))
+    return render(request, "compare.html", {
+        "birds": [a, b], "search": search,
+        "likelier": _likelier(a, b, f"near {search['display_name']}") if search else "",
+        "around": month_day(search["target_date"]) if search else "",
+        "miles": data.area_miles or search["radius"] if data else None,
+        "has_shares": bool(data and data.local_rates),
+        # The family's notes are the same for two birds of a family: said once
+        "notes": [{"label": label, "a": a[key], "b": b[key], "same": a[key] == b[key]}
+                  for label, key in (("Light", "light"), ("Where to look", "where"), ("What it does", "does"))],
+        "sounds_url": reverse("birds:compare_sounds", args=[first, second]),
+    })
+
+
+@limited
+def compare_sounds_view(request, first, second):
+    """JSON: the Compare page's recordings, {"sounds": {scientific name: its first one, or null}}."""
+    _pair(first, second)
+    found = _quiz_sounds([first, second])
+    return JsonResponse({"sounds": {sci: found[sci]["sounds"][0] if sci in found else None for sci in (first, second)}})
 
 
 def _ebird_name(scientific_name: str) -> str:
@@ -1714,12 +1859,14 @@ def _quiz_photos(names: list[str]) -> dict[str, dict]:
             for sci in names if (photos := found.get(taxa.get(sci)))}
 
 
-def _quiz_data(request, look_up):
+def _quiz_data(request, look_up, by_sight=False):
     """JSON: the birds of a search or a trip for a quiz, each with what look_up
     finds for it and its pool (learn.quiz_pools): the likeliest best first, then
     others seen there, then those of the birds the person is still learning
     (?missed=, names separated by commas, those most in need first) that live
-    there. The page builds the questions."""
+    there. By sight, each also has the birds there it's easily taken for, nearest
+    first ("look_alikes", their names), for its wrong answers. The page builds the
+    questions."""
     trip = _quiz_trip(request)
     search = None if trip else _quiz_search(request)
     if not trip and search is None:
@@ -1729,6 +1876,7 @@ def _quiz_data(request, look_up):
     pools = learn.quiz_pools(cards, missed[:learn.QUIZ_MISSED])
     candidates = [(pool, card) for pool, cards in pools.items() for card in cards]
     found = look_up([card["scientific_name"] for _, card in candidates])
+    here = {card["scientific_name"]: card["common_name"] for card in learn.learnable(cards)} if by_sight else {}
     birds, counts = [], dict.fromkeys(pools, 0)
     most = {"likely": learn.QUIZ_BIRDS, "seen": learn.QUIZ_SEEN, "missed": learn.QUIZ_MISSED}
     for pool, card in candidates:
@@ -1744,6 +1892,8 @@ def _quiz_data(request, look_up):
             "photo_credit": card.get("photo_credit") or "",
             "detail_url": card["page"],
             **found[card["scientific_name"]],
+            **({"look_alikes": [here[sci] for sci in look_alikes(card["scientific_name"]) if sci in here][:learn.QUIZ_LOOK_ALIKES]}
+               if by_sight else {}),
         })
     return JsonResponse({
         "birds": birds,
@@ -1761,7 +1911,7 @@ def ear_training_data_view(request):
 @limited
 def sight_quiz_data_view(request):
     """JSON: the photo quiz's birds, each with up to four photos (_quiz_data)."""
-    return _quiz_data(request, _quiz_photos)
+    return _quiz_data(request, _quiz_photos, by_sight=True)
 
 
 SOUND_TYPES = {".m4a": "audio/mp4", ".webp": "image/webp"}

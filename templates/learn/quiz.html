@@ -203,13 +203,16 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
         return birds.filter(function(b) { return LeBirdQuiz.isLearning(known[b.scientific_name], now); });
     }
 
-    // Wrong answers: birds of the same kind first (harder, and more useful
-    // to learn apart), then any others
+    // Wrong answers, the hardest first, as they're the most useful to learn apart: by sight
+    // the birds of the place it's easily taken for (only their names are needed, so some may
+    // not be in the quiz), then birds of the same kind, then any others
     function choicesFor(bird) {
-        var others = shuffle(birds.filter(function(b) { return b !== bird; }));
-        var alike = others.filter(function(b) { return b.category === bird.category; });
-        var rest = others.filter(function(b) { return b.category !== bird.category; });
-        return shuffle([bird].concat(alike.concat(rest).slice(0, CHOICES - 1)));
+        var near = bird.look_alikes || [];
+        var others = shuffle(birds.filter(function(b) { return b !== bird && near.indexOf(b.common_name) < 0; }));
+        var kin = others.filter(function(b) { return b.category === bird.category; });
+        var strangers = others.filter(function(b) { return b.category !== bird.category; });
+        var wrong = shuffle(near.map(function(name) { return { common_name: name }; })).concat(kin, strangers);
+        return shuffle([bird].concat(wrong.slice(0, CHOICES - 1)));
     }
 
     // A question: its bird, one of its recordings or photos not yet used this round if it has one,

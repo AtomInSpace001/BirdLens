@@ -326,6 +326,30 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     </div>
 </section>
 
+{# ── Birds it's easily taken for: those likely here, or the nearest anywhere ── #}
+{% if look_alikes %}
+<section class="card data-section" id="look-alikes" aria-labelledby="look-alikes-h">
+    <h2 class="heading" id="look-alikes-h">Look-alikes</h2>
+    {% with n=look_alikes.birds|length %}
+    <p class="alike-lede">{% if look_alikes.here %}The bird{{ n|pluralize }} most like it that {{ n|pluralize:"is,are" }} {% if look_alikes.shares %}likely{% else %}recorded{% endif %} {% if look_alikes.miles %}in the {{ look_alikes.miles }} miles around{% else %}near{% endif %} {{ display_name|default:"this place" }}{% if look_alikes.shares %} at this time of year{% endif %}.{% elif lat is not None and not wide_miles %}{% if n == 1 %}The bird most like it isn't likely near {{ display_name|default:"this place" }} at this time of year.{% else %}None of the birds most like it is likely near {{ display_name|default:"this place" }} at this time of year. These are the nearest to it anywhere in the US.{% endif %}{% else %}The bird{{ n|pluralize }} most like it, anywhere in the US.{% endif %}</p>
+    {% endwith %}
+    <ul class="alike-list">
+        {% for bird in look_alikes.birds %}
+        <li class="alike-bird">
+            <div class="alike-photo">{% if bird.photo_url %}<img src="{{ bird.photo_url }}" alt="" loading="lazy">{% endif %}</div>
+            <div class="alike-words">
+                <h3 class="alike-name"><a href="{{ bird.url }}">{{ bird.common_name }}</a></h3>
+                {% if bird.share %}<p class="alike-share">On {{ bird.share }} of checklists{% if bird.month %} in {{ bird.month }}{% endif %}</p>{% endif %}
+                <a class="btn btn-quiet" href="{{ bird.compare_url }}">Compare<span class="sr-only"> it with {{ bird.common_name }}</span></a>
+                {% if bird.photo_url %}<p class="photo-by">Photo {{ bird.photo_credit|default:"from iNaturalist" }}</p>{% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    <p class="muted small notes-credit">Found by comparing how each bird looks in its photos, with a few pairs birders often mix up added by hand. They're worth ruling out, but aren't a full list.{% if look_alikes.shares %} Checklists: eBird's, 2010 to 2025.{% endif %}</p>
+</section>
+{% endif %}
+
 <section class="card prose-section" id="about" aria-labelledby="about-h" data-nav="About">
     <h2 class="heading" id="about-h">About this species</h2>
     <div id="wiki-bio" class="prose">
