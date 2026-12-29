@@ -13,8 +13,9 @@ Sources:
   dancadphotography.com — "Why I Love Cloudy Days For Bird Photography"
   wildlife-photography.uk — "Best Time of Day for Bird Photography"
 """
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
+from birds.services.solar import get_sun_times
 from core.dates import clock
 from core.geo import KM_PER_MILE
 from core.lookups import LookupCache, get_json
@@ -294,8 +295,8 @@ def get_weather(lat: float, lon: float, target_date: date) -> dict:
     place = (round(lat, 3), round(lon, 3), today)
     if days_out == 0:
         return _lookups.lookup((*place, "now"), _fetch_now, lat, lon) or {}
-    daily = _lookups.lookup((*place, "daily"), _fetch_daily, lat, lon)
-    return _on_day(daily, days_out) if daily else {}
+    week = _lookups.lookup((*place, "week"), _fetch_week, lat, lon)
+    return _on_day(week, days_out, lat, lon, target_date) if week and week["daily"] else {}
 
 
 def _fetch_now(lat: float, lon: float) -> dict:
@@ -321,31 +322,47 @@ def _fetch_now(lat: float, lon: float) -> dict:
     )
 
 
-def _fetch_daily(lat: float, lon: float) -> dict:
-    """Every day Open-Meteo forecasts, asked for once however many of them are wanted."""
-    return _forecast(
+def _fetch_week(lat: float, lon: float) -> dict:
+    """Every day Open-Meteo forecasts, and their hours, asked for once however many
+    of them are wanted: {"daily": ..., "hourly": ...}, in the place's own time."""
+    data = _forecast(
         lat, lon, FORECAST_DAYS,
         daily=("weather_code,temperature_2m_max,temperature_2m_min,"
                "wind_speed_10m_max,wind_direction_10m_dominant,"
                "precipitation_probability_max"),
-    ).get("daily", {})
+        hourly="cloud_cover,precipitation_probability,wind_speed_10m,weather_code,visibility",
+    )
+    return {"daily": data.get("daily") or {}, "hourly": data.get("hourly") or {}}
 
 
-def _on_day(daily: dict, days_out: int) -> dict:
+def _on_day(week: dict, days_out: int, lat: float, lon: float, day: date) -> dict:
+    daily = week["daily"]
+
     def value(name):
         values = daily.get(name) or []
         return values[days_out] if days_out < len(values) else None
 
     weather_code = int(value("weather_code") or 0)
     tmax, tmin = value("temperature_2m_max"), value("temperature_2m_min")
-    return _described(
+    # The cloud while the sun is up, as the week's table gives it; a guess from the
+    # day's weather when the hours are missing
+    hours, mins = _hours_of(week["hourly"], day), get_sun_times(lat, lon, day).get("_mins", {})
+    cloud = _daylight_cloud(hours, mins)
+    described = _described(
         weather_code=weather_code,
-        cloud_cover=_WMO_CLOUD.get(weather_code, 60),
+        cloud_cover=cloud if cloud is not None else _WMO_CLOUD.get(weather_code, 60),
         wind_kmh=value("wind_speed_10m_max") or 0,
         wind_dir=int(value("wind_direction_10m_dominant") or 0),
         temp_c=round((tmax + tmin) / 2) if tmax is not None and tmin is not None else None,
         rain_prob=int(value("precipitation_probability_max") or 0),
     )
+    # As good as its better golden hour, like the week's table: a wet afternoon
+    # doesn't spoil a clear morning. The whole day's rating when the hours are missing
+    outings = {part: _outing(_between(hours, start, end)) for part, start, end in _golden_hours(mins)}
+    quality, part = _better(outings)
+    if quality:
+        described.update(photo_quality=quality, photo_part=part)
+    return described
 
 
 def _described(weather_code: int, cloud_cover: int, wind_kmh: float, wind_dir: int, temp_c: float | None,
@@ -377,6 +394,149 @@ def _described(weather_code: int, cloud_cover: int, wind_kmh: float, wind_dir: i
         },
         "weather_code":   weather_code,
         "photo_quality":  _photo_quality(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m),
+        "photo_part":     "",   # "morning" or "evening" when only that one is so good (_on_day)
         "is_live":        is_live,
         "insights":       generate_insights(cloud_cover, wind_mph, weather_code, rain_prob, visibility_m, temp_f),
     }
+
+
+# ── The week: each forecast day's morning and evening, for the results page ──
+
+_RANK = {"Poor": 0, "Fair": 1, "Good": 2, "Excellent": 3}
+
+
+def _at(values, i):
+    return values[i] if values and i < len(values) else None
+
+
+def _hours_of(hourly: dict, day: date) -> list[dict]:
+    """The day's forecast hours, each with when it starts (minutes past the place's
+    midnight) and its values. Open-Meteo gives the chance of rain for the hour before
+    each time, so an hour's own is the next one's; the rest are as the hour starts."""
+    times, prefix = hourly.get("time") or [], day.isoformat()
+    late = {"precipitation_probability": 1}
+    names = [name for name in hourly if name != "time"]
+    return [{"start": int(t[11:13]) * 60, **{name: _at(hourly[name], i + late.get(name, 0)) for name in names}}
+            for i, t in enumerate(times) if t[:10] == prefix]
+
+
+def _between(hours: list[dict], start: float | None, end: float | None) -> list[dict]:
+    """The hours that overlap start to end (minutes past midnight)."""
+    if start is None or end is None:
+        return []
+    return [h for h in hours if h["start"] < end and h["start"] + 60 > start]
+
+
+def _known(hours: list[dict], name: str) -> list:
+    return [h[name] for h in hours if h.get(name) is not None]
+
+
+def _daylight_cloud(hours: list[dict], mins: dict) -> int | None:
+    """The average cloud cover from sunrise to sunset."""
+    cloud = _known(_between(hours, mins.get("sunrise"), mins.get("sunset")), "cloud_cover")
+    return round(sum(cloud) / len(cloud)) if cloud else None
+
+
+def _outing(hours: list[dict]) -> dict | None:
+    """A morning or an evening: its highest chance of rain, and how good it looks for
+    photos (_photo_quality, from its average cloud and its worst wind, weather and haze)."""
+    rain, cloud = _known(hours, "precipitation_probability"), _known(hours, "cloud_cover")
+    if not rain and not cloud:
+        return None
+    wind, codes, seen = _known(hours, "wind_speed_10m"), _known(hours, "weather_code"), _known(hours, "visibility")
+    top_rain = round(max(rain)) if rain else None
+    quality = _photo_quality(
+        round(sum(cloud) / len(cloud)) if cloud else 50,
+        round(max(wind) / KM_PER_MILE) if wind else 0,
+        int(max(codes)) if codes else 0,
+        top_rain or 0,
+        min(seen) if seen else None,
+    )
+    return {"rain": top_rain, "quality": quality}
+
+
+def _golden_hours(mins: dict) -> tuple:
+    """The day's two outings and when they start and end: first light to the end of
+    golden hour, and golden hour to last light."""
+    return (("morning", mins.get("civil_dawn"), mins.get("golden_morning_end")),
+            ("evening", mins.get("golden_evening_start"), mins.get("civil_dusk")))
+
+
+def _better(outings: dict) -> tuple[str, str]:
+    """The better outing's rating, and which it is when only one is that good.
+    ("", "") when neither has a forecast."""
+    rated = {part: outing["quality"] for part, outing in outings.items() if outing}
+    if not rated:
+        return "", ""
+    top = max(rated.values(), key=_RANK.get)
+    parts = [part for part, quality in rated.items() if quality == top]
+    return top, parts[0] if len(parts) == 1 else ""
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def get_week(lat: float, lon: float, target_date: date) -> dict | None:
+    """The forecast's days, for the table under the shoot's weather. None when the
+    shoot day isn't one of them, or the forecast can't be had. Otherwise:
+
+    {"days": [...], "line": the best day in words, "has_best"}, each day {"day", "words" ("Thu,
+    Dec 31"), "short" ("Thu 31"), "name" ("Today", "Tomorrow", "Thursday"), "morning",
+    "evening", "cloud", "low_f", "high_f", "is_shoot", "best", "best_part"}.
+
+    morning: first light to the end of golden hour; evening: golden hour to last
+    light. Each is {"rain": highest chance %, "quality"}, or None, with "morning_why"
+    / "evening_why" saying why: "Over" (today), "No golden hour" or "No forecast".
+    cloud: the average from sunrise to sunset. best: the days whose better outing
+    beats some other day's; best_part: "morning" or "evening" when only that one does.
+    """
+    today = date.today()
+    if not 0 <= (target_date - today).days < FORECAST_DAYS:
+        return None
+    week = _lookups.lookup((round(lat, 3), round(lon, 3), today, "week"), _fetch_week, lat, lon)
+    if not week or not week["daily"].get("time"):
+        return None
+    daily, days = week["daily"], []
+    for i, iso in enumerate(daily["time"]):
+        day = date.fromisoformat(iso)
+        sun = get_sun_times(lat, lon, day)
+        mins, hours = sun.get("_mins", {}), _hours_of(week["hourly"], day)
+        there = datetime.now(timezone.utc) + timedelta(hours=sun.get("_offset_h", 0))
+        now = there.hour * 60 + there.minute if there.date() == day else (-1 if there.date() < day else 24 * 60)
+        row = {"day": day, "words": f"{day:%a}, {day:%b} {day.day}", "short": f"{day:%a} {day.day}",
+               "name": {0: "Today", 1: "Tomorrow"}.get((day - today).days, f"{day:%A}"),
+               "cloud": _daylight_cloud(hours, mins), "is_shoot": day == target_date, "best": False, "best_part": ""}
+        for part, start, end in _golden_hours(mins):
+            outing, why = None, ""
+            if start is None or end is None:
+                why = "No golden hour"
+            elif now >= end:
+                why = "Over"
+            else:
+                outing = _outing(_between(hours, start, end))
+                why = "" if outing else "No forecast"
+            row[part], row[part + "_why"] = outing, why
+        low, high = _at(daily.get("temperature_2m_min"), i), _at(daily.get("temperature_2m_max"), i)
+        row["low_f"] = round(low * 9 / 5 + 32) if low is not None else None
+        row["high_f"] = round(high * 9 / 5 + 32) if high is not None else None
+        days.append(row)
+
+    shoot = next((d for d in days if d["is_shoot"]), None)
+    if shoot is None:
+        return None
+    rated = [_better({"morning": d["morning"], "evening": d["evening"]}) for d in days]
+    scores = [_RANK[quality] if quality else None for quality, _ in rated]
+    known = [s for s in scores if s is not None]
+    if known and min(known) < max(known):
+        for d, score, (_, part) in zip(days, scores, rated):
+            d["best"] = score == max(known)
+            d["best_part"] = part if d["best"] else ""
+    best = [f"{d['name']} {d['best_part']}".strip().replace("Today ", "This ") for d in days if d["best"]]
+    if shoot["best"]:
+        line = "Your shoot day looks as good as any this week."
+    elif best:
+        line = f"{_and(best)} {'looks' if len(best) == 1 else 'look'} best for photos."
+    else:
+        line = "Every day looks much the same for photos." if len(known) > 1 else ""
+    return {"days": days, "line": line, "has_best": bool(best)}

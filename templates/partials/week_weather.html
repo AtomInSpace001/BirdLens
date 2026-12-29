@@ -1,0 +1,31 @@
+{% comment %}The forecast's days under the shoot's weather (weather.get_week): the chance of rain in the
+   morning and the evening, the cloud while the sun's up, and the best day. Every other day
+   links to this search on that day.{% endcomment %}
+<div class="week-weather" id="week-weather" data-place="{{ display_name }}">
+    <h3 class="subheading">The week's weather</h3>
+    {% if week.line %}<p class="week-line">{{ week.line }}</p>{% endif %}
+    <details class="more-birds week-fold" id="week-fold">
+        <summary><span class="when-closed">Show all {{ week.days|length }} days</span><span class="when-open">Hide the days</span></summary>
+        <table class="week-table">
+            <thead>
+                <tr><th scope="col">Day</th><th scope="col">Morning rain</th><th scope="col">Evening rain</th><th scope="col">Cloud</th><th scope="col">Temp °F</th></tr>
+            </thead>
+            <tbody>
+                {% for d in week.days %}
+                <tr{% if d.is_shoot %} class="is-shoot"{% endif %}>
+                    <th scope="row">
+                        {% if d.url %}<a href="{{ d.url }}">{% endif %}<span class="week-long">{{ d.words }}</span><span class="week-short" aria-hidden="true">{{ d.short }}</span>{% if d.url %}</a>{% endif %}
+                        {% if d.is_shoot %}<span class="week-tag">Your shoot</span>{% endif %}
+                        {% if d.best %}<span class="week-tag week-best">Best{% if d.best_part %} {{ d.best_part }}{% endif %}</span>{% endif %}
+                    </th>
+                    <td>{% if d.morning and d.morning.rain is not None %}{{ d.morning.rain }}%{% else %}<span aria-hidden="true">–</span><span class="sr-only">{{ d.morning_why|default:"No forecast" }}</span>{% endif %}</td>
+                    <td>{% if d.evening and d.evening.rain is not None %}{{ d.evening.rain }}%{% else %}<span aria-hidden="true">–</span><span class="sr-only">{{ d.evening_why|default:"No forecast" }}</span>{% endif %}</td>
+                    <td>{% if d.cloud is not None %}{{ d.cloud }}%{% else %}<span aria-hidden="true">–</span><span class="sr-only">No forecast</span>{% endif %}</td>
+                    <td>{% if d.low_f is not None and d.high_f is not None %}{{ d.low_f }}–{{ d.high_f }}{% else %}<span aria-hidden="true">–</span><span class="sr-only">No forecast</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p class="week-key">Rain: the highest chance from first light to the end of golden hour, and from golden hour to last light. Cloud: the average from sunrise to sunset.{% if week.has_best %} Best: the week's best morning or evening for photos, by rain, cloud and wind.{% endif %}</p>
+    </details>
+</div>

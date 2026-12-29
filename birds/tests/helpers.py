@@ -142,6 +142,7 @@ class StubbedSourcesMixin:
     rates_at: tuple | None = None      # get_rates_at's answer (other wanted birds at Where nearby's hotspots)
     best_places: dict | None = None    # get_best_places' answer (a bird page with no place)
     has_best_places = True             # places_available's answer (whether a bird page offers Where to go)
+    week: dict | None = None           # get_week's answer (the results page's week of weather)
 
     def setUp(self):
         super().setUp()
@@ -160,6 +161,7 @@ class StubbedSourcesMixin:
             "get_taxonomy": {"return_value": dict(self.taxonomy)},
             "get_sun_times": {"return_value": SUN_TIMES},
             "get_weather": {"return_value": WEATHER},
+            "get_week": {"return_value": self.week},
             "get_place_profile": {"return_value": dict(PLACE_PROFILE)},
             "get_sounds": {"return_value": self.sounds},
             "get_wiki_sections": {"return_value": self.wiki_sections},

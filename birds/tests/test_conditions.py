@@ -1,7 +1,7 @@
 """Sun and weather: light times, photo conditions and suggested shooting windows."""
 import math
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from unittest import mock
 
 import requests
@@ -15,6 +15,7 @@ from birds.services.weather import (
     get_light_suggestions,
     get_shoot_suggestions,
     get_weather,
+    get_week,
 )
 from core import dates, geo
 from core.testing import fake_response
@@ -281,6 +282,142 @@ class GetWeatherTests(SimpleTestCase):
     def test_api_failure_returns_nothing(self):
         self.get.side_effect = requests.ConnectionError("Open-Meteo unreachable")
         self.assertEqual(get_weather(*CAPE_MAY, date.today()), {})
+
+
+def overlaps(start, a, b):
+    """Whether the hour starting at start (minutes past midnight) overlaps a to b."""
+    return start < b and start + 60 > a
+
+
+def week_payload(hourly_for=None):
+    """Open-Meteo's answer for Cape May's week from today. Each hour is dry, half cloudy,
+    calm and clear, unless hourly_for(day, start, the day's sun times) says otherwise."""
+    days = [date.today() + timedelta(days=n) for n in range(weather.FORECAST_DAYS)]
+    names = ("cloud_cover", "precipitation_probability", "wind_speed_10m", "weather_code", "visibility")
+    hourly = {"time": [], **{name: [] for name in names}}
+    for day in days:
+        mins = solar.get_sun_times(*CAPE_MAY, day)["_mins"]
+        for hour in range(24):
+            values = {"cloud_cover": 50, "precipitation_probability": 0, "wind_speed_10m": 5, "weather_code": 2,
+                      "visibility": 20000, **(hourly_for(day, hour * 60, mins) if hourly_for else {})}
+            hourly["time"].append(f"{day.isoformat()}T{hour:02d}:00")
+            for name in names:
+                hourly[name].append(values[name])
+    # Open-Meteo stamps an hour's chance of rain with when the hour ends
+    hourly["precipitation_probability"] = [0, *hourly["precipitation_probability"][:-1]]
+    n = len(days)
+    return {"daily": {"time": [d.isoformat() for d in days], "weather_code": [2] * n, "temperature_2m_max": [10] * n,
+                      "temperature_2m_min": [0] * n, "wind_speed_10m_max": [8] * n,
+                      "wind_direction_10m_dominant": [0] * n, "precipitation_probability_max": [10] * n},
+            "hourly": hourly}
+
+
+class GetWeekTests(SimpleTestCase):
+    """The week under the shoot's weather: rain in each golden hour, daylight cloud, the best day."""
+
+    def setUp(self):
+        weather._lookups.clear()
+        self.addCleanup(weather._lookups.clear)
+        patcher = mock.patch("core.lookups.requests.get")
+        self.get = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def respond(self, hourly_for=None):
+        self.get.return_value = fake_response(week_payload(hourly_for))
+
+    def test_the_days_and_hours_come_in_the_weather_cards_one_request(self):
+        self.respond()
+        shoot = date.today() + timedelta(days=2)
+        week, card = get_week(*CAPE_MAY, shoot), get_weather(*CAPE_MAY, shoot)
+        self.assertEqual(self.get.call_count, 1)
+        params = self.get.call_args.kwargs["params"]
+        self.assertIn("precipitation_probability", params["hourly"])
+        self.assertIn("temperature_2m_max", params["daily"])
+        self.assertEqual([d["is_shoot"] for d in week["days"]], [n == 2 for n in range(weather.FORECAST_DAYS)])
+        self.assertEqual(card["condition"], "Partly cloudy")
+
+    def test_rain_is_each_golden_hours_highest_and_cloud_the_daylight_average(self):
+        def hours(day, start, mins):
+            values = {"precipitation_probability": 90, "cloud_cover": 100}   # midday and night: left out
+            if overlaps(start, mins["sunrise"], mins["sunset"]):
+                values["cloud_cover"] = 40
+            if overlaps(start, mins["civil_dawn"], mins["golden_morning_end"]):
+                values["precipitation_probability"] = 30 if start <= mins["golden_morning_end"] < start + 60 else 10
+            if overlaps(start, mins["golden_evening_start"], mins["civil_dusk"]):
+                values["precipitation_probability"] = 45 if start <= mins["golden_evening_start"] < start + 60 else 20
+            return values
+        self.respond(hours)
+        shoot = date.today() + timedelta(days=2)
+        day = get_week(*CAPE_MAY, shoot)["days"][2]
+        self.assertEqual((day["morning"]["rain"], day["evening"]["rain"], day["cloud"]), (30, 45, 40))
+        self.assertEqual((day["low_f"], day["high_f"]), (32, 50))
+        self.assertEqual(day["words"], f"{shoot:%a}, {shoot:%b} {shoot.day}")
+        self.assertEqual(day["short"], f"{shoot:%a} {shoot.day}")
+        # The weather card's cloud is the same daylight average, not a guess from the weather
+        self.assertEqual(get_weather(*CAPE_MAY, shoot)["cloud_cover"], 40)
+
+    def test_the_weather_card_rates_a_day_by_its_better_golden_hour(self):
+        shoot = date.today() + timedelta(days=2)
+        # A clear morning, then a wet and windy rest of the day
+        self.respond(lambda day, start, mins: {} if start < mins["solar_noon"] - 60 else {
+            "precipitation_probability": 90, "weather_code": 63, "wind_speed_10m": 40})
+        card, week = get_weather(*CAPE_MAY, shoot), get_week(*CAPE_MAY, shoot)
+        self.assertEqual((card["photo_quality"], card["photo_part"]), ("Excellent", "morning"))
+        self.assertEqual(week["days"][2]["morning"]["quality"], "Excellent")
+        self.assertEqual(week["days"][2]["evening"]["quality"], "Poor")
+
+    def test_a_day_good_in_both_golden_hours_names_neither(self):
+        self.respond()
+        card = get_weather(*CAPE_MAY, date.today() + timedelta(days=2))
+        self.assertEqual((card["photo_quality"], card["photo_part"]), ("Excellent", ""))
+
+    def test_a_golden_hour_over_today_says_so(self):
+        offset = solar.get_sun_times(*CAPE_MAY, date.today())["_offset_h"]
+        noon = datetime.combine(date.today(), time(12), tzinfo=timezone.utc) - timedelta(hours=offset)
+
+        class AtNoon(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return noon
+
+        self.respond()
+        with mock.patch.object(weather, "datetime", AtNoon):
+            today = get_week(*CAPE_MAY, date.today())["days"][0]
+        self.assertEqual((today["morning"], today["morning_why"]), (None, "Over"))
+        self.assertEqual(today["evening"], {"rain": 0, "quality": "Excellent"})
+        self.assertEqual(today["name"], "Today")
+
+    def test_the_best_day_is_marked_and_named(self):
+        best = date.today() + timedelta(days=3)
+        self.respond(lambda day, start, mins: {} if day == best else {"precipitation_probability": 20})
+        week = get_week(*CAPE_MAY, date.today() + timedelta(days=1))
+        self.assertEqual([d["best"] for d in week["days"]], [n == 3 for n in range(weather.FORECAST_DAYS)])
+        self.assertEqual(week["line"], f"{best:%A} looks best for photos.")
+        self.assertTrue(week["has_best"])
+        self.assertEqual(get_week(*CAPE_MAY, best)["line"], "Your shoot day looks as good as any this week.")
+
+    def test_a_day_best_in_one_golden_hour_says_which(self):
+        best = date.today() + timedelta(days=3)
+
+        def hours(day, start, mins):
+            return {} if day == best and start < mins["solar_noon"] - 60 else {"precipitation_probability": 20}
+        self.respond(hours)
+        week = get_week(*CAPE_MAY, date.today() + timedelta(days=1))
+        self.assertEqual([d["best_part"] for d in week["days"]], ["morning" if n == 3 else "" for n in range(7)])
+        self.assertEqual(week["line"], f"{best:%A} morning looks best for photos.")
+
+    def test_a_week_of_equal_days_has_no_best(self):
+        self.respond()
+        week = get_week(*CAPE_MAY, date.today() + timedelta(days=1))
+        self.assertFalse(any(d["best"] for d in week["days"]))
+        self.assertEqual((week["line"], week["has_best"]), ("Every day looks much the same for photos.", False))
+
+    def test_no_week_outside_the_forecast_or_without_it(self):
+        self.assertIsNone(get_week(*CAPE_MAY, date.today() - timedelta(days=1)))
+        self.assertIsNone(get_week(*CAPE_MAY, date.today() + timedelta(days=weather.FORECAST_DAYS)))
+        self.get.assert_not_called()
+        self.get.side_effect = requests.ConnectionError("Open-Meteo unreachable")
+        self.assertIsNone(get_week(*CAPE_MAY, date.today()))
 
 
 class WordingTests(SimpleTestCase):

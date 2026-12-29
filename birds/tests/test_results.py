@@ -74,6 +74,44 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, "This search is missing a place")
         self.assertContains(response, "var KEEP_MS = 0,")   # no birds are coming, so the loader goes
 
+    def a_week(self):
+        """get_week's answer for a December 6 shoot: its week, December 7 the best."""
+        first = date(2026, 12, 6)
+        return {"line": "Monday looks best for photos.", "has_best": True, "days": [
+            {"day": first + timedelta(days=n), "words": f"Day {n}", "short": f"D{n}", "name": f"Day {n}",
+             "morning": {"rain": 10 + n, "quality": "Good"}, "morning_why": "",
+             "evening": None if n == 0 else {"rain": 40, "quality": "Fair"}, "evening_why": "Over" if n == 0 else "",
+             "cloud": 85, "low_f": 36, "high_f": 44, "is_shoot": n == 0, "best": n == 1,
+             "best_part": "morning" if n == 1 else ""}
+            for n in range(7)]}
+
+    def test_the_weeks_weather_links_each_other_day(self):
+        self.mocks["get_week"].return_value = self.a_week()
+        response = self.get(trip="5")
+        self.mocks["get_week"].assert_called_once_with(float(PLACE["lat"]), float(PLACE["lon"]), date(2026, 12, 6))
+        html = response.content.decode()
+        self.assertContains(response, '<h3 class="subheading">The week\'s weather</h3>')
+        self.assertContains(response, '<p class="week-line">Monday looks best for photos.</p>')
+        # The shoot day: tagged, and no link; its evening is over
+        self.assertInHTML('<tr class="is-shoot"><th scope="row"><span class="week-long">Day 0</span>'
+                          '<span class="week-short" aria-hidden="true">D0</span><span class="week-tag">Your shoot</span></th>'
+                          '<td>10%</td><td><span aria-hidden="true">–</span><span class="sr-only">Over</span></td>'
+                          '<td>85%</td><td>36–44</td></tr>', html)
+        self.assertNotIn("target_date=2026-12-06&amp;trip", html)
+        # Another day: the same search on that day, still for the trip
+        self.assertIn("target_date=2026-12-07&amp;trip=5", html)
+        self.assertContains(response, '<span class="week-tag week-best">Best morning</span>', count=1)
+        self.assertNotIn("{#", html)   # a template note that spans lines would show on the page
+        self.assertContains(response, "Best: the week's best morning or evening for photos")
+
+    def test_the_rating_names_the_half_of_the_day_its_for(self):
+        self.assertContains(self.get(), " for photography</span>")
+        self.mocks["get_weather"].return_value = {**WEATHER, "photo_part": "morning"}
+        self.assertContains(self.get(), " for morning photos</span>")
+
+    def test_no_weeks_weather_without_a_forecast(self):
+        self.assertNotContains(self.get(), '<div class="week-weather"')
+
     def test_the_search_loader_waits_for_the_birds(self):
         response = self.get()
         self.assertContains(response, "var KEEP_MS = 1500,")

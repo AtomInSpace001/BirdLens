@@ -55,6 +55,7 @@ from birds.services.weather import (
     get_light_suggestions,
     get_shoot_suggestions,
     get_weather,
+    get_week,
 )
 from birds.services.wiki_sections import get_wiki_sections
 from birds.utils import get_photo_appeal, get_species_category, inat_taxa, is_photogenic
@@ -688,6 +689,16 @@ def results_view(request):
         # No forecast for this day: fall back to what the sun alone tells us
         shoot_suggestions = get_light_suggestions(sun_times)
 
+    # The forecast's other days, each a link to this search on that day
+    week = get_week(lat, lon, target_date)
+    trip = request.GET.get("trip", "")
+    for day in (week or {}).get("days", []):
+        if not day["is_shoot"]:
+            day["url"] = reverse("birds:results") + "?" + _search_query({
+                "lat": lat, "lon": lon, "display_name": display_name, "radius": radius, "target_date": day["day"],
+                **({"trip": trip} if trip.isdigit() else {}),
+            })
+
     _mins = sun_times.get("_mins", {})
     context = {
         "lat": lat,
@@ -702,6 +713,7 @@ def results_view(request):
         "sun_times": sun_times,
         "weather": weather,
         "weather_note": "" if weather.get("photo_quality") else _weather_note(target_date),
+        "week": week,
         "shoot_suggestions": shoot_suggestions,
         "advice": {"start": START, **for_day(lat, target_date, weather)},
         "filter_categories": [("all", "All"), *GROUPS],

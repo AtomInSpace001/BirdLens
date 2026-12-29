@@ -680,6 +680,25 @@ input[type=range] { accent-color: var(--accent); }
 .weather .status { margin-top: 12px; }
 .weather .w-credit, .trip-credit { margin-top: 18px; font-size: 13px; color: var(--ink-2); }
 .weather .w-pending { margin-top: 8px; color: var(--ink-2); max-width: 32ch; }
+/* The week's weather: across both columns of the light and weather card */
+.conditions > .week-weather { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--line); padding-top: 24px; }
+.week-line { margin-top: 6px; color: var(--ink-2); }
+.week-table { width: 100%; max-width: 640px; border-collapse: collapse; margin-top: 6px; }
+.week-table th, .week-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.week-table thead th {
+    font-family: var(--mono); font-size: 12px; font-weight: 400; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--ink-2); white-space: normal; vertical-align: bottom;
+}
+.week-table th:first-child { text-align: left; padding-left: 0; }
+.week-table tbody th { font-weight: 600; }
+.week-table tbody a { display: inline-block; position: relative; padding: 4px 0; }   /* its own box, around the date shown */
+.week-table td { font-family: var(--mono); font-size: 14px; }
+.week-table .is-shoot > * { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.week-table .is-shoot > th { padding-left: 8px; }
+.week-tag { margin-left: 8px; font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.week-tag.week-best { color: var(--accent); }
+.week-short { display: none; }
+.week-key { margin-top: 10px; font-size: 13px; color: var(--ink-2); max-width: 72ch; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin-top: 18px; font-size: 15px; }
 .facts dt { color: var(--ink-2); }
 .facts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -2101,6 +2120,13 @@ input[type=range] { accent-color: var(--accent); }
     .ribbon-label { font-size: 11px; }
     .ribbon-label strong { font-size: 12px; }
     .ribbon-label .ribbon-long { display: none; }   /* "Golden ends": room for both golden labels */
+    /* The week fits a phone: "Thu 31", tags under the day (the full date stays for screen readers) */
+    .week-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .week-short { display: inline; }
+    .week-table th, .week-table td { padding: 8px 4px; }
+    .week-table thead th { font-size: 11px; letter-spacing: .02em; }
+    .week-table td { font-size: 13px; }
+    .week-tag { display: block; margin-left: 0; }
     /* Unusual visitors scroll sideways instead of stacking */
     .unusual-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); }
     .unusual-list li { flex-shrink: 0; }

@@ -126,7 +126,7 @@
         <h2 class="heading" id="weather-h">Weather</h2>
         <p class="w-src">{% if weather.is_live %}Current conditions{% else %}Forecast for the day{% endif %}</p>
         <p class="w-now">{{ weather.condition }}{% if weather.temperature_f is not None %}, <span class="num">{{ weather.temperature_f }}°F</span>{% endif %}</p>
-        <span class="status status-{{ weather.photo_quality|lower }}">{{ weather.photo_quality }} for photography</span>
+        <span class="status status-{{ weather.photo_quality|lower }}">{{ weather.photo_quality }} for {% if weather.photo_part %}{{ weather.photo_part }} photos{% else %}photography{% endif %}</span>
         <dl class="facts">
             {# Always the cloud and the rain; the rest only when it's out of the ordinary (weather.py) #}
             <dt>Cloud cover</dt><dd>{{ weather.cloud_cover }}%</dd>
@@ -149,6 +149,8 @@
         <p class="w-pending">{{ weather_note }}</p>
     </aside>
     {% endif %}
+
+    {% if week %}{% include "partials/week_weather.html" %}{% endif %}
 </section>
 {% endif %}
 
@@ -798,6 +800,23 @@ document.addEventListener("DOMContentLoaded", function() {
             errBox.hidden = false;
         })
         .then(birdsIn);
+}());
+
+// ── The week's weather: open on wide screens; following a day is a new search,
+// so the search's loader comes up at once (base.html keeps it until the birds are in) ──
+(function() {
+    var week = document.getElementById("week-weather");
+    if (!week) return;
+    document.getElementById("week-fold").open = window.matchMedia("(min-width: 761px)").matches;
+    var place = week.dataset.place.split(",")[0];
+    week.querySelectorAll("tbody a").forEach(function(link) {
+        link.addEventListener("click", function(e) {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            showLoader(["Finding birds near " + place + "…", "Checking the forecast…", "Working out the light…"]);
+            window.location.href = link.href;
+        });
+    });
 }());
 
 // ── Trips: this search added to one of their trips, or a trip of its own, without
