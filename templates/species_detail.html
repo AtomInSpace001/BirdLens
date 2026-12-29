@@ -62,6 +62,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         <p class="note-unusual">
             Unusual here.{% if vagrant %} This species has little or no history at this location but was
             reported recently, so it may be a vagrant passing through.{% endif %}{% if notable_note %} {{ notable_note }}{% endif %}
+            {{ rare_care }}
         </p>
         {% elif notable_note %}
         <p class="note-flagged">{{ notable_note }}</p>
@@ -312,7 +313,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         <dt>Light</dt><dd>{{ light_notes }}</dd>
         <dt>Approach</dt><dd>{{ field_notes.approach }}</dd>
         <dt>Camera settings</dt><dd>{{ field_notes.settings }}</dd>
-        <dt>Bird first</dt><dd>{{ field_notes.ethics }}</dd>
+        <dt>Bird first</dt><dd>{{ field_notes.ethics }}{% for line in bird_first %}<p class="bird-first-now">{{ line }}</p>{% endfor %}</dd>
     </dl>
     <p class="muted small notes-credit">LeBird field notes for {{ field_notes.about }}: general guidance for {% if field_notes.family %}the family{% else %}birds of this kind{% endif %}, so check what you see in the field.</p>
     <p class="small guide-links">More in Learn:

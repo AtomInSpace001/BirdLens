@@ -43,6 +43,7 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
     <h2 class="heading" id="trip-photo-h{{ n }}">How to photograph them</h2>
     <p class="trip-note">Start with {{ plan.advice.start }} Each day below says where to stand and what light to expect.</p>
     {% include "partials/photo_advice_birds.html" with tones=plan.advice.tones kinds=plan.advice.kinds more_kinds=plan.advice.more_kinds %}
+    {% include "partials/bird_first_now.html" with bird_first=plan.advice.bird_first %}
     {% if plan.advice.bring %}
     <h3 class="subheading trip-sub">Worth bringing</h3>
     <ul class="tips">{% for thing in plan.advice.bring %}<li>{{ thing }}</li>{% endfor %}</ul>

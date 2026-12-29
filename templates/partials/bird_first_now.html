@@ -1,0 +1,16 @@
+{% comment %}
+What the birds likely on a shoot or trip need of you at this time of year, when
+there's something. Needs: bird_first (birds.ethics.for_birds).
+{% endcomment %}
+{% if bird_first %}
+<div class="bird-first">
+    <h3 class="subheading">Bird first now</h3>
+    <ul class="advice-tones">
+        {% for b in bird_first %}
+        <li><b>{{ b.about }}</b> <span class="muted">{% for name in b.birds %}{% if not forloop.first %}, {% endif %}{{ name|bird_name }}{% endfor %}{% if b.more > 0 %} and {{ b.more }} more{% endif %}</span>
+            <p>{{ b.say }}</p></li>
+        {% endfor %}
+    </ul>
+    <p class="small guide-links">More in Learn: <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first: ethics in the field</a>.</p>
+</div>
+{% endif %}

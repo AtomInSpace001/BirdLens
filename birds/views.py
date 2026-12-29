@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -22,7 +23,7 @@ from django.views.decorators.http import require_safe
 
 import requests
 
-from birds import learn
+from birds import ethics, learn
 from birds.directory import (
     GROUP_NOUNS,
     GROUPS,
@@ -528,6 +529,55 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
     return result
 
 
+# A bird still here in mid-June at this fraction of its rate now stays to nest. In
+# April that keeps Cape May's Ospreys, and drops the White-throated Sparrows of its winter
+NESTS_SHARE = 0.2
+ARCTIC_LAT = 55
+
+
+def _nests_here(data: _ScoredSpecies, lat, lon, radius_km, year: int):
+    """nests_here(common, sci) for birds.ethics: whether a bird that's here stays to
+    nest, by the checklists of mid-June. Yes when there's no telling."""
+    @lru_cache(maxsize=1)
+    def in_june() -> dict | None:
+        june = date(year, 6, 10)
+        if (_local_checklists(lat, lon, radius_km, june) or 0) < MIN_WEEK_CHECKLISTS:
+            return None
+        return _local_rates_by_scientific_name(lat, lon, radius_km, june, set()) or None
+
+    def nests_here(common: str, sci: str) -> bool:
+        if ethics.nests_far_north(common, sci) and lat < ARCTIC_LAT:
+            return False
+        now = data.local_rates.get(sci)
+        if now is None or in_june() is None:
+            return True
+        june = in_june().get(sci, {}).get("rate", 0)
+        return june > 0 and june >= NESTS_SHARE * now["rate"]
+    return nests_here
+
+
+NEEDS_ROOM_RATE = 0.02
+# The Greater Sage-Grouse. The data has it from June to January but never from
+# February to May, when it gathers on leks, so its rate is August's instead
+MISSING_ON_LEKS = "Centrocercus urophasianus"
+
+
+def _need_room(cards: list[dict], birds: list[dict], data: _ScoredSpecies, lat, lon, radius_km, year: int) -> list[dict]:
+    """The birds to say Bird first for: these, {"sci", "common"} each, and the grouse
+    on leks and beach nesters among the place's cards that at least 1 checklist in
+    50 reports, however far down its list."""
+    def rate(sci: str) -> float:
+        rates, august = data.local_rates, date(year, 8, 12)
+        if sci == MISSING_ON_LEKS and (_local_checklists(lat, lon, radius_km, august) or 0) >= MIN_WEEK_CHECKLISTS:
+            rates = _local_rates_by_scientific_name(lat, lon, radius_km, august, set())
+        return rates.get(sci, {}).get("rate", 0)
+
+    known = {b["sci"] for b in birds}
+    return birds + [{"sci": sci, "common": c["common_name"]} for c in cards
+                    if (sci := c["scientific_name"]) not in known and ethics.needs_most_room(c["common_name"], sci)
+                    and rate(sci) >= NEEDS_ROOM_RATE]
+
+
 def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
     """One species, as both the list and its own page show it."""
     scores = data.expected.get(sci_name, {})
@@ -720,6 +770,7 @@ def results_view(request):
         "week": week,
         "shoot_suggestions": shoot_suggestions,
         "advice": {"start": START, **for_day(lat, target_date, weather)},
+        "rare_care": ethics.RARE,
         "filter_categories": [("all", "All"), *GROUPS],
         "ear_training_url": f"{reverse('birds:ear_training')}?{quiz_query}",
         "sight_quiz_url": f"{reverse('birds:sight_quiz')}?{quiz_query}",
@@ -764,13 +815,17 @@ def birds_data_view(request):
         "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
     } for card in ranked]
 
+    subjects = shoot_subjects(cards)
+    around = lat, lon, round(radius * KM_PER_MILE), target_date.year
     return JsonResponse({
         "cards":         cards,
         "total_species": len(cards),
         "rare_visitors": _unusual_here(ranked, query),
         # How to photograph the kinds of birds likely here, as HTML
-        "photo_advice": render_to_string("partials/photo_advice_birds.html", for_birds(shoot_subjects(cards)))
-                        if cards else "",
+        "photo_advice": render_to_string("partials/photo_advice_birds.html", for_birds(subjects)) if cards else "",
+        # What those birds need of you at this time of year, as HTML
+        "bird_first": render_to_string("partials/bird_first_now.html",
+                                       {"bird_first": ethics.for_birds(_need_room(cards, subjects, data, *around), [target_date], _nests_here(data, *around))}),
         # False for trips far from today: ranks then come from past years only
         "uses_recent_sightings": data.uses_recent,
         # Warns when the ranking rests on little data, or the place is outside the lower 48
@@ -809,6 +864,7 @@ def species_detail_view(request, scientific_name):
     }
 
     context["uses_recent_sightings"] = _recency_weight(target_date) > 0
+    nests_here = None
     # A wide area answers when to go, so it has no score: that's for a planner's radius
     context["wide_miles"] = wide_miles = _wide_miles(request, lat, lon)
 
@@ -822,10 +878,12 @@ def species_detail_view(request, scientific_name):
         context.update({
             **card,
             "notable_note": _notable_note(card),
+            "rare_care": ethics.RARE,
             "taxon_id": inat_info.get("taxon_id"),
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
             "score_parts": _score_parts(scores, card, inat_info, data, lat, lon, radius_km, target_date) if scores else None,
         })
+        nests_here = _nests_here(data, lat, lon, radius_km, target_date.year)
         if not inat_info or inat_info.get("listed"):
             # Not among this place's iNaturalist birds (a place picked on its own page, say
             # Broad-winged Hawk at Purdue in December): its name and photo as
@@ -841,6 +899,7 @@ def species_detail_view(request, scientific_name):
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
     context["light_notes"] = light_for(context.get("common_name", ""), scientific_name)
+    context["bird_first"] = ethics.for_bird(context.get("common_name") or scientific_name, scientific_name, target_date, nests_here)
     # Where nearby: none for birds eBird hides; owls get a word about their roosts
     names = _dataset_names(scientific_name, context.get("common_name", ""))
     context["sensitive"] = _is_sensitive(names)

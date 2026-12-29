@@ -1,0 +1,502 @@
+{
+  "about": "When and where birds most need room, for LeBird's Bird first advice (written for LeBird by Claude, for review). nesting: the months, 1 to 12, when most of a family has eggs or young across the US, and those of birds that keep their own time; \"where\" is said in place of \"across much of the US\". Families that don't nest wild in most of the US have none. beach and colonies: how these birds nest. Names are eBird's, matching us_birds.json.",
+  "far_north": "in the far north",
+  "nesting": {
+    "families": {
+      "Accipitridae": {
+        "from": 3,
+        "to": 7
+      },
+      "Aegithalidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Alaudidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Alcedinidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Alcidae": {
+        "from": 5,
+        "to": 8,
+        "where": "on northern and western coasts and islands"
+      },
+      "Anatidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Apodidae": {
+        "from": 5,
+        "to": 7
+      },
+      "Ardeidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Bombycillidae": {
+        "from": 6,
+        "to": 8
+      },
+      "Caprimulgidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Cardinalidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Cathartidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Certhiidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Charadriidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Ciconiidae": {
+        "from": 3,
+        "to": 7,
+        "where": "in the Southeast"
+      },
+      "Cinclidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Columbidae": {
+        "from": 3,
+        "to": 9
+      },
+      "Corvidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Cuculidae": {
+        "from": 5,
+        "to": 8
+      },
+      "Falconidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Fringillidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Gaviidae": {
+        "from": 5,
+        "to": 8,
+        "where": "on northern lakes"
+      },
+      "Gruidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Haematopodidae": {
+        "from": 4,
+        "to": 7,
+        "where": "on the coasts"
+      },
+      "Hirundinidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Icteridae": {
+        "from": 4,
+        "to": 7
+      },
+      "Laniidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Laridae": {
+        "from": 4,
+        "to": 8,
+        "where": "on coasts, lakes and marshes"
+      },
+      "Mimidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Odontophoridae": {
+        "from": 4,
+        "to": 8
+      },
+      "Pandionidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Paridae": {
+        "from": 4,
+        "to": 7
+      },
+      "Parulidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Passerellidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Pelecanidae": {
+        "from": 3,
+        "to": 8,
+        "where": "on coasts and large lakes"
+      },
+      "Phalacrocoracidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Phasianidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Picidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Podicipedidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Polioptilidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Rallidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Recurvirostridae": {
+        "from": 4,
+        "to": 7
+      },
+      "Regulidae": {
+        "from": 5,
+        "to": 7
+      },
+      "Scolopacidae": {
+        "from": 5,
+        "to": 7,
+        "where": "in the far north"
+      },
+      "Sittidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Strigidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Threskiornithidae": {
+        "from": 3,
+        "to": 8
+      },
+      "Trochilidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Troglodytidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Turdidae": {
+        "from": 4,
+        "to": 7
+      },
+      "Tyrannidae": {
+        "from": 4,
+        "to": 8
+      },
+      "Tytonidae": {
+        "from": 3,
+        "to": 7
+      },
+      "Vireonidae": {
+        "from": 4,
+        "to": 7
+      }
+    },
+    "birds": {
+      "Haliaeetus leucocephalus": {
+        "name": "Bald Eagle",
+        "from": 1,
+        "to": 7,
+        "where": "across much of the US, and from October in Florida"
+      },
+      "Bubo virginianus": {
+        "name": "Great Horned Owl",
+        "from": 1,
+        "to": 6,
+        "where": "across much of the US, and earlier in the South"
+      },
+      "Calypte anna": {
+        "name": "Anna's Hummingbird",
+        "from": 12,
+        "to": 6,
+        "where": "along the West Coast"
+      },
+      "Selasphorus sasin": {
+        "name": "Allen's Hummingbird",
+        "from": 2,
+        "to": 7,
+        "where": "along the California coast"
+      },
+      "Calypte costae": {
+        "name": "Costa's Hummingbird",
+        "from": 2,
+        "to": 6,
+        "where": "in the deserts and coastal scrub of the Southwest"
+      },
+      "Sialia sialis": {
+        "name": "Eastern Bluebird",
+        "from": 3,
+        "to": 8
+      },
+      "Sialia mexicana": {
+        "name": "Western Bluebird",
+        "from": 3,
+        "to": 8
+      },
+      "Charadrius vociferus": {
+        "name": "Killdeer",
+        "from": 3,
+        "to": 7
+      },
+      "Anarhynchus nivosus": {
+        "name": "Snowy Plover",
+        "from": 3,
+        "to": 9,
+        "where": "on beaches and salt flats"
+      },
+      "Charadrius melodus": {
+        "name": "Piping Plover",
+        "from": 4,
+        "to": 8,
+        "where": "on the Atlantic coast, the Great Lakes and the northern Plains"
+      },
+      "Sternula antillarum": {
+        "name": "Least Tern",
+        "from": 4,
+        "to": 8,
+        "where": "on the coasts and along big rivers"
+      },
+      "Spinus tristis": {
+        "name": "American Goldfinch",
+        "from": 6,
+        "to": 9
+      },
+      "Scolopax minor": {
+        "name": "American Woodcock",
+        "from": 3,
+        "to": 6
+      },
+      "Pluvialis squatarola": {
+        "name": "Black-bellied Plover",
+        "from": 5,
+        "to": 7,
+        "where": "in the far north"
+      },
+      "Pluvialis dominica": {
+        "name": "American Golden-Plover",
+        "from": 5,
+        "to": 7,
+        "where": "in the far north"
+      },
+      "Pluvialis fulva": {
+        "name": "Pacific Golden-Plover",
+        "from": 5,
+        "to": 7,
+        "where": "in the far north"
+      },
+      "Charadrius semipalmatus": {
+        "name": "Semipalmated Plover",
+        "from": 5,
+        "to": 7,
+        "where": "in the far north"
+      },
+      "Actitis macularius": {
+        "name": "Spotted Sandpiper",
+        "from": 4,
+        "to": 7
+      },
+      "Tringa inornata": {
+        "name": "Prairie Willet",
+        "from": 4,
+        "to": 7
+      },
+      "Tringa semipalmata": {
+        "name": "Saltmarsh Willet",
+        "from": 4,
+        "to": 7
+      },
+      "Gallinago delicata": {
+        "name": "Wilson's Snipe",
+        "from": 4,
+        "to": 7
+      },
+      "Bartramia longicauda": {
+        "name": "Upland Sandpiper",
+        "from": 4,
+        "to": 7
+      },
+      "Numenius americanus": {
+        "name": "Long-billed Curlew",
+        "from": 4,
+        "to": 7
+      },
+      "Limosa fedoa": {
+        "name": "Marbled Godwit",
+        "from": 4,
+        "to": 7
+      },
+      "Phalaropus tricolor": {
+        "name": "Wilson's Phalarope",
+        "from": 4,
+        "to": 7
+      },
+      "Cardinalis cardinalis": {
+        "name": "Northern Cardinal",
+        "from": 3,
+        "to": 8
+      }
+    }
+  },
+  "beach": {
+    "Haematopus palliatus": "American Oystercatcher",
+    "Sterna paradisaea": "Arctic Tern",
+    "Rynchops niger": "Black Skimmer",
+    "Hydroprogne caspia": "Caspian Tern",
+    "Sterna hirundo": "Common Tern",
+    "Thalasseus elegans": "Elegant Tern",
+    "Gelochelidon nilotica": "Gull-billed Tern",
+    "Sternula antillarum": "Least Tern",
+    "Charadrius melodus": "Piping Plover",
+    "Sterna dougallii": "Roseate Tern",
+    "Thalasseus maximus": "Royal Tern",
+    "Thalasseus sandvicensis": "Sandwich Tern",
+    "Anarhynchus nivosus": "Snowy Plover",
+    "Anarhynchus wilsonia": "Wilson's Plover"
+  },
+  "colonies": {
+    "Threskiornis aethiopicus": "African Sacred Ibis",
+    "Onychoprion aleuticus": "Aleutian Tern",
+    "Larus smithsonianus": "American Herring Gull",
+    "Pelecanus erythrorhynchos": "American White Pelican",
+    "Synthliboramphus antiquus": "Ancient Murrelet",
+    "Fratercula arctica": "Atlantic Puffin",
+    "Larus belcheri": "Belcher's Gull",
+    "Cepphus grylle": "Black Guillemot",
+    "Anous minutus": "Black Noddy",
+    "Chlidonias niger": "Black Tern",
+    "Nycticorax nycticorax": "Black-crowned Night Heron",
+    "Chroicocephalus ridibundus": "Black-headed Gull",
+    "Rissa tridactyla": "Black-legged Kittiwake",
+    "Larus crassirostris": "Black-tailed Gull",
+    "Gygis candida": "Blue-billed White-Tern",
+    "Anous ceruleus": "Blue-gray Noddy",
+    "Chroicocephalus philadelphia": "Bonaparte's Gull",
+    "Urile penicillatus": "Brandt's Cormorant",
+    "Onychoprion anaethetus": "Bridled Tern",
+    "Anous stolidus": "Brown Noddy",
+    "Pelecanus occidentalis": "Brown Pelican",
+    "Larus californicus": "California Gull",
+    "Ptychoramphus aleuticus": "Cassin's Auklet",
+    "Egretta eulophotes": "Chinese Egret",
+    "Aechmophorus clarkii": "Clark's Grebe",
+    "Larus canus": "Common Gull",
+    "Uria aalge": "Common Murre",
+    "Synthliboramphus craveri": "Craveri's Murrelet",
+    "Aethia cristatella": "Crested Auklet",
+    "Nannopterum auritum": "Double-crested Cormorant",
+    "Alle alle": "Dovekie",
+    "Podiceps nigricollis": "Eared Grebe",
+    "Ardea coromanda": "Eastern Cattle-Egret",
+    "Platalea leucorodia": "Eurasian Spoonbill",
+    "Larus argentatus": "European Herring Gull",
+    "Sterna forsteri": "Forster's Tern",
+    "Leucophaeus pipixcan": "Franklin's Gull",
+    "Larus hyperboreus": "Glaucous Gull",
+    "Larus glaucescens": "Glaucous-winged Gull",
+    "Plegadis falcinellus": "Glossy Ibis",
+    "Leucophaeus modestus": "Gray Gull",
+    "Ardea cinerea": "Gray Heron",
+    "Onychoprion lunatus": "Gray-backed Tern",
+    "Chroicocephalus cirrocephalus": "Gray-hooded Gull",
+    "Larus marinus": "Great Black-backed Gull",
+    "Ardea herodias": "Great Blue Heron",
+    "Phalacrocorax carbo": "Great Cormorant",
+    "Ardea alba": "Great Egret",
+    "Pelecanus onocrotalus": "Great White Pelican",
+    "Thalasseus bergii": "Greater Crested Tern",
+    "Synthliboramphus hypoleucus": "Guadalupe Murrelet",
+    "Larus heermanni": "Heermann's Gull",
+    "Fratercula corniculata": "Horned Puffin",
+    "Larus glaucoides": "Iceland Gull",
+    "Larosterna inca": "Inca Tern",
+    "Pagophila eburnea": "Ivory Gull",
+    "Larus dominicanus": "Kelp Gull",
+    "Phaetusa simplex": "Large-billed Tern",
+    "Leucophaeus atricilla": "Laughing Gull",
+    "Aethia pusilla": "Least Auklet",
+    "Larus fuscus": "Lesser Black-backed Gull",
+    "Egretta caerulea": "Little Blue Heron",
+    "Egretta garzetta": "Little Egret",
+    "Hydrocoloeus minutus": "Little Gull",
+    "Sternula albifrons": "Little Tern",
+    "Ardea intermedia": "Medium Egret",
+    "Nannopterum brasilianum": "Neotropic Cormorant",
+    "Ichthyaetus ichthyaetus": "Pallas's Gull",
+    "Aethia psittacula": "Parakeet Auklet",
+    "Urile pelagicus": "Pelagic Cormorant",
+    "Cepphus columba": "Pigeon Guillemot",
+    "Pelecanus rufescens": "Pink-backed Pelican",
+    "Alca torda": "Razorbill",
+    "Urile urile": "Red-faced Cormorant",
+    "Rissa brevirostris": "Red-legged Kittiwake",
+    "Egretta rufescens": "Reddish Egret",
+    "Cerorhinca monocerata": "Rhinoceros Auklet",
+    "Larus delawarensis": "Ring-billed Gull",
+    "Platalea ajaja": "Roseate Spoonbill",
+    "Rhodostethia rosea": "Ross's Gull",
+    "Xema sabini": "Sabine's Gull",
+    "Eudocimus ruber": "Scarlet Ibis",
+    "Synthliboramphus scrippsi": "Scripps's Murrelet",
+    "Larus brachyrhynchus": "Short-billed Gull",
+    "Chroicocephalus novaehollandiae": "Silver Gull",
+    "Larus schistisagus": "Slaty-backed Gull",
+    "Egretta thula": "Snowy Egret",
+    "Onychoprion fuscatus": "Sooty Tern",
+    "Creagrus furcatus": "Swallow-tailed Gull",
+    "Uria lomvia": "Thick-billed Murre",
+    "Egretta tricolor": "Tricolored Heron",
+    "Fratercula cirrhata": "Tufted Puffin",
+    "Larus vegae": "Vega Gull",
+    "Ardea ibis": "Western Cattle-Egret",
+    "Aechmophorus occidentalis": "Western Grebe",
+    "Larus occidentalis": "Western Gull",
+    "Egretta gularis": "Western Reef-Heron",
+    "Aethia pygmaea": "Whiskered Auklet",
+    "Chlidonias hybrida": "Whiskered Tern",
+    "Eudocimus albus": "White Ibis",
+    "Plegadis chihi": "White-faced Ibis",
+    "Chlidonias leucopterus": "White-winged Tern",
+    "Mycteria americana": "Wood Stork",
+    "Nyctanassa violacea": "Yellow-crowned Night Heron",
+    "Larus livens": "Yellow-footed Gull",
+    "Larus michahellis": "Yellow-legged Gull"
+  },
+  "leks": {
+    "Tympanuchus cupido": "Greater Prairie-Chicken",
+    "Centrocercus urophasianus": "Greater Sage-Grouse",
+    "Centrocercus minimus": "Gunnison Sage-Grouse",
+    "Tympanuchus pallidicinctus": "Lesser Prairie-Chicken",
+    "Tympanuchus phasianellus": "Sharp-tailed Grouse"
+  }
+}

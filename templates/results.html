@@ -164,6 +164,7 @@
         {% if advice.iso %}<dt>Start with</dt><dd>{{ advice.start }} {{ advice.iso }}</dd>
         {% else %}<dt>All day</dt><dd>Thunderstorms are forecast, so stay indoors or in your car until they've passed.</dd>{% endif %}
     </dl>
+    <div id="bird-first"></div>
     {# Open to begin with, except on a phone, where it would push the birds far down #}
     <details class="more-birds" id="advice-birds" hidden>
         <summary><span class="when-closed">Settings for the birds likely here</span><span class="when-open">Hide the settings for birds here</span></summary>
@@ -731,7 +732,8 @@ document.addEventListener("DOMContentLoaded", function() {
             html += '</span></a></li>';
         });
         box.innerHTML = html + '</ul>' +
-            '<button type="button" class="link-btn unusual-more" id="unusual-more" aria-expanded="false" aria-controls="unusual-list" hidden></button>';
+            '<button type="button" class="link-btn unusual-more" id="unusual-more" aria-expanded="false" aria-controls="unusual-list" hidden></button>' +
+            '<p class="unusual-care">{{ rare_care|escapejs }}</p>';
         if (visitors.length > UNUSUAL_SHOWN) {
             LeBirdFx.fold(document.getElementById("unusual-list"), document.getElementById("unusual-more"), UNUSUAL_SHOWN,
                           { more: "Show " + (visitors.length - UNUSUAL_SHOWN) + " more", less: "Show fewer" });
@@ -775,6 +777,7 @@ document.addEventListener("DOMContentLoaded", function() {
                 dataNotice.hidden = false;
             }
             if (data.rare_visitors && data.rare_visitors.length) renderUnusual(data.rare_visitors);
+            document.getElementById("bird-first").innerHTML = data.bird_first || "";
             if (data.photo_advice) {
                 var adviceBox = document.getElementById("advice-birds");
                 document.getElementById("advice-kinds").innerHTML = data.photo_advice;

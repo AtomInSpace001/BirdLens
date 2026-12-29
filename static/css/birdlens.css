@@ -789,6 +789,7 @@ input[type=range] { accent-color: var(--accent); }
 .unusual-item { max-width: 440px; }   /* a long place name wraps */
 .unusual-item .u-unconfirmed { color: var(--accent); white-space: nowrap; }
 .unusual-more { margin-top: 12px; }
+.unusual-care { margin-top: 12px; font-size: 14px; color: var(--ink-2); }
 
 .species-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -1260,6 +1261,9 @@ input[type=range] { accent-color: var(--accent); }
 .advice-tones { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px 40px; margin-top: 18px; font-size: 15px; line-height: 1.5; }
 .advice-tones .muted { font-size: 14px; }
 .advice-tones p { margin-top: 2px; }
+.bird-first { margin-top: 24px; }
+.bird-first .advice-tones { margin-top: 12px; }
+.bird-first-now { margin-top: 8px; }
 .advice-kind { padding: 20px 24px; background: var(--surface); border-radius: var(--r-tile); }
 .card .advice-kind { background: var(--surface-2); }
 .advice-about { font-family: var(--serif); font-size: 22px; line-height: 1.2; }

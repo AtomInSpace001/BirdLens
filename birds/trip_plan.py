@@ -19,7 +19,7 @@ import math
 from datetime import date, timedelta
 from urllib.parse import quote
 
-from birds import photo_advice, views
+from birds import ethics, photo_advice, views
 from birds.field_guide import get_field_notes, percent, time_of_day_headline, time_of_day_reported
 from birds.services.solar import get_sun_times
 from birds.services.weather import FORECAST_DAYS, get_shoot_suggestions, get_weather
@@ -90,6 +90,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
     places = [_place(h, birds, shares[h["loc_id"]], lat, lon) for h in hotspots]
     likely = {b["sci"] for b in birds}
     plan_days = _days(days, _shoot_place(here, area, birds, name), birds, lat, lon)
+    around = lat, lon, round(radius * KM_PER_MILE), middle.year
 
     return {
         "wanted": [b for b in birds if b["wanted"]][:WANTED_SHOWN],
@@ -106,6 +107,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
             "start": photo_advice.START,
             **photo_advice.for_birds(birds),
             "bring": photo_advice.to_bring(birds, [d["weather"] for d in plan_days]),
+            "bird_first": ethics.for_birds(views._need_room(cards, birds, data, *around), days, views._nests_here(data, *around)),
         },
         "total_species": len(cards),
         "data_note": views._data_note(lat, lon, data),
