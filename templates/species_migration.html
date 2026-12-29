@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ common_name|default:scientific_name }} across the US — LeBird{% endblock %}
+{% block description %}Where birders report {{ common_name|default:scientific_name }} week by week across the lower 48, and which way it moves in spring and fall.{% endblock %}
 
 {% block head %}
 {% include "partials/map_head.html" with vector=True %}

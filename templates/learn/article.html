@@ -2,6 +2,7 @@
 {# Layout shared by every Learn article; each article fills the "article" block. #}
 
 {% block title %}{{ article.title }} — LeBird{% endblock %}
+{% block description %}{{ article.summary }}{% endblock %}
 
 {% block content %}
 <a class="back-link" href="{% url 'birds:learn' %}">All Learn guides</a>

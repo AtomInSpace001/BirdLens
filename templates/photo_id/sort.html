@@ -2,6 +2,7 @@
 {% load static %}
 
 {% block title %}{% if trip %}Add photos to your trip recap{% else %}Sort photos by bird{% endif %} — LeBird{% endblock %}
+{% block description %}Choose a folder of bird photos, and LeBird sorts them into folders by bird, on your own computer.{% endblock %}
 
 {% block head %}<meta name="photo-id-csrf" content="{{ csrf_token }}">{% endblock %}
 

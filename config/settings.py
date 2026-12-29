@@ -109,7 +109,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
-            'builtins': ['core.icons', 'birds.bird_names'],   # {% icon %}, |bird_name
+            'builtins': ['core.icons', 'core.page_info', 'birds.bird_names'],   # {% icon %}, {% block_again %}, |bird_name
         },
     },
 ]

@@ -4,6 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}LeBird{% endblock %}</title>
+    <meta name="description" content="{% block description %}The birds you're likely to see at a place and day, when the light is best, and how to photograph each one. Free, with no ads.{% endblock %}">
+    {# The card shown with a link to this page, in a message or a post #}
+    <meta property="og:site_name" content="LeBird">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{% block_again "title" without=" — LeBird" %}">
+    <meta property="og:description" content="{% block_again "description" %}">
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'img/share.png' %}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="LeBird's logo, a round bird in a beret, and the words Meet the birds at first light.">
+    <meta name="twitter:card" content="summary_large_image">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#28403c">
     <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Birds near {{ display_name }} — LeBird{% endblock %}
+{% block description %}The birds you're likely to see there on {{ target_date_display }}, when the light is best, and how to photograph each one.{% endblock %}
 {# The search's loader stays up until the first birds are in, for at most this long #}
 {% block keep_loader %}{% if not error %}1500{% else %}0{% endif %}{% endblock %}
 

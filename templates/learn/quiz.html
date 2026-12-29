@@ -6,6 +6,7 @@
     question shows, the wording, and the memory; the rest is one copy.
 {% endcomment %}
 {% block title %}{% if kind == "sight" %}Learn the birds{% if about %} of {{ about }}{% endif %} by sight{% else %}Learn the sounds{% if about %} of {{ about }}{% endif %}{% endif %} — LeBird{% endblock %}
+{% block description %}{% if kind == "sight" %}See the birds most likely at a place, and pick which one is in the photo.{% else %}Hear the birds most likely at a place, and pick which one is singing.{% endif %}{% endblock %}
 
 {% block content %}
 {% if birds_url and not picked_here %}

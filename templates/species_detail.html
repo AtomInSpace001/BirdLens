@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{{ common_name|default:scientific_name }} — LeBird{% endblock %}
+{% block description %}When and where to see {{ common_name|default:scientific_name }} in the US, what it sounds like, how to tell it from its look-alikes, and how to photograph it.{% endblock %}
 
 {% block head %}
 {% if lat is not None and not sensitive %}

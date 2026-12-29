@@ -2,6 +2,7 @@
 {% load static %}
 {# Two birds side by side (birds.views.compare_view). birds: the two; search: the place, if there's one #}
 {% block title %}{{ birds.0.common_name }} or {{ birds.1.common_name }}? — LeBird{% endblock %}
+{% block description %}{{ birds.0.common_name }} and {{ birds.1.common_name }} side by side: photos, sounds, and which one is likelier.{% endblock %}
 
 {% block content %}
 <a class="back-link" id="back-link" href="{{ birds.0.url }}#look-alikes">Back to {{ birds.0.common_name }}</a>
