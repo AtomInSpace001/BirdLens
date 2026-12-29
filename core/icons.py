@@ -17,6 +17,8 @@ _ICONS = {
     "bookmark": f'<path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="none" {_LINE} stroke-linejoin="round"/>',
     "bookmark-filled": f'<path d="M4.5 2.75h7v10.5L8 10.75l-3.5 2.5z" fill="currentColor" {_LINE} stroke-linejoin="round"/>',
     "plus": f'<path d="M8 3v10M3 8h10" fill="none" {_LINE} stroke-linecap="round"/>',
+    "calendar": f'<path d="M2.75 4h10.5v9.25H2.75zM2.75 7h10.5M5.5 2.5v3M10.5 2.5v3" fill="none" {_LINE}'
+                ' stroke-linecap="round" stroke-linejoin="round"/>',
     "person": f'<circle cx="8" cy="5.5" r="2.75" fill="none" {_LINE}/>'
               f'<path d="M2.75 14c.6-2.9 2.7-4.5 5.25-4.5s4.65 1.6 5.25 4.5" fill="none" {_LINE} stroke-linecap="round"/>',
     "camera": f'<path d="M2 5.25h2.75L6 3.5h4l1.25 1.75H14v7.5H2z" fill="none" {_LINE} stroke-linejoin="round"/>'

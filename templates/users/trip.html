@@ -10,7 +10,7 @@
     <p class="kicker">{% if over %}Your past trip{% else %}Your trip{% endif %}</p>
     <h1 class="display">{{ trip.short_name }}</h1>
     {% if shoots|length == 1 %}
-    <p class="lede">{{ trip.when }}, within {{ shoots.0.radius }} miles.</p>
+    <p class="lede">{{ shoots.0.when_exactly }}, within {{ shoots.0.radius }} miles.</p>
     <div class="trip-actions">
         {% include "users/_shoot_change.html" with s=shoots.0 only_one=True %}
         {% if not over %}<a class="btn btn-quiet trip-add" href="{{ add_shoot_url }}">{% icon "plus" %}Add a shoot</a>{% endif %}
@@ -21,13 +21,14 @@
         {% for s in shoots %}
         <li class="trip-shoot-row">
             {# The planner's results for the shoot's place, area and first day #}
-            <p><a href="{{ s.results_url }}">{{ s.short_name }}</a> <span class="muted">{{ s.when }}</span></p>
+            <p><a href="{{ s.results_url }}">{{ s.short_name }}</a> <span class="muted">{{ s.when_exactly }}</span></p>
             {% include "users/_shoot_change.html" %}
         </li>
         {% endfor %}
     </ol>
     {% if not over %}<a class="btn btn-quiet trip-add" href="{{ add_shoot_url }}">{% icon "plus" %}Add a shoot</a>{% endif %}
     {% endif %}
+    {% if not over or calendar_url %}{% include "users/_trip_calendar.html" %}{% endif %}
     {% if not over %}
     <p class="trip-learn">Learn your trip's birds <a href="{% url 'birds:ear_training' %}?trip={{ trip.pk }}">by sound</a> or <a href="{% url 'birds:sight_quiz' %}?trip={{ trip.pk }}">by sight</a></p>
     {% endif %}

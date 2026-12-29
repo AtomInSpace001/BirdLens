@@ -124,6 +124,9 @@ class Trip(_Days, models.Model):
     end_date = models.DateField(null=True, blank=True)   # its last day, when there's more than one
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # The private link a calendar app can follow the trip by, once it's asked for
+    calendar_token = models.CharField(max_length=43, unique=True, null=True, blank=True, editable=False)
+
     objects = TripManager()
 
     class Meta:
@@ -154,7 +157,13 @@ class Trip(_Days, models.Model):
 
 
 class Shoot(_Days, models.Model):
-    """One place on a trip, how far around it, and its day or days."""
+    """One place on a trip, how far around it, and its day or days, and whether
+    it's for their mornings, their evenings or both."""
+
+    # In this order, a morning at one place comes before the same day's evening at another
+    BOTH, MORNINGS, EVENINGS = "all", "am", "pm"
+    OUTINGS = {BOTH: "Mornings and evenings", MORNINGS: "Mornings only", EVENINGS: "Evenings only"}
+    PARTS = {BOTH: ("morning", "evening"), MORNINGS: ("morning",), EVENINGS: ("evening",)}
 
     trip = models.ForeignKey(Trip, on_delete=models.CASCADE, related_name="shoots")
     place_name = models.CharField(max_length=300)
@@ -163,16 +172,28 @@ class Shoot(_Days, models.Model):
     radius = models.PositiveSmallIntegerField()
     date = models.DateField()
     end_date = models.DateField(null=True, blank=True)
+    outings = models.CharField(max_length=3, choices=OUTINGS, default=BOTH)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["date", "created_at"]
+        ordering = ["date", "outings", "created_at"]
         constraints = [
             models.UniqueConstraint(fields=["trip", "lat", "lon", "radius", "date"], name="users_shoot_one_per_search"),
         ]
 
     def __str__(self):
         return f"{self.place_name}, {self.date}"
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        return self.PARTS[self.outings]
+
+    @property
+    def when_exactly(self) -> str:
+        """When it is, and which outings if not both: "December 19 to 21, 2026, mornings only"."""
+        if self.outings == self.BOTH:
+            return self.when
+        return f"{self.when}, {self.parts[0]}{'s' if self.end_date else ''} only"
 
     @property
     def results_url(self) -> str:

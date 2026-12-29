@@ -160,7 +160,7 @@ class TripPlanTests(TripPageMixin, TestCase):
         bird(KNOT, saved=True, found_on="2027-05-15")
         bird("Haematopus palliatus", found_on="2027-05-15", photographed_on="2027-05-15")
         self.get()
-        lat, lon, radius, days, wanted, done, name, trip_places = self.asked
+        lat, lon, radius, days, wanted, done, name, trip_places = self.asked[:8]
         self.assertEqual(days, [date(2027, 5, 14), date(2027, 5, 15), date(2027, 5, 16)])
         self.assertEqual(wanted, {WILLET: WILLET, KNOT: KNOT})
         self.assertEqual(done, {"Pandion haliaetus"})
@@ -176,8 +176,8 @@ class TripPlanTests(TripPageMixin, TestCase):
         self.assertIn("May 14 to 16, 2027 · 5,678 checklists at 12 hotspots within 10 miles", html)
         self.assertIn('<span class="bird-name" data-bird="/species/Calidris%20canutus/">Red Knot</span></span><span class="num">9%', html)
         self.assertIn("destination=38.9372,-74.9651", html)
-        self.assertEqual(self.asked[6:], ("Cape May, New Jersey, United States",
-                                          [("Cape May, New Jersey, United States", 38.9372, -74.9651)]))
+        self.assertEqual(self.asked[6:8], ("Cape May, New Jersey, United States",
+                                           [("Cape May, New Jersey, United States", 38.9372, -74.9651)]))
 
     def test_a_shoot_at_a_hotspot_links_to_it_in_ebird(self):
         at = {"checklists": 1234, "hotspots": 0, "ebird_url": "https://ebird.org/hotspot/L9", "birds": []}
@@ -259,6 +259,25 @@ class TripPlanTests(TripPageMixin, TestCase):
         self.assertIn("<h4>Morning at Cape May, New Jersey</h4>", html)   # the shoot's own name, as on the rest of the page
         self.assertIn("<h4>Evening at Cape May, New Jersey</h4>", html)
 
+    def test_only_the_outings_the_shoot_is_for_are_shown(self):
+        self.trip.shoots.update(outings=Shoot.EVENINGS)
+        with mock.patch("users.views.build_plan", return_value=plan()) as build:
+            html = self.client.get(reverse("users:trip_plan", args=[self.trip.pk])).content.decode()
+        self.assertEqual(build.call_args.args[-1], ("evening",))
+        self.assertIn("<h4>Evening at", html)
+        self.assertNotIn("<h4>Morning at", html)
+        self.assertIn("May 14 to 16, 2027, evenings only", html)
+
+    def test_says_when_the_other_outing_is_clearly_better(self):
+        hint = "Mornings suit your birds here best"
+        for outings, better, shown in ((Shoot.BOTH, "morning", True), (Shoot.EVENINGS, "morning", True),
+                                       (Shoot.MORNINGS, "morning", False), (Shoot.BOTH, "", False)):
+            with self.subTest(outings=outings, better=better):
+                self.trip.shoots.update(outings=outings)
+                with mock.patch("users.views.build_plan", return_value=plan(better=better)):
+                    html = self.client.get(reverse("users:trip_plan", args=[self.trip.pk])).content.decode()
+                self.assertEqual(hint in html, shown)
+
     def test_a_shoot_that_cannot_be_planned_says_so(self):
         Shoot.objects.create(trip=self.trip, place_name="Brigantine, New Jersey, United States", lat=39.45, lon=-74.38,
                              radius=5, date=date(2027, 5, 17))
@@ -279,6 +298,24 @@ class TripDaysTests(TripPageMixin, TestCase):
         self.assertEqual(self.post("2027-05-20", "2027-05-21")[1], ("2027-05-20", "2027-05-21"))
         self.assertEqual(self.post("2027-05-20", "2027-05-20")[1], ("2027-05-20", "2027-05-20"))
         self.assertIsNone(self.trip.end_date)
+
+    def test_chooses_mornings_or_evenings(self):
+        shoot, url = self.trip.shoots.get(), reverse("users:shoot_days", args=[self.trip.pk, self.trip.shoots.get().pk])
+        for sent, kept, words in (("am", "am", "May 14, 2027, morning only"), ("noon", "am", ""), (None, "am", ""),
+                                  ("pm", "pm", "evening only"), ("all", "all", "Friday, May 14, 2027, within")):
+            with self.subTest(sent=sent):
+                response = self.client.post(url, {"first": "2027-05-14", "last": "2027-05-14",
+                                                  **({"outings": sent} if sent else {})}, follow=True)
+                shoot.refresh_from_db()
+                self.assertEqual(shoot.outings, kept)
+                self.assertContains(response, words)
+                self.assertContains(response, f'<option value="{kept}" selected>')
+
+    def test_a_days_morning_shoot_comes_before_its_evening_one(self):
+        self.trip.shoots.update(outings=Shoot.EVENINGS)
+        Shoot.objects.create(trip=self.trip, place_name="Brigantine", lat=39.45, lon=-74.38, radius=5,
+                             date=date(2027, 5, 14), outings=Shoot.MORNINGS)
+        self.assertEqual([s.outings for s in self.trip.shoots.all()], ["am", "pm"])
 
     def test_days_that_cannot_be_change_nothing_and_say_why(self):
         for first, last, why in (("2027-05-20", "2027-05-19", "The last day comes before the first."),

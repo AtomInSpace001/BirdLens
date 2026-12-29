@@ -1,11 +1,14 @@
-{% comment %}A shoot's days to change, and, on a trip with others, a button to remove it. Needs: s, max_days, and only_one for a trip's only shoot.{% endcomment %}
+{% comment %}A shoot's days and outings to change, and, on a trip with others, a button to remove it. Needs: s, max_days, and only_one for a trip's only shoot.{% endcomment %}
 <details class="trip-change">
-    <summary class="btn btn-quiet"><span class="when-closed">{% if only_one %}Change the days{% else %}Change<span class="sr-only"> {{ s.short_name }}</span>{% endif %}</span><span class="when-open">Close</span></summary>
+    <summary class="btn btn-quiet"><span class="when-closed">{% if only_one %}Change days and times{% else %}Change<span class="sr-only"> {{ s.short_name }}</span>{% endif %}</span><span class="when-open">Close</span></summary>
     <form method="post" action="{% url 'users:shoot_days' s.trip_id s.pk %}" class="trip-dates">
         {% csrf_token %}
         <label>First day <input type="date" name="first" value="{{ s.date|date:'Y-m-d' }}" required></label>
         <label>Last day <input type="date" name="last" value="{{ s.last_day|date:'Y-m-d' }}" required></label>
-        <button type="submit" class="btn btn-primary">Save days</button>
+        <label>When you'll go <select name="outings">
+            {% for value, words in s.OUTINGS.items %}<option value="{{ value }}"{% if value == s.outings %} selected{% endif %}>{{ words }}</option>{% endfor %}
+        </select></label>
+        <button type="submit" class="btn btn-primary">Save</button>
         <p class="muted small">A trip can be up to {{ max_days }} days, the first and last included.</p>
     </form>
     {% if not only_one %}

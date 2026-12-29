@@ -361,7 +361,8 @@ def _on_day(week: dict, days_out: int, lat: float, lon: float, day: date) -> dic
     outings = {part: _outing(_between(hours, start, end)) for part, start, end in _golden_hours(mins)}
     quality, part = _better(outings)
     if quality:
-        described.update(photo_quality=quality, photo_part=part)
+        described.update(photo_quality=quality, photo_part=part,
+                         photo_parts={part: outing["quality"] for part, outing in outings.items() if outing})
     return described
 
 

@@ -13,7 +13,7 @@ and, on the trip, puts the days first with today's marked.
         {% for part in parts %}{% with shoot=part.shoot here=part.plan.here %}
         <li class="card trip-spot trip-here">
             <h3 class="subheading">{% if several %}<a href="#shoot-{{ part.n }}">{{ shoot.short_name }}</a>{% else %}{{ shoot.short_name }}{% endif %}</h3>
-            <p class="muted small">{{ shoot.when }}{% if here.hotspots %} · {{ here.checklists|floatformat:"0g" }} checklists at {{ here.hotspots }} hotspot{{ here.hotspots|pluralize }} within {{ shoot.radius }} miles{% elif here.checklists %} · {{ here.checklists|floatformat:"0g" }} checklists{% endif %}</p>
+            <p class="muted small">{{ shoot.when_exactly }}{% if here.hotspots %} · {{ here.checklists|floatformat:"0g" }} checklists at {{ here.hotspots }} hotspot{{ here.hotspots|pluralize }} within {{ shoot.radius }} miles{% elif here.checklists %} · {{ here.checklists|floatformat:"0g" }} checklists{% endif %}</p>
             {% if here.birds %}{% include "users/_spot_birds.html" with birds=here.birds %}{% elif part.plan %}<p class="muted small">No eBird hotspot here has enough checklists at this time of year to say which birds are about.</p>{% endif %}
             <p class="trip-spot-links"><a href="{{ shoot.directions_url }}" target="_blank" rel="noopener">Directions<span class="sr-only"> to {{ shoot.short_name }} (opens in a new tab)</span></a>{% if here.ebird_url %} <a href="{{ here.ebird_url }}" target="_blank" rel="noopener">Open in eBird<span class="sr-only">: {{ shoot.short_name }} (opens in a new tab)</span></a>{% endif %}</p>
         </li>
@@ -28,7 +28,7 @@ and, on the trip, puts the days first with today's marked.
     <header class="trip-shoot-head">
         <p class="kicker">Shoot {{ part.n }} of {{ parts|length }}</p>
         <h2 class="display trip-shoot-name" id="shoot-{{ part.n }}-h">{{ part.shoot.short_name }}</h2>
-        <p class="lede">{{ part.shoot.when }}, within {{ part.shoot.radius }} miles.</p>
+        <p class="lede">{{ part.shoot.when_exactly }}, within {{ part.shoot.radius }} miles.</p>
     </header>
 {% endif %}
 {% if part.plan %}

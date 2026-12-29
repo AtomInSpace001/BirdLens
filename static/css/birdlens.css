@@ -1764,11 +1764,21 @@ input[type=range] { accent-color: var(--accent); }
 .trip-change[open] .when-open { display: inline; }
 .trip-dates { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin-top: 16px; }
 .trip-dates label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
-.trip-dates input {
+.trip-dates :is(input, select), .trip-link input {
     min-height: 48px; padding: 0 14px; border: 1px solid var(--field-line); border-radius: var(--r-control);
     background: var(--surface); color: var(--ink); font-weight: 400; font-size: 16px;
 }
 .trip-dates p { flex-basis: 100%; }
+/* Add to calendar: its two ways side by side, one above the other on phones */
+.trip-calendar .when-closed { display: inline-flex; align-items: center; gap: 8px; }
+.trip-calendar[open] .when-closed { display: none; }
+.trip-calendar svg { width: 16px; height: 16px; flex: none; }
+.trip-calendar-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px 40px; max-width: 960px; margin-top: 20px; }
+.trip-calendar-ways p { margin: 6px 0 14px; font-size: 15px; color: var(--ink-2); }
+.trip-calendar-ways .small { margin: 10px 0 0; font-size: 14px; }
+.trip-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.trip-link input { flex: 1 1 180px; min-width: 0; }
+.trip-link-ends { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; }
 .trip-copy { margin-top: 16px; font-size: 14px; color: var(--ink-2); max-width: 60em; }
 .trip-waiting { color: var(--accent); }
 .trip-sec { margin-top: 44px; }

@@ -39,7 +39,7 @@ LIKELY_RATE = 0.02
 LIKELY_SCORE = 0.04   # for a bird the checklists can't measure, its score on the results page
 LIKELY_RANK = 0.3     # and where there are no checklists, as in Alaska, scores are ranks: 0 to 1
 PHOTOGENIC = 1.5      # a bird photographers seek out comes this much further up the others
-OUTINGS_A_DAY = 2     # a morning and an evening, each another chance at a bird
+CLEARLY_BETTER = 2    # a morning worth this many evenings, for the plan's birds, is worth saying
 UNCOUNTED = 0.5       # how special a bird is when the data undercounts it: Rock Pigeon and the like
 SPECIAL = 3           # reported here this many times as often as across the US is worth saying
 
@@ -62,21 +62,22 @@ EVENING = ("late", "after_sunset")
 
 
 def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str, str], done: set[str],
-               name: str = "", trip_places=()) -> dict:
+               name: str = "", trip_places=(), outings=("morning", "evening")) -> dict:
     """The plan, as templates/users/_trip_plan.html shows it.
 
     wanted: {scientific name: common name} of the birds they want to see; done:
     the birds they'd already photographed before the trip, which it leaves out
     (birds only found stay in: a photo of them is still to get). name:
     the shoot's place; trip_places: (name, lat, lon) of each of the trip's
-    shoots, this one's too, so the places it suggests are new ones."""
+    shoots, this one's too, so the places it suggests are new ones; outings:
+    which of each day's two the shoot is for."""
     middle = days[len(days) // 2]
     data = views._score_species(lat, lon, round(radius * KM_PER_MILE), middle)
     cards = views._ranked_cards(data)
 
     others = [_bird(c, data, False) for c in cards
               if c["scientific_name"] not in wanted and c["scientific_name"] not in done and _likely(c, data)]
-    others.sort(key=lambda b: _worth(b, len(days) * OUTINGS_A_DAY), reverse=True)
+    others.sort(key=lambda b: _worth(b, len(days) * len(outings)), reverse=True)
     birds = [_bird(c, data, True) for c in cards if c["scientific_name"] in wanted] + others[:OTHERS_SHOWN]
     named = hotspot_names() or {}
     at = _hotspot_at(named, name, lat, lon)
@@ -89,7 +90,8 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
     here = _place(own, birds, shares[own["loc_id"]], lat, lon) if own else None
     places = [_place(h, birds, shares[h["loc_id"]], lat, lon) for h in hotspots]
     likely = {b["sci"] for b in birds}
-    plan_days = _days(days, _shoot_place(here, area, birds, name), birds, lat, lon)
+    place = _shoot_place(here, area, birds, name)
+    plan_days = _days(days, place, birds, lat, lon, outings)
 
     return {
         "wanted": [b for b in birds if b["wanted"]][:WANTED_SHOWN],
@@ -102,6 +104,7 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
         "places": places,
         "looked_miles": looked if looked > radius else None,
         "days": plan_days,
+        "better": _better_outing(place),
         "advice": {
             "start": photo_advice.START,
             **photo_advice.for_birds(birds),
@@ -346,15 +349,29 @@ def _shoot_place(place: dict | None, area, birds: list[dict], name: str) -> dict
 
 # ── When ─────────────────────────────────────────────────────────────────────
 
-def _days(days: list, place: dict | None, birds: list[dict], lat: float, lon: float) -> list[dict]:
-    """Each day's light, weather and two outings, both at the shoot's own place
-    (_shoot_place), each with the birds reported most at that time of day."""
-    outings = {part: {"place": place, "birds": place[part][1]} for part in ("morning", "evening")} if place else {}
+def _better_outing(place: dict | None) -> str:
+    """"morning" or "evening" when that one is clearly better for the plan's birds, else ""."""
+    if not place:
+        return ""
+    morning, evening = place["morning"][0], place["evening"][0]
+    if morning and morning >= CLEARLY_BETTER * evening:
+        return "morning"
+    return "evening" if evening and evening >= CLEARLY_BETTER * morning else ""
+
+
+def _days(days: list, place: dict | None, birds: list[dict], lat: float, lon: float,
+          parts=("morning", "evening")) -> list[dict]:
+    """Each day's light, weather and outings (parts: the ones the shoot is for),
+    at the shoot's own place (_shoot_place), each with the birds reported most at
+    that time of day."""
+    outings = {part: {"place": place, "birds": place[part][1]} for part in parts} if place else {}
     plan = []
     for day in days:
         sun = get_sun_times(lat, lon, day)
         mins = sun.get("_mins", {})
         weather = get_weather(lat, lon, day)   # one by one: the first answer holds every day
+        if len(parts) == 1 and (rated := weather.get("photo_parts", {}).get(parts[0])):
+            weather = {**weather, "photo_quality": rated, "photo_part": ""}   # the evening's own, not the morning's
         plan.append({
             "date": day,
             "sun": {name: clock(mins[name]) for name in mins if mins[name] is not None},

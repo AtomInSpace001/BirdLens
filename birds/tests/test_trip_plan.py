@@ -153,6 +153,26 @@ class PlacesTests(PlanMixin, SimpleTestCase):
         self.assertEqual(day["evening"]["birds"][0], "Willet")                # and Willets late ones
         self.assertEqual(day["sun"]["sunrise"], "7:05 AM")
 
+    def test_a_shoot_for_evenings_plans_no_mornings(self):
+        self.weather = {"cloud_cover": 10, "weather_code": 0, "wind_mph": 5, "wind_degrees": 0, "rain_prob": 0, "temperature_f": 60,
+                        "photo_quality": "Good", "photo_part": "morning", "photo_parts": {"morning": "Good", "evening": "Poor"}}
+        with mock.patch("birds.trip_plan.get_weather", return_value=self.weather):
+            both, evenings = (trip_plan.build_plan(38.94, -74.96, 10, [DAY], {KNOT: "Red Knot"}, set(), "Cape May Point", (), parts)
+                              for parts in (("morning", "evening"), ("evening",)))
+        day = evenings["days"][0]
+        self.assertNotIn("morning", day)
+        self.assertEqual(day["evening"]["birds"], both["days"][0]["evening"]["birds"])
+        # The forecast's rating is the evening's own
+        self.assertEqual((day["weather"]["photo_quality"], day["weather"]["photo_part"]), ("Poor", ""))
+        self.assertEqual(both["days"][0]["weather"]["photo_part"], "morning")
+
+    def test_an_outing_twice_as_good_for_the_birds_is_better(self):
+        def better(morning, evening):
+            return trip_plan._better_outing({"morning": (morning, []), "evening": (evening, [])})
+        self.assertEqual([better(2, 1), better(1, 2.5), better(1.9, 1), better(0, 0), better(1, 0)],
+                         ["morning", "evening", "", "", "morning"])
+        self.assertEqual(trip_plan._better_outing(None), "")
+
     def test_every_day_of_a_shoot_is_at_its_own_place(self):
         days = self.plan(wanted=[KNOT], days=3, name="Cape May Point")["days"]
         self.assertEqual({d[part]["place"]["name"] for d in days for part in ("morning", "evening")}, {"Cape May Point"})

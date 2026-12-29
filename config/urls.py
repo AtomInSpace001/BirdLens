@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from core import pages
+from users.views import calendar_feed_view
 
 # The admin site signs in with email on the ordinary page, where guessing a
 # password is limited. Its own form would take any number of tries.
@@ -20,5 +21,6 @@ urlpatterns = [
     path("photo-id/", include("photo_id.urls")),
     # The account page and its lists first, then allauth's sign-in pages
     path("accounts/", include("users.urls")),
+    path("calendar/<str:token>.ics", calendar_feed_view, name="trip_calendar_feed"),
     path("accounts/", include("allauth.urls")),
 ]
