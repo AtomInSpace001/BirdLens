@@ -110,6 +110,7 @@ from sightings.services.migration import (
 )
 from sightings.services.hotspot_rates import MIN_CHECKLISTS as MIN_HOTSPOT_CHECKLISTS
 from sightings.services.hotspot_rates import get_group_counts, get_hotspot_rates, get_rates_at
+from sightings.services.hotspot_types import type_choices, types_of
 from sightings.services.taxonomy import get_species_code, get_taxonomy
 from sightings.services.time_of_day import get_time_of_day, season_of
 
@@ -1624,7 +1625,7 @@ def map_view(request):
     """The hotspot map. From a trip's Add a shoot (?trip=, lat, lon, place and
     date), it opens at the trip's last place with the trip's shoots pinned, and
     each hotspot offers to become the trip's next shoot."""
-    return render(request, "map.html", {"adding_to": _adding_to(request)})
+    return render(request, "map.html", {"adding_to": _adding_to(request), "hotspot_types": type_choices()})
 
 
 def _adding_to(request) -> dict | None:
@@ -1680,6 +1681,8 @@ def hotspots_api_view(request):
     each group its checklists reported in the four weeks around the middle of
     a month (get_group_counts). It's null for a hotspot with too few
     checklists then, and "has_groups" is false without the local eBird data.
+    And "types", for the map's type chips: the kinds of place its name says it
+    is (types_of), such as ["trail", "park"].
 
     Answers 502 with an error when eBird can't be reached, so the page can say so."""
     place = _place_from(request)
@@ -1710,7 +1713,8 @@ def hotspots_api_view(request):
         if counts is not None:
             cache.set(f"{key}:groups:{month}", counts, HOTSPOTS_CACHE_SECONDS)
     return JsonResponse({
-        "hotspots": [{**h, "groups": (counts or {}).get(h.get("locId"))} for h in spots],
+        "hotspots": [{**h, "groups": (counts or {}).get(h.get("locId")), "types": types_of(h.get("locName", ""))}
+                     for h in spots],
         "has_groups": counts is not None,
         "month": month,
     })

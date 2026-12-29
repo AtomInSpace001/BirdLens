@@ -36,6 +36,13 @@ class MapPageTests(SimpleTestCase):
                            "locate-btn", "map-status", "month-slider", "season-panel"):
             self.assertIn(f'id="{element_id}"', self.html)
 
+    def test_type_chips_start_hidden_and_unchosen(self):
+        self.assertIn('<div class="map-types" id="map-types" hidden>', self.html)
+        self.assertIn('data-type="trail" aria-pressed="false">Trails <span class="chip-count"></span>', self.html)
+        self.assertEqual(len(re.findall(r'class="chip type-chip"', self.html)), 9)
+        self.assertIn("Types come from each hotspot's name", self.html)
+        self.assertIn('<script id="hotspot-types" type="application/json">', self.html)
+
     def test_one_radius_chip_is_selected(self):
         self.assertEqual(len(re.findall(r'class="chip rad-btn is-selected"', self.html)), 1)
 
@@ -156,18 +163,22 @@ class AddingAShootTests(TestCase):
         self.assertIn('(/^\\d+$/.test(sent.get("trip") || "") ? "&trip=" + sent.get("trip") : "")', home)
 
 
-def spot(**per_list):
-    """A hotspot where an average checklist lists this many species of each group."""
-    return {"numSpeciesAllTime": 100, "groups": {g: {"per_list": n, "then": 3, "ever": 5} for g, n in per_list.items()}}
+def spot(types=(), **per_list):
+    """A hotspot of these types where an average checklist lists this many species of each group."""
+    return {"numSpeciesAllTime": 100, "types": list(types),
+            "groups": {g: {"per_list": n, "then": 3, "ever": 5} for g, n in per_list.items()}}
 
 
-UNKNOWN = {"numSpeciesAllTime": 4, "groups": None}
-DECEMBER = [spot(waterbird=7.8, shorebird=0.05), spot(waterbird=0.4), spot(songbird=9), UNKNOWN]
-MAY = [spot(waterbird=3, shorebird=0.6), spot(waterbird=0.1), spot(songbird=9, shorebird=0.2), UNKNOWN]
+UNKNOWN = {"numSpeciesAllTime": 4, "groups": None, "types": ["park"]}
+DECEMBER = [spot(["trail", "park"], waterbird=7.8, shorebird=0.05), spot(["marsh"], waterbird=0.4), spot(songbird=9), UNKNOWN]
+MAY = [spot(["trail", "park"], waterbird=3, shorebird=0.6), spot(["marsh"], waterbird=0.1),
+       spot(songbird=9, shorebird=0.2), UNKNOWN]
 
 # The page's own code for the species group, with a stand-in for the map, the menu and the server
 GROUP_HARNESS = """
 const CAT_LABELS = {waterbird: "Waterbirds", shorebird: "Shorebirds", raptor: "Raptors"}, KM_PER_MILE = 1.609344;
+const HOTSPOT_TYPES = [{key: "trail", word: "trail"}, {key: "park", word: "park"}, {key: "marsh", word: "marsh"},
+                       {key: "coast", word: "coast"}];
 const LeBird = {MONTHS: ["January", "February", "March", "April", "May", "June", "July", "August", "September",
                          "October", "November", "December"], json: (r) => r, why: (failed, words) => words};
 let group = "", currentMonth = 12, hotspotsIn = {}, searchedLat = 47.7, searchedLon = -122, selectedRadius = 25;
@@ -179,14 +190,14 @@ const fetch = (url) => { asked.push(url); const m = url.split("month=")[1];
 %(script)s
 let shown;
 function drawHotspots() { const s = hotspotsToShow(groupShown()); shown = {note: groupNote(chosenGroup(), s.length),
-    badges: s.map((h) => countLabel(countAt(h, groupShown())))}; }
+    badges: s.map((h) => countLabel(countAt(h, groupShown()))), counts: typeCounts(groupShown())}; }
 const settle = () => new Promise((done) => setTimeout(done, 5));
 (async () => { const out = []; %(scenario)s; process.stdout.write(JSON.stringify(out)); })();
 """
 
 
-class SpeciesGroupFilterTests(SimpleTestCase):
-    """A species group keeps the hotspots where it's regular in the month on the slider."""
+class MapScriptMixin:
+    """Runs the page's own hotspot filtering in node, against GROUP_HARNESS."""
 
     def run_js(self, scenario, has_groups=True, server=None):
         html = self.client.get(reverse("birds:map")).content.decode()
@@ -196,6 +207,10 @@ class SpeciesGroupFilterTests(SimpleTestCase):
         return run_node(self, GROUP_HARNESS % {
             "script": script, "scenario": scenario, "has_groups": json.dumps(has_groups),
             "server": json.dumps(server or {12: DECEMBER, 5: MAY})})
+
+
+class SpeciesGroupFilterTests(MapScriptMixin, SimpleTestCase):
+    """A species group keeps the hotspots where it's regular in the month on the slider."""
 
     def test_a_group_keeps_the_hotspots_where_its_regular(self):
         out = self.run_js("""
@@ -238,6 +253,64 @@ class SpeciesGroupFilterTests(SimpleTestCase):
         out = self.run_js('group = "raptor"; loadHotspots(); await settle(); out.push(shown);', has_groups=False)
         self.assertEqual(out[0]["badges"], ["100", "100", "100", "4"])
         self.assertIn("so the map shows them all", out[0]["note"])
+
+
+class HotspotTypeFilterTests(MapScriptMixin, SimpleTestCase):
+    """The type chips keep the hotspots whose names say any of the types chosen."""
+
+    def test_a_type_keeps_its_hotspots_and_two_keep_either(self):
+        out = self.run_js("""
+            loadHotspots(); await settle(); out.push(shown);
+            chosenTypes.add("trail"); drawHotspots(); out.push(shown);
+            chosenTypes.add("marsh"); drawHotspots(); out.push(shown);
+            chosenTypes.clear(); drawHotspots(); out.push(shown);
+        """)
+        self.assertEqual(out[0]["counts"], {"trail": 1, "park": 2, "marsh": 1, "coast": 0})
+        self.assertEqual(out[0]["note"], "")
+        self.assertEqual(out[1]["badges"], ["100"])
+        self.assertEqual(out[1]["note"], "Showing 1 of 4 hotspots: those whose names say trail.")
+        self.assertEqual(out[2]["badges"], ["100", "100"])
+        self.assertEqual(out[2]["note"], "Showing 2 of 4 hotspots: those whose names say trail or marsh.")
+        self.assertEqual(out[3]["badges"], ["100", "100", "100", "4"])   # all of them again
+        self.assertEqual(out[3]["note"], "")
+
+    def test_three_types_read_as_a_list(self):
+        out = self.run_js('loadHotspots(); await settle(); ["coast", "trail", "marsh"].forEach((t) => chosenTypes.add(t)); '
+                          'out.push(typeWords());')
+        self.assertEqual(out, ["trail, marsh or coast"])   # in the chips' order
+
+    def test_a_type_nobody_has_says_so(self):
+        out = self.run_js('loadHotspots(); await settle(); chosenTypes.add("coast"); drawHotspots(); out.push(shown);')
+        self.assertEqual(out[0]["badges"], [])
+        self.assertEqual(out[0]["note"], "There's no hotspot here whose name says coast.")
+
+    def test_a_species_group_and_a_type_both_apply(self):
+        out = self.run_js("""
+            group = "waterbird"; loadHotspots(); await settle(); chosenTypes.add("trail"); drawHotspots(); out.push(shown);
+            chosenTypes.clear(); chosenTypes.add("park"); drawHotspots(); out.push(shown);
+        """)
+        self.assertEqual(out[0]["badges"], ["7.8"])
+        self.assertEqual(out[0]["note"], "Showing 1 of 4 hotspots: those whose names say trail and where birders report a "
+                                         "waterbird at least once every 5 checklists in December (2010 to 2025).")
+        # The chips count what each would show: not the park with too few checklists to say
+        self.assertEqual(out[0]["counts"], {"trail": 1, "park": 1, "marsh": 1, "coast": 0})
+        # The park with too few checklists to say isn't shown, and the note counts only it
+        self.assertEqual(out[1]["badges"], ["7.8"])
+        self.assertTrue(out[1]["note"].endswith("(2010 to 2025). 1 more has too few checklists to say."), out[1]["note"])
+
+    def test_the_month_slider_leaves_the_types_alone(self):
+        out = self.run_js("""
+            group = "shorebird"; loadHotspots(); await settle(); chosenTypes.add("trail"); drawHotspots(); out.push(shown.badges);
+            currentMonth = 5; updateHotspots(); await settle(); out.push(shown.badges, [...chosenTypes]);
+        """)
+        self.assertEqual(out, [[], ["0.6"], ["trail"]])
+
+    def test_without_ebird_checklists_the_types_still_filter(self):
+        out = self.run_js('group = "raptor"; loadHotspots(); await settle(); chosenTypes.add("trail"); drawHotspots(); '
+                          'out.push(shown);', has_groups=False)
+        self.assertEqual(out[0]["badges"], ["100"])
+        self.assertEqual(out[0]["note"], "LeBird has no checklists to tell which hotspots have raptors, so the map doesn't "
+                                         "sort them by birds. Showing 1 of 4 hotspots: those whose names say trail.")
 
 
 class MapLibrariesTests(SimpleTestCase):
@@ -288,8 +361,8 @@ class HotspotApiTests(SimpleTestCase):
     def test_proxies_ebird_with_the_server_side_key(self, get):
         get.return_value = fake_response(self.hotspots)
         response = self.client.get(self.url, {"lat": "38.93", "lon": "-74.9", "dist": "10"})
-        self.assertEqual(response.json(), {"hotspots": [{**self.hotspots[0], "groups": None}], "has_groups": False,
-                                           "month": date.today().month})
+        self.assertEqual(response.json(), {"hotspots": [{**self.hotspots[0], "groups": None, "types": ["park", "coast"]}],
+                                           "has_groups": False, "month": date.today().month})
         args, kwargs = get.call_args
         self.assertEqual(args, (EBIRD_HOTSPOT_URL,))
         self.assertEqual(kwargs["headers"], {**HEADERS, "X-eBirdApiToken": "test-key"})
