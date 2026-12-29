@@ -170,7 +170,8 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Logs:** requests, errors and their tracebacks go to standard output.
 - **Static files:** served by the app itself (WhiteNoise), from files collected when the image is built.
 - **What pages may load:** a content security policy tells browsers to run only LeBird's own scripts, and to load photos, sounds and maps only from the sites it uses ([core/content_policy.py](core/content_policy.py)). A new site has to be added there, or browsers refuse it; the page checks fail when that happens.
-- **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 1.2 GB, read-only, and must not be put in the image or the repository.
+- **Missing settings and data:** the image runs `check --deploy` as it starts, so the log says what the site still does without.
+- **The eBird data:** run `manage.py sort_data`, then mount the data folder at `/data` (or set `BIRDLENS_DATA_DIR`). It must not be put in the image or the repository. The host doesn't need `rates20.parquet`, `rates_hs.parquet` or `look_alikes`; without them the eBird files are about 350 MB. If the folder is a network drive, set `LEBIRD_LOCAL_DATA_DIR` to a folder on the server's own disk, such as `/var/lib/birdlens/data`, and the image copies them there as it starts.
 - **The Photo ID models:** they go in the data folder too (`/data/photo_id`, about 235 MB), under the same rules. Each worker serves the sort page's model download (about 230 MB) to every new browser.
 - **The recordings:** in the data folder too (`/data/sounds`, about 600 MB), served by the app. Each is under 300 KB and marked immutable, so a CDN can keep them.
 - **Size:** two gunicorn workers with four threads each (`WEB_CONCURRENCY`, `GUNICORN_THREADS`). With the eBird data, give it about 2 GB of memory: in a local test a single server process peaked near 300 MB in use (about 800 MB committed) while answering place, bird and migration requests four at a time. Each extra worker needs about as much again. Photo ID adds about 360 MB in use (440 MB committed) to each worker once someone uses it, so with it give two workers about 3 GB.
@@ -179,47 +180,97 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **More than one server:** use Postgres. The caches (scores, sightings, and the counts behind every limit) are kept in the database, so every server shares them.
 
 ### On Azure
-Azure App Service runs the image as it is. You need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), not Docker: Azure builds the image itself. Pick your own names for the parts in angle brackets.
+Azure App Service runs the image, beside a PostgreSQL database and a file share with the data. The steps are for PowerShell, in this folder. They need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) (`winget install --exact --id Microsoft.AzureCLI`), and not Docker. In December 2026 each command was checked against version 2.94.1's options, but they haven't been run on a real account yet.
 
-- **The server:** a Linux App Service plan. B2 (3.5 GB) fits two workers with Photo ID; B3 (7 GB) leaves room to spare.
-- **The data:** an Azure Files share, mounted at `/data`.
-- **The database:** Azure Database for PostgreSQL. Don't keep SQLite on the share: databases on network shares can corrupt.
+**Cost:** about $41 a month at December 2026's prices in West US 2. The B2 server is $25, the database $12, its disk $4, and the rest cents ([today's prices](https://azure.microsoft.com/pricing/calculator/)). On free credit, the site stops when the credit runs out, so watch what's left under Cost Management in the [portal](https://portal.azure.com).
 
-```sh
-az group create -n birdlens -l westus2
+**1. Build the image.** On GitHub, choose Actions > Image > Run workflow, once CI has passed. The run's summary names the image. The first time, open the package from the repository's page and check that it's public (Package settings > Change visibility), because Azure downloads it without signing in. Azure can build images too, but not on free credit.
 
-# Build the image in Azure, from this folder (.dockerignore keeps data and secrets out)
-az acr create -g birdlens -n <registry> --sku Basic --admin-enabled true
-az acr build -r <registry> -t birdlens:1 .
+**2. Sort the eBird files**, so there's less to upload and pages answer quickly:
 
-# The eBird data and Photo ID models, copied once to a file share
-az storage account create -g birdlens -n <storage> --sku Standard_LRS
-az storage share-rm create -g birdlens --storage-account <storage> -n birdlens-data --quota 5
-az storage file upload-batch --account-name <storage> -d birdlens-data -s "<your BirdLensData folder>"
-
-# The database (note the admin name and password it prints)
-az postgres flexible-server create -g birdlens -n <db> --tier Burstable --sku-name Standard_B1ms --database-name birdlens --public-access 0.0.0.0
-
-# The app, with the share at /data
-az appservice plan create -g birdlens -n birdlens-plan --is-linux --sku B2
-az webapp create -g birdlens -p birdlens-plan -n <app> --container-image-name <registry>.azurecr.io/birdlens:1
-az webapp config storage-account add -g birdlens -n <app> --custom-id data --storage-type AzureFiles \
-  --account-name <storage> --share-name birdlens-data --mount-path /data \
-  --access-key "$(az storage account keys list -g birdlens -n <storage> --query [0].value -o tsv)"
-az webapp config set -g birdlens -n <app> --generic-configurations '{"healthCheckPath": "/healthz/"}'
-az webapp config appsettings set -g birdlens -n <app> --settings \
-  WEBSITES_PORT=8000 TRUSTED_PROXY_HOPS=1 DJANGO_DB_SSL_REQUIRE=1 \
-  DJANGO_ALLOWED_HOSTS=<app>.azurewebsites.net DJANGO_CSRF_TRUSTED_ORIGINS=https://<app>.azurewebsites.net \
-  DATABASE_URL="postgres://<admin>:<password>@<db>.postgres.database.azure.com:5432/birdlens" \
-  DJANGO_SECRET_KEY="<a long random string>" EBIRD_API_KEY="<your key>"
+```powershell
+venv\Scripts\python.exe manage.py sort_data
 ```
 
-Add the email, Google and xeno-canto settings from [Settings](#settings) the same way. If the app can't pull its image, give it the registry's login with `az webapp config container set`. To ship a new version, build it with a new tag (`birdlens:2`) and point the app at it with the same command.
+**3. Choose names.** The app, the database server and the storage account each need one that's new to all of Azure; the storage account's can have only small letters and digits. Keep the window open to the end, as it holds the names and the two secrets.
+
+```powershell
+$app = "<app>"            # the site is https://<app>.azurewebsites.net until it has its own domain
+$db = "<database server>"
+$storage = "<storage account>"
+$where = "westus2"        # if Azure says something isn't available there, use another, such as westus3 or centralus
+$image = "ghcr.io/atominspace001/birdlens:<tag>"
+$password = "Le" + (venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(20))")
+$secret = venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+**4. Make everything.** The upload is about 1.2 GB. The first start takes a few minutes.
+
+```powershell
+az login
+az group create -n lebird -l $where
+
+# The database. Azure can bring back any moment of its last 30 days
+az postgres flexible-server create -g lebird -n $db -l $where --version 17 --tier Burstable --sku-name Standard_B1ms --storage-size 32 --backup-retention 30 --admin-user lebird --admin-password $password --public-access 0.0.0.0
+az postgres flexible-server db create -g lebird -s $db -n lebird
+
+# The data
+az storage account create -g lebird -n $storage -l $where --sku Standard_LRS --min-tls-version TLS1_2 --allow-blob-public-access false
+az storage share-rm create -g lebird --storage-account $storage -n lebird-data --quota 5
+az storage copy -s "$HOME\BirdLensData\*" --account-name $storage --destination-share lebird-data --recursive --exclude-path "rates20.parquet;rates_hs.parquet;look_alikes"
+
+# The app. Without --client-affinity-enabled false, Azure sets a cookie the privacy page doesn't mention
+az appservice plan create -g lebird -n lebird -l $where --is-linux --sku B2
+az webapp create -g lebird -p lebird -n $app --container-image-name $image --https-only true
+az webapp update -g lebird -n $app --client-affinity-enabled false
+az webapp config set -g lebird -n $app --always-on true --http20-enabled true --ftps-state Disabled --generic-configurations "healthCheckPath=/healthz/"
+az webapp log config -g lebird -n $app --docker-container-logging filesystem
+az webapp config storage-account add -g lebird -n $app --custom-id data --storage-type AzureFiles --account-name $storage --share-name lebird-data --mount-path /mounts/lebird --access-key (az storage account keys list -g lebird -n $storage --query "[0].value" -o tsv)
+az webapp config appsettings set -g lebird -n $app --settings WEBSITES_PORT=8000 WEBSITES_CONTAINER_START_TIME_LIMIT=600 TRUSTED_PROXY_HOPS=1 BIRDLENS_DATA_DIR=/mounts/lebird LEBIRD_LOCAL_DATA_DIR=/var/lib/birdlens/data DJANGO_DB_SSL_REQUIRE=1 "DJANGO_ALLOWED_HOSTS=$app.azurewebsites.net" "DJANGO_CSRF_TRUSTED_ORIGINS=https://$app.azurewebsites.net" "DJANGO_SECRET_KEY=$secret" "DATABASE_URL=postgres://lebird:$password@$db.postgres.database.azure.com:5432/lebird"
+```
+
+**5. Add the keys only you have** in the portal, which keeps them out of your terminal's history: your app > Settings > Environment variables. They are the email, contact, alert, Google, eBird and xeno-canto ones in [Settings](#settings).
+
+**6. Check it.** The first command shows LeBird's log as it starts, including any setting it's missing; Ctrl+C stops it. The second makes an account on the site, uses it and deletes it.
+
+```powershell
+az webapp log tail -g lebird -n $app
+venv\Scripts\python.exe scripts\smoke_test.py "https://$app.azurewebsites.net"
+```
+
+Then search for a place, open a bird from the results, play its recording and name a photo in Photo ID. Maps stay blank until the site's address is registered with [Stadia Maps](#outside-services).
+
+**7. Hear when it's down**, which LeBird's own alerts can't say:
+
+```powershell
+az monitor action-group create -g lebird -n lebird-owner --action email owner "<an address you read>"
+az monitor metrics alert create -g lebird -n lebird-down --scopes (az webapp show -g lebird -n $app --query id -o tsv) --condition "avg HealthCheckStatus < 100" --action lebird-owner --description "LeBird isn't answering"
+```
+
+**8. Give it its own domain** in the portal: your app > Custom domains > Add custom domain. It shows the DNS records to add where you bought the domain, and makes a free certificate that renews itself. Then tell LeBird, register the domain with Stadia Maps too, and add it to [Google's sign-in](#accounts):
+
+```powershell
+az webapp config appsettings set -g lebird -n $app --settings "DJANGO_ALLOWED_HOSTS=<domain>" "DJANGO_CSRF_TRUSTED_ORIGINS=https://<domain>"
+```
+
+**To ship a new version**, build its image as in step 1, then run this. The site is away for a minute or so while it starts. The same command with the older tag goes back.
+
+```powershell
+az webapp config container set -g lebird -n $app --container-image-name "ghcr.io/atominspace001/birdlens:<tag>"
+```
 
 What's particular to Azure:
+- **The data:** the share is a network drive, too slow for the eBird files, which nearly every page reads. So with `LEBIRD_LOCAL_DATA_DIR`, LeBird copies them to the server's own disk each time it starts, about 350 MB. For new data, repeat step 2, the `az storage copy` command, and `az webapp restart -g lebird -n $app`.
+- **The database:** `--public-access 0.0.0.0` lets any server inside Azure reach it, so the long password is what keeps others out. Don't keep SQLite on the share instead: databases on network drives can corrupt.
 - **Visitors' addresses:** App Service's proxy adds each visitor's port to `X-Forwarded-For` (`203.0.113.5:54321`). LeBird and allauth drop the port, so `TRUSTED_PROXY_HOPS=1` is right.
-- **Data speed:** the share is a network drive, and every eBird query reads the files on it. Check a few bird pages and searches after the first deploy. If they're slow, a larger App Service plan or a Premium file share helps.
-- **Cost:** in December 2026, Azure's price list put B2 at $0.034 an hour (about $25 a month) and B3 at $0.067. The share costs cents a month; the database and registry are extra. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/) for your region.
+- **Running a command:** there's no way into the running container, on purpose. Run it here on the live database instead, once your computer can reach it ([Backups](#backups), steps 1 and 2). This makes an account for the admin site:
+  ```powershell
+  $env:DATABASE_URL = $env:LEBIRD_LIVE_DATABASE_URL
+  $env:PGSSLMODE = "verify-full"; $env:PGSSLROOTCERT = venv\Scripts\python.exe -m certifi
+  venv\Scripts\python.exe manage.py createsuperuser
+  Remove-Item Env:DATABASE_URL, Env:PGSSLMODE, Env:PGSSLROOTCERT
+  ```
+- **A smaller or larger server:** `az appservice plan update -g lebird -n lebird --sku B1` halves the server's price for a trial. It has 1.75 GB of memory, so also set `WEB_CONCURRENCY=1`. B3 has 7 GB, twice B2's.
 
 ### On Fly.io
 Fly.io runs the image on one Machine with a volume for the data. You need [flyctl](https://fly.io/docs/flyctl/install/), not Docker: `fly deploy` builds the image on Fly's builders. Pick your own names for the parts in angle brackets.
@@ -317,7 +368,8 @@ The database holds people's accounts. Hosts keep copies of it, but those go when
 - **SQLite,** if the site uses that: it keeps its newest changes in a second file beside `db.sqlite3`, so don't just copy that one. Run `python -m sqlite3 db.sqlite3 "VACUUM INTO 'copy.sqlite3'"` on the host and keep the copy it makes.
 
 ### Before a public launch
-- Run `python manage.py check --deploy` with the site's settings. It should find nothing.
+- Run `python manage.py check --deploy` with the site's settings, or read what the image logs as it starts. It should find nothing.
+- Reset your own password on the site, to see that its emails arrive and don't land in spam.
 - Put a backup back into an empty database, to see that it works.
 - Read through [the privacy page](templates/about/privacy.html) and [the terms](templates/about/terms.html). They describe LeBird as this code runs it, and aren't legal advice. If you change what it keeps or who it asks, change them too.
 - Register the domain with Stadia Maps ([Outside services](#outside-services)).

@@ -255,8 +255,11 @@ jobs:
       - name: Build the image
         run: docker build --tag birdlens:ci .
       - name: Run it and load the pages
+        # A stand-in for the eBird files shows that a host's data folder is copied to local disk
         run: |
+          mkdir data && echo stand-in > data/stand-in.parquet
           docker run --detach --name birdlens --publish 8000:8000 \
+            --volume "$PWD/data:/data:ro" --env LEBIRD_LOCAL_DATA_DIR=/var/lib/birdlens/data \
             --env DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" \
             --env DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost \
             --env DJANGO_SECURE_SSL_REDIRECT=0 \
@@ -264,6 +267,7 @@ jobs:
             birdlens:ci
           for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8000/healthz/ && break; sleep 1; done
           python3 scripts/smoke_test.py http://127.0.0.1:8000 --forwarded-https
+          docker exec birdlens cmp /data/stand-in.parquet /var/lib/birdlens/data/stand-in.parquet
       - name: The image holds no local data or secrets
         run: |
           docker run --rm --entrypoint sh birdlens:ci -c \
