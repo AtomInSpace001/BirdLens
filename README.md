@@ -135,6 +135,7 @@ Set these in the host's environment:
 | `DATABASE_URL` | `postgres://user:password@host:5432/birdlens`. Without it, the image uses SQLite in `/var/lib/birdlens`, which is fine for one server with a persistent disk mounted there |
 | `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_DEFAULT_FROM_EMAIL` | An SMTP service, so confirmations and password resets reach people. Without one, `check --deploy` warns and emails only go to the log |
 | `LEBIRD_CONTACT_EMAIL` | An address you read. The privacy, terms and credits pages show it for questions about someone's data. Without one, `check --deploy` warns and they point to the project's GitHub page |
+| `LEBIRD_ALERT_EMAIL` | An address you read, never shown on the site. LeBird emails it when a page breaks or a free service refuses it: the same problem once an hour, 30 emails a day at most, with nothing about who it happened to ([core/alerts.py](core/alerts.py)). Without one, `check --deploy` warns and errors only go to the log |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: sign in with Google. Google asks for a home page on a domain you've verified, with a link to its privacy page: LeBird's is `/privacy/` |
 | `EBIRD_API_KEY`, `XENO_CANTO_API_KEY` | As above |
 

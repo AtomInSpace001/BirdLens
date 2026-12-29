@@ -1,4 +1,4 @@
-"""Deployment checks for accounts, run by `manage.py check --deploy`."""
+"""What a public site still needs, said by `manage.py check --deploy`."""
 from django.conf import settings
 from django.core.checks import Tags, Warning, register
 
@@ -25,4 +25,15 @@ def questions_can_be_private(app_configs, **kwargs):
         "The privacy page has no email address, so questions about someone's data can only be asked in public.",
         hint="Set LEBIRD_CONTACT_EMAIL to an address you read.",
         id="users.W002",
+    )]
+
+
+@register(Tags.security, deploy=True)
+def someone_hears_of_errors(app_configs, **kwargs):
+    if settings.ALERT_EMAIL:
+        return []
+    return [Warning(
+        "Nobody is told when a page breaks: errors only go to the log.",
+        hint="Set LEBIRD_ALERT_EMAIL to an address you read. It isn't shown on the site.",
+        id="users.W003",
     )]

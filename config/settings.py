@@ -310,14 +310,20 @@ if not DEBUG:
         "version": 1,
         "disable_existing_loggers": False,
         "formatters": {"plain": {"format": "{levelname} {name}: {message}", "style": "{"}},
-        "handlers": {"stdout": {"class": "logging.StreamHandler", "formatter": "plain"}},
-        "root": {"handlers": ["stdout"], "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO")},
+        "handlers": {
+            "stdout": {"class": "logging.StreamHandler", "formatter": "plain"},
+            "alerts": {"class": "core.alerts.EmailAlerts"},   # errors, to ALERT_EMAIL
+        },
+        "root": {"handlers": ["stdout", "alerts"], "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO")},
     }
 
 
 # Shown on the privacy and terms pages, for anyone with a question. Without one,
 # they point to the project's public page on GitHub.
 CONTACT_EMAIL = os.environ.get("LEBIRD_CONTACT_EMAIL", "")
+
+# Where to write when something breaks (core/alerts.py). Never shown on the site
+ALERT_EMAIL = os.environ.get("LEBIRD_ALERT_EMAIL", "")
 
 
 # BirdLens data sources

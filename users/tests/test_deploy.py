@@ -32,21 +32,26 @@ class HealthCheckTests(TestCase):
         self.assertEqual(response.status_code, 503)
 
 
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+                   CONTACT_EMAIL="hello@example.com", ALERT_EMAIL="owner@example.com")
 class DeployCheckTests(TestCase):
     def warnings(self):
         return [m.id for m in run_checks(include_deployment_checks=True) if m.id.startswith("users.")]
 
-    @override_settings(EMAIL_BACKEND=CONSOLE_EMAIL, CONTACT_EMAIL="hello@example.com")
+    @override_settings(EMAIL_BACKEND=CONSOLE_EMAIL)
     def test_warns_when_emails_would_only_reach_the_log(self):
         self.assertEqual(self.warnings(), ["users.W001"])
 
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend", CONTACT_EMAIL="hello@example.com")
     def test_quiet_when_emails_are_sent(self):
         self.assertEqual(self.warnings(), [])
 
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend", CONTACT_EMAIL="")
+    @override_settings(CONTACT_EMAIL="")
     def test_warns_when_questions_about_privacy_would_be_public(self):
         self.assertEqual(self.warnings(), ["users.W002"])
+
+    @override_settings(ALERT_EMAIL="")
+    def test_warns_when_nobody_would_hear_of_errors(self):
+        self.assertEqual(self.warnings(), ["users.W003"])
 
 
 class SettingsTests(TestCase):

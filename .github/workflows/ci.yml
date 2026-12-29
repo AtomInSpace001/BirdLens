@@ -191,6 +191,7 @@ jobs:
       # Sign-up sends a confirmation email; here it goes nowhere
       DJANGO_EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
       LEBIRD_CONTACT_EMAIL: hello@example.com
+      LEBIRD_ALERT_EMAIL: owner@example.com
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
