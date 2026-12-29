@@ -166,10 +166,10 @@ class PlacesTests(PlanMixin, SimpleTestCase):
         self.assertEqual((day["weather"]["photo_quality"], day["weather"]["photo_part"]), ("Poor", ""))
         self.assertEqual(both["days"][0]["weather"]["photo_part"], "morning")
 
-    def test_an_outing_twice_as_good_for_the_birds_is_better(self):
+    def test_an_outing_much_better_for_the_birds_is_worth_saying(self):
         def better(morning, evening):
             return trip_plan._better_outing({"morning": (morning, []), "evening": (evening, [])})
-        self.assertEqual([better(2, 1), better(1, 2.5), better(1.9, 1), better(0, 0), better(1, 0)],
+        self.assertEqual([better(1.5, 1), better(1, 2.5), better(1.3, 1), better(0, 0), better(1, 0)],
                          ["morning", "evening", "", "", "morning"])
         self.assertEqual(trip_plan._better_outing(None), "")
 

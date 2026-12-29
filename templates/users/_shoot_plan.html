@@ -54,9 +54,9 @@ and n, its place on the trip, to keep its ids apart from the other shoots'.
 <section class="trip-sec" id="trip-days-{{ n }}" aria-labelledby="trip-days-h{{ n }}">
     <h2 class="heading" id="trip-days-h{{ n }}">{% if plan.days|length == 1 %}Your day{% else %}Day by day{% endif %}</h2>
     {% if plan.better == "morning" and shoot.outings != shoot.MORNINGS %}
-    <p class="trip-note">Mornings suit your birds here best: they're reported at least twice as much then as in the evening.</p>
+    <p class="trip-note">Mornings suit your birds here best: they're reported clearly more then than in the evening.</p>
     {% elif plan.better == "evening" and shoot.outings != shoot.EVENINGS %}
-    <p class="trip-note">Evenings suit your birds here best: they're reported at least twice as much then as in the morning.</p>
+    <p class="trip-note">Evenings suit your birds here best: they're reported clearly more then than in the morning.</p>
     {% endif %}
     <ol class="trip-days">
         {% for d in plan.days %}

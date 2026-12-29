@@ -39,7 +39,9 @@ LIKELY_RATE = 0.02
 LIKELY_SCORE = 0.04   # for a bird the checklists can't measure, its score on the results page
 LIKELY_RANK = 0.3     # and where there are no checklists, as in Alaska, scores are ranks: 0 to 1
 PHOTOGENIC = 1.5      # a bird photographers seek out comes this much further up the others
-CLEARLY_BETTER = 2    # a morning worth this many evenings, for the plan's birds, is worth saying
+# A morning worth this many evenings, for the plan's birds, is worth saying. Of nine
+# places tried across the US and the year, none reached 2, and two reached this
+CLEARLY_BETTER = 1.4
 UNCOUNTED = 0.5       # how special a bird is when the data undercounts it: Rock Pigeon and the like
 SPECIAL = 3           # reported here this many times as often as across the US is worth saying
 
