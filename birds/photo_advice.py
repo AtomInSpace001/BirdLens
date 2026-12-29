@@ -49,7 +49,8 @@ def _thick_cloud(weather: dict) -> bool:
 
 
 def _under_cloud(wind: float | None) -> str:
-    anywhere = "With no direct sun, stand wherever the background is cleanest."
+    anywhere = ("With no direct sun, the light is even from every side: when you find a bird, step left, right "
+                "or lower until the background behind it is far and plain.")
     if wind is None:
         return anywhere
     return (f"{anywhere} For flight, put the {compass_name(wind)} wind behind you and face {compass_name(wind + 180)}: "

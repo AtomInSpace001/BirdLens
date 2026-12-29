@@ -44,6 +44,9 @@ class WhereToStandTests(SimpleTestCase):
             self.assertEqual(set(advice), {"all_day", "iso"})
             self.assertIn("put the south wind behind you and face north", advice["all_day"])
         self.assertNotIn("wind", self.day(cloud_cover=85, wind_mph=2)["all_day"])
+        # Any side will do for the light, so the background decides where to stand
+        self.assertTrue(self.day(cloud_cover=85)["all_day"].startswith(
+            "With no direct sun, the light is even from every side: when you find a bird, step left, right or lower"))
 
     def test_no_advice_for_standing_out_in_a_thunderstorm(self):
         self.assertEqual(self.day(weather_code=95), {})
