@@ -34,11 +34,27 @@ def sun(lat_lon, day, offset):
 
 class SunTimesTests(SimpleTestCase):
     def test_matches_published_times_for_cape_may_on_the_solstice(self):
-        # Published: sunrise 5:32 AM, sunset 8:26 PM EDT on 21 June 2026
+        # Open-Meteo: sunrise 5:34 AM, sunset 8:28 PM EDT on 21 June 2026
         times = sun(CAPE_MAY, date(2026, 6, 21), offset=-4)
-        self.assertAlmostEqual(times["_mins"]["sunrise"], 5 * 60 + 32, delta=5)
-        self.assertAlmostEqual(times["_mins"]["sunset"], 20 * 60 + 26, delta=5)
+        self.assertAlmostEqual(times["_mins"]["sunrise"], 5 * 60 + 34, delta=1.5)
+        self.assertAlmostEqual(times["_mins"]["sunset"], 20 * 60 + 28, delta=1.5)
         self.assertEqual(times["utc_offset"], "UTC-4")
+
+    def test_matches_open_meteo_when_the_days_change_fastest(self):
+        # Its sunrise and sunset in standard time, near Cape May, Duvall and Fairbanks
+        for lat, lon, offset, day, sunrise, sunset in (
+            (38.910366, -74.856384, -5, "2026-03-08", "06:21", "17:59"),
+            (38.910366, -74.856384, -5, "2026-10-13", "06:06", "17:23"),
+            (47.768013, -121.98346, -8, "2026-03-08", "06:34", "18:03"),
+            (47.768013, -121.98346, -8, "2026-10-13", "06:24", "17:23"),
+            (64.85062, -147.67957, -9, "2026-03-08", "07:33", "18:30"),
+            (64.85062, -147.67957, -9, "2026-10-13", "07:37", "17:34"),
+        ):
+            mins = sun((lat, lon), date.fromisoformat(day), offset)["_mins"]
+            for name, published in (("sunrise", sunrise), ("sunset", sunset)):
+                with self.subTest(lat=lat, day=day, name=name):
+                    hour, minute = map(int, published.split(":"))
+                    self.assertAlmostEqual(mins[name], hour * 60 + minute, delta=1.5)
 
     def test_light_phases_are_in_order(self):
         for day in (date(2026, 3, 20), date(2026, 6, 21), date(2026, 12, 6)):
@@ -102,12 +118,12 @@ class TimeZoneTests(SimpleTestCase):
         self.assertEqual(solar._utc_offset_hours(*PHOENIX, date(2026, 12, 13)), -7)
 
     def test_summer_times_match_published_daylight_time(self):
-        # Published for Cape May on 4 July 2027: sunrise 5:37 AM, sunset 8:28 PM EDT
+        # Open-Meteo for Cape May on 4 July: sunrise 5:39 AM, sunset 8:28 PM EDT
         times = solar.get_sun_times(*CAPE_MAY, date(2027, 7, 4))
         self.assertTrue(times["tz_known"])
         self.assertEqual(times["utc_offset"], "UTC-4")
-        self.assertAlmostEqual(times["_mins"]["sunrise"], 5 * 60 + 37, delta=5)
-        self.assertAlmostEqual(times["_mins"]["sunset"], 20 * 60 + 28, delta=5)
+        self.assertAlmostEqual(times["_mins"]["sunrise"], 5 * 60 + 39, delta=1.5)
+        self.assertAlmostEqual(times["_mins"]["sunset"], 20 * 60 + 28, delta=1.5)
 
 
 class PhotoQualityTests(SimpleTestCase):

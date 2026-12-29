@@ -1,7 +1,8 @@
 """
 Sunrise/sunset and golden hour calculator — pure Python, no external dependencies.
-Uses the NOAA simplified solar position algorithm (accurate to ~1-2 minutes
-for latitudes between 60°S and 60°N).
+Uses the formulas of NOAA's solar calculator (Meeus, Astronomical Algorithms),
+worked out at the moment of each sunrise or sunset rather than once a day. Within
+a minute or so of published times, for a flat horizon and ordinary air.
 
 Elevation thresholds used:
   -6.0°  civil twilight — sky brightens, usable for manual-focus/tripod setup
@@ -27,6 +28,9 @@ except Exception:
     _tf = None
 
 
+J2000 = date(2000, 1, 1).toordinal() + 0.5   # noon on January 1, 2000 (UTC), which the formulas count from
+
+
 def _local_timezone(lat: float, lon: float) -> ZoneInfo | None:
     """The IANA time zone at lat/lon, or None if timezonefinder is missing or finds none."""
     if _tf is None:
@@ -45,26 +49,50 @@ def _utc_offset_hours(lat: float, lon: float, target_date: date) -> float:
     return round(lon / 15)
 
 
-def _ha_for_elevation(lat_r: float, decl: float, elev_deg: float) -> float | None:
-    """Hour angle (degrees) for the given solar elevation. Returns None if sun never reaches it."""
-    cos_ha = (
-        math.sin(math.radians(elev_deg)) - math.sin(lat_r) * math.sin(decl)
-    ) / (math.cos(lat_r) * math.cos(decl))
-    if abs(cos_ha) > 1.0:
-        return None
-    return math.degrees(math.acos(cos_ha))
+def _sun_at(day: date, utc_minutes: float = 720) -> tuple[float, float]:
+    """The sun's declination (radians) and the equation of time (minutes a sundial
+    runs ahead of the clock) at a moment: so many minutes past the day's UTC midnight."""
+    centuries = (day.toordinal() - J2000 + utc_minutes / 1440) / 36525
+    mean_longitude = math.radians((280.46646 + centuries * (36000.76983 + centuries * 0.0003032)) % 360)
+    anomaly = math.radians(357.52911 + centuries * (35999.05029 - 0.0001537 * centuries))
+    eccentricity = 0.016708634 - centuries * (0.000042037 + 0.0000001267 * centuries)
+    centre = (math.sin(anomaly) * (1.914602 - centuries * (0.004817 + 0.000014 * centuries))
+              + math.sin(2 * anomaly) * (0.019993 - 0.000101 * centuries) + math.sin(3 * anomaly) * 0.000289)
+    node = math.radians(125.04 - 1934.136 * centuries)
+    longitude = mean_longitude + math.radians(centre - 0.00569 - 0.00478 * math.sin(node))
+    tilt = math.radians(23.4392911 - centuries * 0.0130042 + 0.00256 * math.cos(node))
+    declination = math.asin(math.sin(tilt) * math.sin(longitude))
+    y = math.tan(tilt / 2) ** 2
+    ahead = (y * math.sin(2 * mean_longitude) - 2 * eccentricity * math.sin(anomaly)
+             + 4 * eccentricity * y * math.sin(anomaly) * math.cos(2 * mean_longitude)
+             - 0.5 * y * y * math.sin(4 * mean_longitude) - 1.25 * eccentricity ** 2 * math.sin(2 * anomaly))
+    return declination, 4 * math.degrees(ahead)
 
 
-def _declination(day: date) -> float:
-    """The sun's declination in radians, by a simple cosine approximation."""
-    return math.radians(-23.45 * math.cos(math.radians(360 / 365 * (day.timetuple().tm_yday + 10))))
+def _noon(lon: float, day: date) -> float:
+    """When the sun is highest, in minutes past the day's UTC midnight."""
+    return 720 - 4 * lon - _sun_at(day, 720 - 4 * lon)[1]
+
+
+def _when_at(degrees_up: float, way: int, lat: float, lon: float, day: date) -> float | None:
+    """When the sun is this high, before noon (way -1) or after it (1), in minutes
+    past the day's UTC midnight. None if it never is that day."""
+    lat_r, up = math.radians(lat), math.sin(math.radians(degrees_up))
+    moment = _noon(lon, day)
+    for _ in range(4):   # where the sun is depends on the time, which depends on where it is
+        declination, ahead = _sun_at(day, moment)
+        cos_angle = (up - math.sin(lat_r) * math.sin(declination)) / (math.cos(lat_r) * math.cos(declination))
+        if abs(cos_angle) > 1:
+            return None
+        moment = 720 - 4 * lon - ahead + way * 4 * math.degrees(math.acos(cos_angle))
+    return moment
 
 
 def get_sun_directions(lat: float, day: date) -> tuple[float, float] | None:
     """Which way the low sun is halfway through the morning's golden hour and
     the evening's, in degrees clockwise from north. None where it never is:
     in a polar night, or a summer with no sunset."""
-    lat_r, decl = math.radians(lat), _declination(day)
+    lat_r, decl = math.radians(lat), _sun_at(day)[0]
     for degrees_up in (3.0, -0.833):   # in an Alaskan winter it hardly gets above the horizon
         up = math.radians(degrees_up)
         cos_direction = (math.sin(decl) - math.sin(lat_r) * math.sin(up)) / (math.cos(lat_r) * math.cos(up))
@@ -81,35 +109,21 @@ def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
     falls back to a longitude estimate if the time zone can't be found).
     """
     try:
-        doy = target_date.timetuple().tm_yday
-        lat_r = math.radians(lat)
         offset_h = _utc_offset_hours(lat, lon, target_date)
         # True when the offset came from the real time zone, so it includes DST
         tz_known = _local_timezone(lat, lon) is not None
 
-        decl = _declination(target_date)
-
-        # Equation of time (Spencer formula, minutes)
-        B = math.radians(360 / 365 * (doy - 81))
-        eot = 9.87 * math.sin(2 * B) - 7.53 * math.cos(B) - 1.5 * math.sin(B)
-
-        # Solar noon in UTC minutes past midnight
-        noon_utc = 720 - 4 * lon - eot
-
-        ha_sr   = _ha_for_elevation(lat_r, decl, -0.833)  # sunrise/sunset (refraction)
-        ha_ghi  = _ha_for_elevation(lat_r, decl,  6.0)    # golden hour upper bound
-        ha_blue = _ha_for_elevation(lat_r, decl, -6.0)    # civil twilight
-
-        def around_noon(hour_angle):
-            """Local minutes past midnight when the sun is at this angle, morning and evening."""
-            if not hour_angle:
+        def both_ways(degrees_up):
+            """Local minutes past midnight when the sun is this high, morning and evening."""
+            found = [_when_at(degrees_up, way, lat, lon, target_date) for way in (-1, 1)]
+            if None in found:
                 return None, None
-            return tuple((noon_utc + way * 4 * hour_angle + offset_h * 60) % 1440 for way in (-1, 1))
+            return tuple((utc + offset_h * 60) % 1440 for utc in found)
 
-        dawn, dusk = around_noon(ha_blue)
-        sunrise, sunset = around_noon(ha_sr)
+        dawn, dusk = both_ways(-6.0)          # civil twilight
+        sunrise, sunset = both_ways(-0.833)   # at the horizon, with refraction
         # Golden hour: sunrise → sun at +6° (AM) and sun at +6° → sunset (PM).
-        golden_end, golden_start = around_noon(ha_ghi)
+        golden_end, golden_start = both_ways(6.0)
 
         return {
             "golden_morning": f"{clock(sunrise)} – {clock(golden_end)}",
@@ -122,7 +136,7 @@ def get_sun_times(lat: float, lon: float, target_date: date) -> dict:
                 "civil_dawn":           dawn,
                 "sunrise":              sunrise,
                 "golden_morning_end":   golden_end,
-                "solar_noon":           (noon_utc + offset_h * 60) % 1440,
+                "solar_noon":           (_noon(lon, target_date) + offset_h * 60) % 1440,
                 "golden_evening_start": golden_start,
                 "sunset":               sunset,
                 "civil_dusk":           dusk,

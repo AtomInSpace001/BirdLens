@@ -185,7 +185,8 @@ def build_hours(source: Path, out: Path, temp_dir: Path, memory: str = "5GB", th
             CREATE TABLE placed AS
             WITH sun AS (
                 SELECT t.sei, c.bx, c.by_, fmod(t.raw_mid, 1440) AS mid, month(t.day) AS mon,
-                       -- The same sun as BirdLens's light ribbon (birds/services/solar.py)
+                       -- A simpler sun than the pages' (birds/services/solar.py), within
+                       -- about 5 minutes of it: plenty for parts of the day
                        radians(-23.45 * cos(radians(360 / 365 * (dayofyear(t.day) + 10)))) AS decl,
                        radians(360 / 365 * (dayofyear(t.day) - 81)) AS b,
                        radians(t.lat) AS lat_r, t.lon,

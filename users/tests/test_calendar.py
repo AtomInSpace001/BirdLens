@@ -54,7 +54,7 @@ class FileTests(CalendarMixin, TestCase):
         morning, evening = events[:2]
         for value, known in ((morning["DTSTART"], datetime(2027, 1, 9, 15, 20, tzinfo=UTC)),
                              (evening["DTEND"], datetime(2027, 1, 10, 1, 11, tzinfo=UTC))):
-            self.assertLess(abs(moment(value) - known), timedelta(minutes=3))
+            self.assertLess(abs(moment(value) - known), timedelta(minutes=1))
         self.assertLess(moment(morning["DTEND"]), moment(evening["DTSTART"]))
         self.assertRegex(morning["DESCRIPTION"], r"^First light 7:\d\d AM\\, sunrise 7:\d\d AM\\, golden until \d+:\d\d AM\.\\nWithin 2 miles\.")
         self.assertRegex(evening["DESCRIPTION"], r"^Golden from \d+:\d\d PM\\, sunset 4:\d\d PM\\, dark by 5:\d\d PM\.")
@@ -65,7 +65,7 @@ class FileTests(CalendarMixin, TestCase):
     def test_summer_time_counts(self):
         self.trip.shoots.update(date=date(2027, 7, 1), end_date=None)
         dawn = moment(self.events()[0]["DTSTART"])   # NOAA: 4:33 AM, UTC-7
-        self.assertLess(abs(dawn - datetime(2027, 7, 1, 11, 33, tzinfo=UTC)), timedelta(minutes=3))
+        self.assertLess(abs(dawn - datetime(2027, 7, 1, 11, 33, tzinfo=UTC)), timedelta(minutes=1))
 
     def test_only_the_outings_each_shoot_is_for_in_order(self):
         self.trip.shoots.update(outings=Shoot.EVENINGS, end_date=None)
