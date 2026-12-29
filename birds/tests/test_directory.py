@@ -63,6 +63,8 @@ class ShareTests(SimpleTestCase):
 
     def test_birds_without_a_share_say_why(self):
         self.assertEqual(share_text(bird("Great Gray Owl"), None), "Hidden by eBird to protect it")
+        # The data has a handful of reports of those hidden only in the US, which say nothing of how common they are
+        self.assertEqual(share_text(bird("Long-eared Owl"), 1.3e-7), "Hidden by eBird to protect it")
         self.assertEqual(share_text(bird("Rock Pigeon"), None), "Not measured: most reports are of domestic birds")
         self.assertEqual(share_text(bird("Prairie Willet"), None), "Counted as Willet in the data")
         self.assertEqual(share_text(bird("Hawaiian Hawk"), None), "Not in the lower-48 data")

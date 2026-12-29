@@ -42,10 +42,13 @@ FAMILY_FILLER = frozenset({"and", "allies", "the", "of"})
 
 # Birds eBird treats as sensitive everywhere, hiding their reports to protect
 # them from disturbance or capture, so the data has none ("Sensitive species
-# in eBird", support.ebird.org, checked December 2026).
+# in eBird", support.ebird.org, checked December 2026). The last line's it
+# hides across the US only: the data has under 30 reports of each in 16 years,
+# against 10,000 of a Yellow Rail and 290,000 of a Short-eared Owl.
 SENSITIVE = frozenset({
     "Great Gray Owl", "Northern Hawk Owl", "Spotted Owl", "Gyrfalcon",
     "Gunnison Sage-Grouse", "Lesser Prairie-Chicken",
+    "Long-eared Owl", "Black Rail", "Ferruginous Pygmy-Owl",
 })
 
 
@@ -158,9 +161,9 @@ def has_map(share: float | None) -> bool:
 
 def share_text(bird: Bird, share: float | None) -> str:
     """How commonly the bird is reported, in words for a list row."""
+    if bird.common_name in SENSITIVE:
+        return "Hidden by eBird to protect it"
     if share is None:
-        if bird.common_name in SENSITIVE:
-            return "Hidden by eBird to protect it"
         if bird.common_name in NOT_COVERED:
             return "Not measured: most reports are of domestic birds"
         if bird.common_name in SPLIT_FROM:
