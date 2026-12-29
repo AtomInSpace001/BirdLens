@@ -327,22 +327,26 @@ document.addEventListener("DOMContentLoaded", function() {
         ", golden hour until sunset at " + fmt(d.ss) + ", last light " + fmt(cu) + ".");
 
     // Labels: sun events above the bar, light changes below. Listed in priority
-    // order; a label that would collide with a higher-priority one is hidden.
+    // order; above the bar, a label that would collide with a higher-priority
+    // one is hidden. Below it, the golden hour's ends hang inward from their
+    // ticks, and first and last light, always near the bar's ends, drop to a
+    // second line when they'd collide, their ticks clear of the golden labels.
     var LABELS = [
         { m: d.sr, name: "Sunrise", row: "above" },
         { m: d.ss, name: "Sunset", row: "above" },
         { m: d.sn, name: "Solar noon", row: "above" },
+        { m: gm, name: 'Golden<span class="ribbon-long"> hour</span> ends', row: "below", hang: "start" },
+        { m: ge, name: 'Golden<span class="ribbon-long"> hour</span> starts', row: "below", hang: "end" },
         { m: cd, name: "First light", row: "below" },
         { m: cu, name: "Last light", row: "below" },
-        { m: gm, name: "Golden hour ends", row: "below" },
-        { m: ge, name: "Golden hour starts", row: "below" },
     ];
     var els = [];
     LABELS.forEach(function(l) {
         if (l.m == null) return;
         var el = document.createElement("div");
         var p = pct(l.m);
-        el.className = "ribbon-label " + l.row + (p < 8 ? " edge-start" : p > 92 ? " edge-end" : "");
+        el.className = "ribbon-label " + l.row +
+            (l.hang === "start" || p < 8 ? " edge-start" : l.hang === "end" || p > 92 ? " edge-end" : "");
         el.style.left = p + "%";
         el.setAttribute("aria-hidden", "true");
         el.innerHTML = "<strong>" + fmt(l.m) + "</strong>" + l.name;
@@ -354,14 +358,26 @@ document.addEventListener("DOMContentLoaded", function() {
     var nowBox = null;
     function resolveCollisions() {
         var origin = bar.parentNode.getBoundingClientRect().left;
-        var kept = { above: nowBox ? [{ left: origin + nowBox.left, right: origin + nowBox.right }] : [], below: [] };
+        var kept = { above: nowBox ? [{ left: origin + nowBox.left, right: origin + nowBox.right }] : [], below: [], lower: [] };
+        function hits(row, r) { return row.some(function(k) { return r.left < k.right + 10 && r.right > k.left - 10; }); }
+        // Where its tick is: a second line's tick mustn't run through a first line's label
+        function tickX(o, r) {
+            return o.el.classList.contains("edge-start") ? r.left : o.el.classList.contains("edge-end") ? r.right : (r.left + r.right) / 2;
+        }
+        function crosses(o, r) { var x = tickX(o, r); return kept.below.some(function(k) { return x > k.left - 6 && x < k.right + 6; }); }
+        var lower = false;
         els.forEach(function(o) {
             o.el.style.visibility = "";
-            var r = o.el.getBoundingClientRect();
-            var hit = kept[o.row].some(function(k) { return r.left < k.right + 10 && r.right > k.left - 10; });
-            if (hit) o.el.style.visibility = "hidden";
-            else kept[o.row].push(r);
+            o.el.classList.remove("lower");
+            var r = o.el.getBoundingClientRect();   // a second line moves it down, not across
+            if (!hits(kept[o.row], r)) kept[o.row].push(r);
+            else if (o.row === "below" && !hits(kept.lower, r) && !crosses(o, r)) {
+                o.el.classList.add("lower");
+                kept.lower.push(r);
+                lower = true;
+            } else o.el.style.visibility = "hidden";
         });
+        wrap.classList.toggle("has-lower", lower);
     }
     resolveCollisions();
     var rt;

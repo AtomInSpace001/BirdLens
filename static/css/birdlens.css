@@ -635,6 +635,10 @@ input[type=range] { accent-color: var(--accent); }
 }
 .ribbon-label.above::after { top: 100%; }
 .ribbon-label.below::before { bottom: 100%; }
+/* Below the bar, a second line for labels the first has no room for */
+.ribbon-label.below.lower { top: calc(100% + 46px); }
+.ribbon-label.below.lower::before { height: 46px; }
+.ribbon-wrap.has-lower { margin-bottom: 100px; }
 .ribbon-label.edge-start { transform: none; text-align: left; }
 .ribbon-label.edge-start::before, .ribbon-label.edge-start::after { left: 0; }
 .ribbon-label.edge-end { transform: translateX(-100%); text-align: right; }
@@ -2096,6 +2100,7 @@ input[type=range] { accent-color: var(--accent); }
     .cover-list li { grid-template-columns: 128px minmax(0, 1fr) 40px; gap: 10px; font-size: 14px; }
     .ribbon-label { font-size: 11px; }
     .ribbon-label strong { font-size: 12px; }
+    .ribbon-label .ribbon-long { display: none; }   /* "Golden ends": room for both golden labels */
     /* Unusual visitors scroll sideways instead of stacking */
     .unusual-list { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); }
     .unusual-list li { flex-shrink: 0; }
