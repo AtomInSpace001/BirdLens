@@ -3,13 +3,20 @@ where to stand for the light and the wind, the settings to start from, what to
 bring, and how to photograph the kinds of birds likely there.
 
 What it says about the birds is LeBird's field notes, word for word
-(data/family_guides.json). The rest is worked out from the sun and the
-forecast, by the rules the Learn guides give (templates/learn/light.html and
-camera-settings.html): if one changes, change the other.
+(data/family_guides.json), and the light their feathers need, by their tone
+(data/bird_light.json). The rest is worked out from the sun and the forecast.
+Light and exposure go by the rules the Learn guides give
+(templates/learn/light.html and camera-settings.html): if one changes, change
+the other.
 """
+import json
+from functools import lru_cache
+from pathlib import Path
+
 from birds.field_guide import get_field_notes
 from birds.services.solar import get_sun_directions
 from birds.services.weather import DRIZZLE, FOG
+from birds.utils import _family
 from core.geo import compass_name
 
 START = ("1/1000 s for a still bird and 1/2500 s or faster in flight, your lens's widest aperture, "
@@ -28,6 +35,45 @@ SUBJECTS = 12
 
 LOW_FAMILIES = {"Anatidae", "Scolopacidae", "Charadriidae", "Recurvirostridae", "Podicipedidae"}
 CAR_FAMILIES = {"Accipitridae", "Falconidae"}
+
+
+# What to call the birds of each tone, and the light they need
+TONES = {
+    "white": ("White birds", "White feathers lose detail fast in sun. Best in the first and last hour of sun, or under "
+              "bright cloud. In sun, dial in −0.3 to −1 stop and check your highlight warnings."),
+    "dark": ("Dark birds", "Dark feathers show detail only in good light: low sun behind you, or bright cloud. Against a "
+             "bright sky, add +1 stop or more."),
+    "dark_and_white": ("Dark-and-white birds", "Dark and white together are the hardest in hard sun. Aim for low sun or "
+                       "bright cloud, expose for the white, and check your highlight warnings."),
+    "shining": ("Birds with shining colors", "The colors come from how light strikes the feathers. They glow with the sun "
+                "behind you, and can look dull or dark from the side or in shade."),
+    "dusk": ("Birds of dusk and dawn", "Out mostly at dusk and dawn: expect high ISO, and never use flash."),
+}
+MID_TONED = "Forgiving: low sun behind you brings out the colors, and bright cloud works all day."
+DUSK_FAMILIES = {"Strigidae", "Tytonidae", "Caprimulgidae"}
+
+
+@lru_cache(maxsize=1)
+def _light() -> tuple[dict, set]:
+    """({a bird's scientific or common name: its tone}, the names of owls out by day)."""
+    data = json.loads((Path(__file__).resolve().parent / "data" / "bird_light.json").read_text(encoding="utf-8"))
+    tones = {name: tone for tone, birds in data["tones"].items() for pair in birds.items() for name in pair}
+    return tones, {name for pair in data["by_day"].items() for name in pair}
+
+
+def _tone(common: str, sci: str) -> str:
+    """The bird's tone, a key of TONES, or "" when it's mid-toned."""
+    tones, by_day = _light()
+    if _family(common, sci) in DUSK_FAMILIES and not {common, sci} & by_day:
+        return "dusk"
+    # By either name: iNaturalist's scientific names aren't always eBird's
+    return tones.get(sci) or tones.get(common, "")
+
+
+def light_for(common: str, sci: str) -> str:
+    """The light the bird's feathers need, in a line or two."""
+    tone = _tone(common, sci)
+    return TONES[tone][1] if tone else MID_TONED
 
 
 def for_day(lat: float, day, weather: dict) -> dict:
@@ -91,8 +137,9 @@ def shoot_subjects(cards: list[dict]) -> list[dict]:
 
 def for_birds(birds: list[dict]) -> dict:
     """The birds' field notes, one for each kind: {"kinds": [...], "more_kinds":
-    [...]}. The kinds with a wanted bird come first, then those that cover the
-    most birds."""
+    [...]}; and "tones", the light that those that aren't mid-toned need, one
+    for each tone. The kinds and tones with a wanted bird come first, then
+    those that cover the most birds."""
     kinds: dict[str, dict] = {}
     for bird in birds:
         notes = get_field_notes(bird["common"], bird["sci"])
@@ -106,7 +153,17 @@ def for_birds(birds: list[dict]) -> dict:
     for kind in ordered:
         kind["more"] = len(kind["birds"]) - NAMES_SHOWN
         kind["birds"] = kind["birds"][:NAMES_SHOWN] if kind["birds"] != [kind["about"]] else []   # Osprey: Osprey
-    return {"kinds": ordered[:KINDS_SHOWN], "more_kinds": ordered[KINDS_SHOWN:]}
+    return {"kinds": ordered[:KINDS_SHOWN], "more_kinds": ordered[KINDS_SHOWN:], "tones": _tones_of(birds)}
+
+
+def _tones_of(birds: list[dict]) -> list[dict]:
+    by_tone: dict[str, list[dict]] = {}
+    for bird in birds:
+        by_tone.setdefault(_tone(bird["common"], bird["sci"]), []).append(bird)
+    by_tone.pop("", None)
+    ordered = sorted(by_tone.items(), key=lambda t: (not any(b["wanted"] for b in t[1]), -len(t[1])))
+    return [{"about": TONES[tone][0], "light": TONES[tone][1], "birds": [b["common"] for b in found[:NAMES_SHOWN]],
+             "more": len(found) - NAMES_SHOWN} for tone, found in ordered]
 
 
 def to_bring(birds: list[dict], forecasts: list[dict]) -> list[str]:

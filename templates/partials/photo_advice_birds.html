@@ -1,8 +1,16 @@
 {% comment %}
-How to photograph the kinds of birds likely on a shoot or trip. Needs: kinds and
-more_kinds (birds.photo_advice.for_birds). The results page loads it as part of
+How to photograph the kinds of birds likely on a shoot or trip. Needs: tones, kinds
+and more_kinds (birds.photo_advice.for_birds). The results page loads it as part of
 /results/birds/, and a trip's plan has it built in.
 {% endcomment %}
+{% if tones %}
+<ul class="advice-tones" aria-label="The light these birds need">
+    {% for t in tones %}
+    <li><b>{{ t.about }}</b> <span class="muted">{% for name in t.birds %}{% if not forloop.first %}, {% endif %}{{ name|bird_name }}{% endfor %}{% if t.more > 0 %} and {{ t.more }} more{% endif %}</span>
+        <p>{{ t.light }}</p></li>
+    {% endfor %}
+</ul>
+{% endif %}
 <ul class="advice-kinds">{% for k in kinds %}{% include "partials/photo_advice_kind.html" %}{% endfor %}</ul>
 {% if more_kinds %}
 <details class="more-birds">

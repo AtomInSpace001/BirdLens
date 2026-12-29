@@ -1,11 +1,14 @@
 """Photography advice (birds/photo_advice.py), on the results page and in a trip's plan."""
+import json
 from datetime import date
+from pathlib import Path
 
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 
 from birds import photo_advice
 from birds.field_guide import get_field_notes
+from birds.utils import us_families
 from birds.tests.helpers import WEATHER
 
 SEATTLE, WINTER = 47.6, date(2026, 12, 21)   # the low sun is southeast, then southwest
@@ -90,6 +93,51 @@ class BirdsTests(SimpleTestCase):
                  for b, appeal in ((ROBIN, "low"), (MALLARD, "medium"), (EAGLE, "high"))]
         kinds = photo_advice.for_birds(photo_advice.shoot_subjects(cards))["kinds"]
         self.assertEqual(kinds[0]["birds"], ["Bald Eagle"])
+
+
+class LightTests(SimpleTestCase):
+    """The light a bird's feathers need (data/bird_light.json)."""
+
+    def test_every_bird_in_the_lists_is_a_us_bird_in_one_list_only(self):
+        us = {sci: common for family in us_families().values() for common, sci in family["species"]}
+        path = Path(photo_advice.__file__).parent / "data" / "bird_light.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(set(data["tones"]) | {"dusk"}, set(photo_advice.TONES))
+        listed = [pair for birds in data["tones"].values() for pair in birds.items()]
+        self.assertEqual(len(listed), len({sci for sci, _ in listed}))
+        for sci, common in [*listed, *data["by_day"].items()]:
+            with self.subTest(common):
+                self.assertEqual(us.get(sci), common)
+
+    def test_each_tones_light(self):
+        for common, sci, words in (
+            ("Great Egret", "Ardea alba", "White feathers"), ("American Crow", "Corvus brachyrhynchos", "Dark feathers"),
+            ("Bufflehead", "Bucephala albeola", "expose for the white"), ("Anna's Hummingbird", "Calypte anna", "strikes the feathers"),
+            ("Great Horned Owl", "Bubo virginianus", "never use flash"), ("Common Nighthawk", "Chordeiles minor", "never use flash"),
+            ("American Barn Owl", "Tyto furcata", "never use flash"),
+            ("Snowy Owl", "Bubo scandiacus", "White feathers"), ("Burrowing Owl", "Athene cunicularia", "Forgiving"),
+            ("American Robin", "Turdus migratorius", "Forgiving"), ("", "Nowhere avis", "Forgiving"),
+            # iNaturalist's scientific name isn't eBird's
+            ("American Herring Gull", "Larus argentatus smithsonianus", "White feathers"),
+        ):
+            with self.subTest(common):
+                self.assertIn(words, photo_advice.light_for(common, sci))
+
+    def test_the_numbers_are_the_camera_guides(self):
+        guide = render_to_string("learn/camera-settings.html", {"article": {}})
+        for numbers, tone in (("−0.3 to −1 stop", "white"), ("+1 stop or more", "dark")):
+            self.assertIn(numbers, guide)
+            self.assertIn(numbers, photo_advice.TONES[tone][1])
+
+    def test_a_shoots_birds_by_tone_wanted_ones_first_mid_toned_left_out(self):
+        crow, raven = bird("Corvus brachyrhynchos", "American Crow"), bird("Corvus corax", "Common Raven")
+        egret = bird("Ardea alba", "Great Egret", wanted=True)
+        tones = photo_advice.for_birds([ROBIN, crow, raven, egret])["tones"]
+        self.assertEqual([(t["about"], t["birds"]) for t in tones],
+                         [("White birds", ["Great Egret"]), ("Dark birds", ["American Crow", "Common Raven"])])
+        html = render_to_string("partials/photo_advice_birds.html", photo_advice.for_birds([ROBIN, crow, egret]))
+        self.assertIn("White feathers lose detail fast", html)
+        self.assertNotIn("advice-tones", render_to_string("partials/photo_advice_birds.html", photo_advice.for_birds([ROBIN])))
 
 
 class ToBringTests(SimpleTestCase):

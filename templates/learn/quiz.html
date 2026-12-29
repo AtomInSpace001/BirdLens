@@ -133,7 +133,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
     <ul class="study-list" id="study-list"></ul>
     <button type="button" class="link-btn study-all" id="study-all" aria-expanded="false" aria-controls="study-list" hidden></button>
     {% if kind == "sight" %}
-    <p class="playback-note">To tell two birds apart, compare size and shape first, then the bill, then the markings. Colour changes with the light, and many birds look different by sex, age and season.</p>
+    <p class="playback-note">To tell two birds apart, compare size and shape first, then the bill, then the markings. Color changes with the light, and many birds look different by sex, age and season.</p>
     {% else %}
     <p class="playback-note">These recordings are for learning at home. Don't play them to call birds in, especially in spring and summer when they're nesting. <a href="{% url 'birds:learn_article' 'ethics' %}">Why</a>.</p>
     {% endif %}

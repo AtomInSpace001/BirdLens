@@ -309,6 +309,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     <div class="field-part" id="photographing">
     <h3 class="subheading" id="photo-h">Photographing it</h3>
     <dl class="photo-notes">
+        <dt>Light</dt><dd>{{ light_notes }}</dd>
         <dt>Approach</dt><dd>{{ field_notes.approach }}</dd>
         <dt>Camera settings</dt><dd>{{ field_notes.settings }}</dd>
         <dt>Bird first</dt><dd>{{ field_notes.ethics }}</dd>
@@ -316,6 +317,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     <p class="muted small notes-credit">LeBird field notes for {{ field_notes.about }}: general guidance for {% if field_notes.family %}the family{% else %}birds of this kind{% endif %}, so check what you see in the field.</p>
     <p class="small guide-links">More in Learn:
         <a href="{% url 'birds:learn_article' 'camera-settings' %}">Camera settings for birds</a>,
+        <a href="{% url 'birds:learn_article' 'light' %}">Light and timing</a>,
         <a href="{% url 'birds:learn_article' 'fieldcraft' %}">Finding and approaching birds</a>,
         <a href="{% url 'birds:learn_article' 'ethics' %}">Bird first: ethics in the field</a>.
     </p>

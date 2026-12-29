@@ -1256,6 +1256,10 @@ input[type=range] { accent-color: var(--accent); }
 #advice-birds[hidden] { display: none; }
 #advice-birds { margin-top: 14px; }
 .advice-kinds { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 18px; margin-top: 18px; }
+/* The light that white, dark or shining birds need, above their kinds' notes */
+.advice-tones { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px 40px; margin-top: 18px; font-size: 15px; line-height: 1.5; }
+.advice-tones .muted { font-size: 14px; }
+.advice-tones p { margin-top: 2px; }
 .advice-kind { padding: 20px 24px; background: var(--surface); border-radius: var(--r-tile); }
 .card .advice-kind { background: var(--surface-2); }
 .advice-about { font-family: var(--serif); font-size: 22px; line-height: 1.2; }

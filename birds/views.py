@@ -47,7 +47,7 @@ from birds.field_guide import (
     time_of_day_summary,
     time_of_day_where,
 )
-from birds.photo_advice import START, for_birds, for_day, shoot_subjects
+from birds.photo_advice import START, for_birds, for_day, light_for, shoot_subjects
 from birds.services.news import get_headlines
 from birds.services.solar import get_sun_times
 from birds.services.sounds import get_sounds, library_file
@@ -840,6 +840,7 @@ def species_detail_view(request, scientific_name):
         context.update(_general_profile(scientific_name))
 
     context["field_notes"] = get_field_notes(context.get("common_name", ""), scientific_name)
+    context["light_notes"] = light_for(context.get("common_name", ""), scientific_name)
     # Where nearby: none for birds eBird hides; owls get a word about their roosts
     names = _dataset_names(scientific_name, context.get("common_name", ""))
     context["sensitive"] = _is_sensitive(names)

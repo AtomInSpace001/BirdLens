@@ -738,6 +738,7 @@ class SpeciesFieldGuidePageTests(StubbedSourcesMixin, TestCase):
         self.assertContains(response, ">When to see it across the US</h2>")
         self.assertNotContains(response, 'id="season-trip-mark"')
         self.assertContains(response, "Photographing it")
+        self.assertContains(response, "<dt>Light</dt><dd>Forgiving: low sun behind you")
         assert_inline_scripts_parse(self, response.content.decode())
 
     def test_with_a_place_the_picker_waits_behind_change_place(self):
