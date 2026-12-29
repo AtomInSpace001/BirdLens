@@ -2,7 +2,7 @@
 Small helpers the pages' own scripts share, as window.LeBird. Inline in base.html's
 head, so they're always there before a page's scripts run.
 {% endcomment %}
-<script>
+<script nonce="{{ csp_nonce }}">
 window.LeBird = (function() {
     var ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
     function two(n) { return String(n).padStart(2, "0"); }

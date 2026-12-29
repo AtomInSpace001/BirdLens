@@ -75,7 +75,7 @@
 
 {% block content %}
 <a class="back-link" id="back-link" href="{{ back_url }}">{{ back_text }}</a>
-<script>LeBird.backLink(document.getElementById("back-link"));   // back where it was opened from</script>
+<script nonce="{{ csp_nonce }}">LeBird.backLink(document.getElementById("back-link"));   // back where it was opened from</script>
 
 <header class="mig-head">
     <p class="kicker">Migration map</p>
@@ -135,7 +135,7 @@
 </section>
 
 {{ page_data|json_script:"mig-data" }}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var PAGE = JSON.parse(document.getElementById("mig-data").textContent);
     var CODES = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";

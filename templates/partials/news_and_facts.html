@@ -26,7 +26,7 @@ Headlines load after the page, from birds:news_headlines.
     </div>
 </section>
 {{ facts|json_script:"facts-data" }}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     // ── Did you know? Every fact once, in a random order, before any repeats ──
     var facts = JSON.parse(document.getElementById("facts-data").textContent);

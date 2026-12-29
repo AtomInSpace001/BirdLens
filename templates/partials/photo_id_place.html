@@ -21,7 +21,7 @@ for none), and words(place) says it. It returns show(place), for a place set oth
     <p class="muted small">{{ note }}</p>
     <button type="button" class="link-btn" id="{{ id }}-place-none" hidden>Don't use a place</button>
 </form>
-<script>
+<script nonce="{{ csp_nonce }}">
 window.BirdLensPhotoPlace = function (id, onChange, words) {
     var Places = window.BirdLensPlaces;
     function part(name) { return document.getElementById(id + "-place-" + name); }

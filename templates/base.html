@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="{% static 'css/birdlens.css' %}">
     {# Motion and bird photos; first, as pages' own scripts use its window.LeBirdFx #}
     <script src="{% static 'js/effects.js' %}"></script>
-    <script>
+    <script nonce="{{ csp_nonce }}">
     // If that file couldn't load, pages still work: they just don't move, and lists show in full
     window.LeBirdFx = window.LeBirdFx || {
         fold: function() {}, appear: function() {},
@@ -52,7 +52,7 @@
     <div class="loader-note">Gathering sightings and light for this place. This usually takes 3 to 8 seconds.</div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 // msg: what's loading, or the steps it goes through, each shown in turn and the last kept;
 // note: the small print under it, when the page coming isn't a search's
 var loaderSteps = null;
@@ -188,12 +188,12 @@ document.addEventListener("error", fxShown, true);
     <p class="site-foot-links"><a href="{% url 'credits' %}">Credits</a> <a href="{% url 'privacy' %}">Privacy</a> <a href="{% url 'terms' %}">Terms</a></p>
 </footer>
 {% if not user.is_authenticated %}
-<script>
+<script nonce="{{ csp_nonce }}">
 // The copies of trips kept for when there's no signal (js/trip.js) are for whoever was signed in
 if (window.caches) caches.delete("lebird-trips").catch(function() { /* storage blocked: nothing is kept */ });
 </script>
 {% else %}
-<script>
+<script nonce="{{ csp_nonce }}">
 // Signing out or deleting the account also forgets this browser's past searches,
 // which came from the account: the next person here shouldn't see them
 document.addEventListener("submit", function(e) {

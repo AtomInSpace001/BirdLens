@@ -26,9 +26,11 @@ from django.shortcuts import render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.csp import csp_override
 from django.views.decorators.http import require_GET, require_POST
 
 from birds.directory import all_birds
+from core.content_policy import WITH_MODELS
 from core.limits import HOUR, count, visitor
 from core.lookups import run_all
 from sightings.services.inaturalist import get_taxon_profile
@@ -246,6 +248,7 @@ def _trip_of(request):
 
 
 @require_GET
+@csp_override(WITH_MODELS)
 def sort_page(request):
     """Sort a folder of photos by bird; with ?trip=, save them to that trip's
     recap too (users.views.trip_photos_view), the place step left out as each

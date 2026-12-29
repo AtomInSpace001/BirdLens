@@ -199,13 +199,13 @@
         <div class="chip-group" id="category-filters" role="group" aria-label="Filter species">
             {% for cat, label in filter_categories %}
             <button type="button" class="chip cat-btn" data-cat="{{ cat }}" data-filter-type="cat"
-                    aria-pressed="false" onclick="applyFilter(this)">{{ label }}</button>
+                    aria-pressed="false">{{ label }}</button>
             {% endfor %}
             <button type="button" class="chip cat-btn" data-cat="sought-after" data-filter-type="photo"
-                    aria-pressed="false" onclick="applyFilter(this)">Photogenic</button>
+                    aria-pressed="false">Photogenic</button>
             {# Signed in, with birds from the want-to-see list among these #}
             <button type="button" class="chip cat-btn" id="want-filter" data-cat="wanted" data-filter-type="want"
-                    aria-pressed="false" onclick="applyFilter(this)" hidden>Want to see</button>
+                    aria-pressed="false" hidden>Want to see</button>
         </div>
     </div>
     <p class="found-line" id="found-line" hidden>
@@ -247,7 +247,7 @@
 </button>
 
 {{ gh_data|json_script:"gh-data" }}
-<script>
+<script nonce="{{ csp_nonce }}">
 // ── Back to top ──────────────────────────────────────────────────────────────
 (function() {
     var btn = document.getElementById("to-top");
@@ -287,6 +287,7 @@ function applyFilter(btn) {
 }
 
 document.addEventListener("DOMContentLoaded", function() {
+    document.querySelectorAll(".cat-btn").forEach(function(b) { b.addEventListener("click", function() { applyFilter(b); }); });
     var allBtn = document.querySelector(".cat-btn[data-cat='all']");
     if (allBtn) applyFilter(allBtn);
 });

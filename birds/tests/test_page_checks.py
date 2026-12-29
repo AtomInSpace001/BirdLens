@@ -652,6 +652,8 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         page = context.new_page()
         problems = []
         page.on("pageerror", lambda error: problems.append(f"Script error: {error}"))
+        # What the page's own policy (core/content_policy.py) stopped it loading or running
+        page.on("console", lambda said: "Content Security Policy" in said.text and problems.append(f"Blocked: {said.text}"))
         page.on("response", lambda r: r.url.startswith(own) and r.status >= 400 and
                 problems.append(f"{r.status} from {r.url[len(own):]}"))
         page.goto(url)

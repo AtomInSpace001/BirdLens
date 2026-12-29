@@ -75,7 +75,7 @@
 {% if available %}
 {% include "partials/place_search.html" %}
 {% include "partials/photo_id_core.html" %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     var PID = window.BirdLensPhotoId;
     var el = LeBird.el;

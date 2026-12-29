@@ -16,6 +16,8 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
+from core.content_policy import POLICY
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -77,6 +79,7 @@ MIDDLEWARE = [
     # and the HTTPS redirect
     'core.health.HealthCheckMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -102,6 +105,7 @@ TEMPLATES = [
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.request',
+                'django.template.context_processors.csp',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
@@ -283,6 +287,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Blocks real network calls during tests; see config/test_runner.py
 TEST_RUNNER = "config.test_runner.HermeticTestRunner"
 
+
+# What pages may load, and from where. The same locally, so a page that breaks it shows here first
+SECURE_CSP = POLICY
 
 # Production security. Most hosts terminate HTTPS at a proxy and forward the
 # original scheme in X-Forwarded-Proto.

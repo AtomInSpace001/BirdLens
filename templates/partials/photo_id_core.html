@@ -13,7 +13,7 @@ Node.js (photo_id/tests/test_browser_js.py):
   - sortPhotos, undoSort, logCsv: copying or moving photos into bird folders,
     on File System Access handles or anything shaped like them
 {% endcomment %}
-<script>
+<script nonce="{{ csp_nonce }}">
 window.BirdLensPhotoId = (function () {
     "use strict";
 

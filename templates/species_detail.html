@@ -15,7 +15,7 @@
 {% else %}
 <a class="back-link" id="back-link" href="{% url 'birds:map' %}">Back to the hotspot map</a>
 {% endif %}
-<script>
+<script nonce="{{ csp_nonce }}">
 // Back where it was opened from. Not to this bird's own migration map, though: that
 // would only bring you back here.
 LeBird.backLink(document.getElementById("back-link"), function(path) { return path === location.pathname + "migration/"; });
@@ -387,7 +387,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 </section>
 {% endif %}
 
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var commonName = "{{ common_name|escapejs }}";
     var sciName = "{{ scientific_name|escapejs }}";
@@ -954,7 +954,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 }());
 </script>
 {% include "partials/place_search.html" %}
-<script>
+<script nonce="{{ csp_nonce }}">
 // Pick a place (or another one): this page again, for that place and radius.
 // Its best chance doesn't hang on a day, so the page keeps the day it had
 (function() {
@@ -1046,7 +1046,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     });
 }());
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 // Found, Want to see and Photographed: saved without reloading the page. The
 // buttons come back drawn by the server, from the same template the page used.
 (function() {

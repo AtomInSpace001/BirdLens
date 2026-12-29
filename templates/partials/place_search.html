@@ -6,7 +6,7 @@ in this browser, and both pages read and add to the same list. Signed in, the
 list is also kept with the account (users/places.py), so it follows the person
 to other devices; "My location" never leaves the device that found it.
 {% endcomment %}
-<script>
+<script nonce="{{ csp_nonce }}">
 window.BirdLensPlaces = (function () {
     var KEY = "birdlens_places";
     var OLD_KEY = "birdlens_searches";   // the planner's own list, before the map shared it

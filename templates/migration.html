@@ -70,7 +70,7 @@
 </section>
 
 {{ page_data|json_script:"migration-data" }}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var PAGE = JSON.parse(document.getElementById("migration-data").textContent);
     var MONTHS = LeBird.MONTHS, esc = LeBird.esc;

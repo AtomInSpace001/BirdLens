@@ -145,7 +145,7 @@
     </div>
 </section>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 // A bird found today is found on the visitor's own today, not the server's
 document.querySelectorAll("input[data-today]").forEach(function(input) { input.value = LeBird.today(); });
 // The copies of trips this browser keeps: not those deleted, or long over

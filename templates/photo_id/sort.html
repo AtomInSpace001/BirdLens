@@ -166,7 +166,7 @@
 {% include "partials/place_search.html" %}
 {% include "partials/photo_id_core.html" %}
 {% if trip %}<script src="{% static 'js/trip-recap.js' %}"></script>{% endif %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     "use strict";
     var app = document.getElementById("srt-app");

@@ -10,7 +10,7 @@
 {% block content %}
 {% if birds_url and not picked_here %}
 <a class="back-link" id="back-link" href="{{ back_url }}">{% if trip %}Back to your trip{% else %}Back to birds near {{ search.display_name }}{% endif %}</a>
-<script>
+<script nonce="{{ csp_nonce }}">
 // Back where it was opened from, but not to the other quiz, whose link would lead back here
 LeBird.backLink(document.getElementById("back-link"), function(path) {
     return path === "{% url 'birds:ear_training' %}" || path === "{% url 'birds:sight_quiz' %}";
@@ -142,7 +142,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
 
 {% if birds_url %}
 <script src="{% static 'js/quiz-memory.js' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var SIGHT = {% if kind == "sight" %}true{% else %}false{% endif %};
     var CHOICES = 4;
@@ -489,7 +489,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
 {% endif %}
 {% if not trip %}
 {% include "partials/place_search.html" %}
-<script>
+<script nonce="{{ csp_nonce }}">
 // Pick a place (or another one): this page again, quizzing on that place's birds
 (function() {
     var Places = window.BirdLensPlaces;

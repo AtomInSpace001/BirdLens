@@ -275,7 +275,7 @@
 </div>
 
 {% include "partials/place_search.html" %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
 var Places = window.BirdLensPlaces;
 var esc = LeBird.esc;

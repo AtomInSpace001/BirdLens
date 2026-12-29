@@ -330,7 +330,8 @@
     function stamped(response) {
         return response.blob().then(function(body) {
             return new Response(body, { headers: {
-                "Content-Type": response.headers.get("Content-Type") || "text/html", "X-LeBird-Kept": new Date().toISOString()
+                "Content-Type": response.headers.get("Content-Type") || "text/html", "X-LeBird-Kept": new Date().toISOString(),
+                "Content-Security-Policy": response.headers.get("Content-Security-Policy") || ""
             } });
         });
     }

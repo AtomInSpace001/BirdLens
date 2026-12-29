@@ -167,6 +167,7 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Health check:** `GET /healthz/` answers `ok` over plain HTTP, whatever the Host header, and `503` when the database is down.
 - **Logs:** requests, errors and their tracebacks go to standard output.
 - **Static files:** served by the app itself (WhiteNoise), from files collected when the image is built.
+- **What pages may load:** a content security policy tells browsers to run only LeBird's own scripts, and to load photos, sounds and maps only from the sites it uses ([core/content_policy.py](core/content_policy.py)). A new site has to be added there, or browsers refuse it; the page checks fail when that happens.
 - **The eBird data:** mount the folder at `/data` (or set `BIRDLENS_DATA_DIR`). It is about 1.2 GB, read-only, and must not be put in the image or the repository.
 - **The Photo ID models:** they go in the data folder too (`/data/photo_id`, about 235 MB), under the same rules. Each worker serves the sort page's model download (about 230 MB) to every new browser.
 - **The recordings:** in the data folder too (`/data/sounds`, about 600 MB), served by the app. Each is under 300 KB and marked immutable, so a CDN can keep them.

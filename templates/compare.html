@@ -5,7 +5,7 @@
 
 {% block content %}
 <a class="back-link" id="back-link" href="{{ birds.0.url }}#look-alikes">Back to {{ birds.0.common_name }}</a>
-<script>LeBird.backLink(document.getElementById("back-link"));</script>
+<script nonce="{{ csp_nonce }}">LeBird.backLink(document.getElementById("back-link"));</script>
 
 <div class="learn-hero">
     <p class="kicker">Look-alikes</p>
@@ -62,7 +62,7 @@
 </section>
 
 <script src="{% static 'js/card-photos.js' %}" data-url="{% url 'birds:species_photos' 'SCI' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function() {
     var esc = LeBird.esc, box = document.getElementById("compare-sounds"), status = document.getElementById("listen-status");
     fetch("{{ sounds_url|escapejs }}")

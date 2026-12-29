@@ -16,6 +16,8 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from PIL import Image
 
+from birds.tests.helpers import inline_scripts
+
 from .fixtures import FINDER_BIRDS, FINDER_ROWS
 
 HARNESS = r"""
@@ -139,7 +141,7 @@ class CoreScriptTestCase(SimpleTestCase):
     def setUpClass(cls):
         super().setUpClass()
         html = render_to_string("partials/photo_id_core.html")
-        cls.script = html.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+        cls.script, = inline_scripts(html)
 
     def run_js(self, scenario):
         node = shutil.which("node")
