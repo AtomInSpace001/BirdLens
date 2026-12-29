@@ -4,13 +4,13 @@ Django==6.0.11
 requests==2.34.2
 duckdb==1.5.5
 pyproj==3.7.2
-asgiref==3.11.1
+asgiref==3.14.0
 sqlparse==0.6.1
-tzdata==2026.2
+tzdata==2026.6
 certifi==2026.11.20
-charset-normalizer==3.4.7
-idna==3.17
-urllib3==2.8.0
+charset-normalizer==3.5.3
+idna==3.22
+urllib3==2.8.1
 
 # Local time zone (with daylight saving) for sun times
 timezonefinder==9.2.0
@@ -22,7 +22,7 @@ flatbuffers==25.12.19
 
 # Photo ID: runs the bird models (ONNX) on the raw pixels browsers send
 onnxruntime==1.32.0
-protobuf==7.37.0
+protobuf==7.37.1
 packaging==26.4
 
 # Production: static files served by the app itself, and a WSGI server
@@ -31,12 +31,12 @@ gunicorn==27.0.1
 
 # Accounts: email and password, and Google (django-allauth, with what its
 # Google sign-in needs)
-django-allauth[socialaccount]==65.23.1
+django-allauth[socialaccount]==65.23.4
 oauthlib==4.0.1
 PyJWT==2.15.1
 cryptography==51.0.1
 
 # Production database: DATABASE_URL picks it; Postgres through psycopg
-dj-database-url==3.1.2
-psycopg==3.3.10
-psycopg-binary==3.3.10
+dj-database-url==3.2.0
+psycopg==3.3.11
+psycopg-binary==3.3.11
