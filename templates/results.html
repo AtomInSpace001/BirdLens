@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Birds near {{ display_name }} — LeBird{% endblock %}
+{# The search's loader stays up until the first birds are in, for at most this long #}
+{% block keep_loader %}{% if not error %}1500{% else %}0{% endif %}{% endblock %}
 
 {% block head %}
 {% include "partials/map_head.html" %}
@@ -735,6 +737,21 @@ document.addEventListener("DOMContentLoaded", function() {
         box.hidden = false;
     }
 
+    // The search's loader, if it came along, goes once the first cards and the photos of
+    // those in view are in (base.html)
+    function birdsIn() {
+        var waiting = [].filter.call(grid.querySelectorAll("img"), function(img) {
+            return !img.complete && img.getBoundingClientRect().top < window.innerHeight;
+        });
+        var left = waiting.length;
+        if (!left) return loaderKept();
+        waiting.forEach(function(img) {
+            function one() { if (--left === 0) loaderKept(); }
+            img.addEventListener("load", one, { once: true });
+            img.addEventListener("error", one, { once: true });
+        });
+    }
+
     var API = "{% url 'birds:birds_data' %}?lat={{ lat }}&lon={{ lon }}&radius={{ radius }}&target_date={{ target_date }}&display_name={{ display_name|urlencode }}";
 
     fetch(API)
@@ -779,7 +796,8 @@ document.addEventListener("DOMContentLoaded", function() {
             heading.textContent = "Species";
             errBox.textContent = LeBird.why(e, "Couldn't load birds for this place. Check your connection, then reload the page.");
             errBox.hidden = false;
-        });
+        })
+        .then(birdsIn);
 }());
 
 // ── Trips: this search added to one of their trips, or a trip of its own, without

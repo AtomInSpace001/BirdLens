@@ -79,6 +79,37 @@ function showLoader(msg, note) {
 window.addEventListener("pageshow", function(e) {
     if (e.persisted) document.getElementById("page-loader").classList.remove("visible");
 });
+// Leaving with the loader up, this page tells the next what it said, so a page whose content
+// comes after it opens can keep it up a little longer (its keep_loader block says how long at most)
+window.addEventListener("pagehide", function() {
+    var box = document.getElementById("page-loader");
+    if (!box.classList.contains("visible")) return;
+    try {
+        sessionStorage.setItem("lebird-loader", JSON.stringify({ at: Date.now(),
+            msg: document.getElementById("loader-msg").textContent, note: box.querySelector(".loader-note").textContent }));
+    } catch (e) {}   // no storage: the next page just opens
+});
+// The page calls loaderKept() once its content is in, and the loader goes
+var loaderKept = function() {};
+(function() {
+    var KEEP_MS = {% block keep_loader %}0{% endblock %}, left = null;
+    try {
+        left = JSON.parse(sessionStorage.getItem("lebird-loader"));
+        sessionStorage.removeItem("lebird-loader");
+    } catch (e) {}
+    if (!KEEP_MS || !left || !(Date.now() - left.at < 10000)) return;
+    var box = document.getElementById("page-loader"), cap = setTimeout(function() { loaderKept(); }, KEEP_MS);
+    box.classList.add("kept");   // it's the one from the page before, so it doesn't fade in again
+    showLoader(left.msg, left.note);
+    loaderKept = function() {
+        loaderKept = function() {};
+        clearTimeout(cap);
+        function go() { box.classList.remove("visible", "kept"); }
+        if (!box.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return go();
+        var fade = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: "ease", fill: "forwards" });
+        fade.finished.then(function() { go(); fade.cancel(); });
+    };
+}());
 // Any LeBird page still on its way 2.5 s after a click or a form says so. Not for a
 // link to another site or tab, a jump within this page, or a click a page's own
 // script has taken over (it shows its own).

@@ -72,6 +72,14 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
     def test_invalid_coordinates_show_the_error(self):
         response = self.client.get(self.url, {"lat": "north", "lon": "-74.9"})
         self.assertContains(response, "This search is missing a place")
+        self.assertContains(response, "var KEEP_MS = 0,")   # no birds are coming, so the loader goes
+
+    def test_the_search_loader_waits_for_the_birds(self):
+        response = self.get()
+        self.assertContains(response, "var KEEP_MS = 1500,")
+        self.assertContains(response, ".then(birdsIn);")
+        # Other pages let it go when they open
+        self.assertContains(self.client.get(reverse("birds:home")), "var KEEP_MS = 0,")
 
     def test_renders_place_date_and_season(self):
         response = self.get(radius="10")

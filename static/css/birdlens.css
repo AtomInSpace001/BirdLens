@@ -2556,6 +2556,7 @@ a:hover, .link-btn:hover { text-decoration-color: currentColor; }
    wings folded, over hills drifting by at dusk with the sun low. Its line, when the page
    says what it's doing step by step, slides in as each step comes. */
 #page-loader.visible { animation: fx-fade .3s ease backwards; }
+#page-loader.kept { animation: none; }   /* still up from the page before */
 #page-loader > :not(.loader-sky) { position: relative; }   /* above the scene */
 .loader-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .loader-sun {
