@@ -3,7 +3,6 @@ import json
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
@@ -154,20 +153,9 @@ class PagesTests(StubbedSourcesMixin, TestCase):
         cards = [{"scientific_name": sci, "common_name": common} for sci, common in (OSPREY, (TERN["sci"], "Least Tern"), SPARROW)]
         birds = [bird(OSPREY[1], OSPREY[0])]
         data = SimpleNamespace(local_rates={TERN["sci"]: rate(.02), SPARROW[0]: rate(.3)})
-        around = 38.9, -74.9, 16, 2027
-        self.assertEqual([b["common"] for b in views._need_room(cards, birds, data, *around)], ["Osprey", "Least Tern"])
+        self.assertEqual([b["common"] for b in views._need_room(cards, birds, data)], ["Osprey", "Least Tern"])
         data.local_rates[TERN["sci"]] = rate(.01)   # hardly ever there
-        self.assertEqual(views._need_room(cards, birds, data, *around), birds)
-
-    def test_sage_grouse_missing_from_the_data_in_lek_season_count_by_august(self):
-        sci = views.MISSING_ON_LEKS
-        cards = [{"scientific_name": sci, "common_name": "Greater Sage-Grouse"}]
-        data = SimpleNamespace(local_rates={sci: rate(0)})   # April's
-        for august, checklists, found in ((.036, 400, 1), (.001, 400, 0), (.036, 10, 0)):
-            with (self.subTest(august=august, checklists=checklists),
-                  patch.object(views, "_local_checklists", return_value=checklists),
-                  patch.object(views, "_local_rates_by_scientific_name", return_value={sci: rate(august)})):
-                self.assertEqual(len(views._need_room(cards, [], data, 40.7, -106.3, 32, 2027)), found)
+        self.assertEqual(views._need_room(cards, birds, data), birds)
 
 
 class RareBirdTests(StubbedSourcesMixin, TestCase):

@@ -2,6 +2,7 @@
 import gzip
 import json
 from datetime import date
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
@@ -81,6 +82,12 @@ class MigrationPageTests(StubbedSourcesMixin, TestCase):
         # ... and the bird's own page is a link away
         self.assertContains(response, f'<a href="{reverse("birds:species_detail", args=[HAWK[0]])}">'
                                       "Its field guide: photos, sounds and where to look</a>", html=True)
+
+    def test_a_bird_the_data_leaves_out_for_a_season_isnt_called_unreported(self):
+        self.assertEqual(self.page_data(self.client.get(migration_url()))["missing"], "")
+        with patch("birds.views._ebird_name", return_value="Greater Sage-Grouse"):
+            data = self.page_data(self.client.get(migration_url("Centrocercus urophasianus")))
+        self.assertIn("no reports of it from February to May", data["missing"])
 
     def test_only_a_map_opened_from_the_migration_page_adds_the_field_guide_link(self):
         for params in ({}, SEARCH):

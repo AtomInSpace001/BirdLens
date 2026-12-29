@@ -5,6 +5,7 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
+from birds.directory import missing_weeks
 from birds.field_guide import (
     FIELD_NOTES_PATH,
     GROUP_NAMES,
@@ -167,6 +168,22 @@ class SeasonChartTests(SimpleTestCase):
     def test_trip_outside_the_season(self):
         chart = season_chart(year(weeks(30, 34, 0.4)), TRIP)
         self.assertEqual(chart["trip_note"], "Not reported here in your trip's week in past years.")
+
+    def test_weeks_the_data_leaves_a_bird_out_of_arent_zeros(self):
+        grouse = year({**weeks(23, 4, 0.04), 22: 0.01})
+        missing = missing_weeks({"Greater Sage-Grouse"})
+        april, july = (season_chart(grouse, day, missing=missing) for day in (date(2027, 4, 15), date(2027, 7, 15)))
+        self.assertEqual([b["wk"] for b in april["weeks"] if b["missing"]], list(range(5, 23)))
+        self.assertTrue(all(b["thin"] for b in april["weeks"] if b["missing"]))
+        self.assertIn("no reports of it from February to May", april["missing_note"])
+        self.assertEqual(april["headline"], "All year")   # by the weeks there are
+        self.assertEqual(april["trip_note"],
+                         "Your trip falls in those weeks, so past years can't say how likely it is.")
+        self.assertTrue(july["trip_note"].startswith("Your trip is in its best season here"))
+        # Every other bird's year is whole
+        self.assertIsNone(missing_weeks({"Sharp-tailed Grouse"}))
+        self.assertEqual(season_chart(grouse, TRIP)["missing_note"], "")
+        self.assertFalse(any(b["missing"] for b in season_chart(grouse, TRIP)["weeks"]))
 
 
     def test_across_the_range_names_no_place_and_no_trip(self):

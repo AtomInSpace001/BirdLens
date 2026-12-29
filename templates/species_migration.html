@@ -275,7 +275,7 @@
             ? "Week of " + label + ": shaded in " + reported.toLocaleString() + " of the " +
               squares.length.toLocaleString() + " squares it uses during the year. Where it's most often reported, " +
               shareWords(CODES.charAt(top + 1)) + " of checklists include it."
-            : "Week of " + label + ": not reported anywhere in the lower 48.";
+            : "Week of " + label + ": " + (PAGE.missing || "not reported anywhere in the lower 48") + ".";
         document.getElementById("mig-back").hidden = w === PAGE.startWeek;
         // The arrows follow the slider: spring's for the first half of the year, fall's for the second
         showSeason(w <= 26 ? "spring" : "fall");

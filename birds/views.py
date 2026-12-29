@@ -28,11 +28,13 @@ from birds.directory import (
     GROUP_NOUNS,
     GROUPS,
     GROUP_NAMES,
+    MISSING,
     SENSITIVE,
     all_birds,
     by_scientific_name,
     count_of,
     has_map,
+    missing_weeks,
     most_reported,
     national_share,
     search,
@@ -264,10 +266,14 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, data: "_ScoredSpecie
                     share += f", and {local['own_detections'] or 'none'} of the {local['own_checklists']} here"
             else:
                 share = _local_share(scores["local_rate"], local_ck)
+            if local.get("month"):   # _august_rates
+                share += (f" within {local['miles']} miles" if local["miles"] else "") + f" in {local['month']}, as it's missing from the data for your dates"
             add("eBird checklists, past years", share, scores["local_rate"], weights["local"])
         else:
             add("eBird checklists, past years",
                 f"Only {local_ck} checklists near here, too few to count")
+    elif _is_missing(card["common_name"], target_date):
+        add("eBird checklists, past years", "It's missing from the data for your dates")
 
     rank_pct = round(scores["inat_rank"] * 100)
     count = inat_info.get("local_count", 0)
@@ -404,22 +410,30 @@ def _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_h
     nobody reported (rate 0) are kept only if iNaturalist or eBird already
     places them here (expected_here, scientific names), so they score 0%
     rather than falling back to iNaturalist; the rest of the country's birds
-    stay off the list.
+    stay off the list. For a bird the data leaves out that week, see _august_rates.
     """
     try:
         raw = get_local_rates(lat, lon, radius_km, target_date)
-        return _by_scientific_name(raw, expected_here) if raw else {}
+        return _by_scientific_name(raw, expected_here, target_date) if raw else {}
     except Exception:
         return {}
 
 
-def _by_scientific_name(raw: dict, expected_here, here=None) -> dict:
+def _is_missing(common_name: str, day: date) -> bool:
+    """Whether the data leaves the bird out at this time of year (birds.directory.MISSING)."""
+    missing = missing_weeks([common_name])
+    return missing is not None and iso_week(day) in missing.weeks
+
+
+def _by_scientific_name(raw: dict, expected_here, target_date, here=None) -> dict:
     """Rates by the dataset's common names as rates by scientific name, for the
     birds to list: those reported (with here, only those ever reported in it)
-    and those already expected."""
+    and those already expected, but none the data leaves out that week."""
     taxonomy = get_taxonomy()
     rates = {}
     for common_name, local in raw.items():
+        if _is_missing(common_name, target_date):
+            continue
         sci_name = taxonomy.get(common_name) or RENAMED.get(common_name)
         reported = local["rate"] > 0 and (here is None or common_name in here)
         if sci_name and (reported or sci_name in expected_here):
@@ -434,13 +448,31 @@ def _borrowed_rates(lat, lon, radius_km, target_date, expected_here) -> tuple[in
         area = get_area_rates(lat, lon, radius_km, target_date)
         if area:
             miles, raw, here = area
-            rates = _by_scientific_name(raw, expected_here, here)
+            rates = _by_scientific_name(raw, expected_here, target_date, here)
             if rates:
                 return (miles, next(iter(rates.values()))["checklists"],
                         {sci: {**r, "borrowed": True} for sci, r in rates.items()})
     except Exception:
         logger.warning("Couldn't read the checklists around a thin place", exc_info=True)
     return None, 0, {}
+
+
+def _august_rates(lat, lon, radius_km, target_date, expected_here) -> dict:
+    """Rates for the expected birds the data leaves out at this time of year though
+    they stay (birds.directory.MISSING): August's here, or in the area around a
+    thin place, marked with the "month" and that area's "miles". Left to
+    iNaturalist, a sage-grouse led every spring list in its country."""
+    taxonomy = get_taxonomy()
+    left_out = {taxonomy.get(name) for name in MISSING if _is_missing(name, target_date)} & expected_here
+    if not left_out or not _in_lower_48(lat, lon):
+        return {}
+    august, miles = date(target_date.year, 8, 12), None
+    if (_local_checklists(lat, lon, radius_km, august) or 0) >= MIN_WEEK_CHECKLISTS:
+        rates = _local_rates_by_scientific_name(lat, lon, radius_km, august, expected_here)
+    else:
+        miles, _, rates = _borrowed_rates(lat, lon, radius_km, august, expected_here)
+    return {sci: {**{key: rates[sci][key] for key in ("rate", "checklists", "common_name")}, "month": "August", "miles": miles}
+            for sci in left_out if sci in rates}
 
 
 def _add_listed_birds(inat_meta: dict, expected: dict) -> None:
@@ -503,6 +535,8 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         area_miles, area_checklists, local_rates = _borrowed_rates(lat, lon, radius_km, target_date, expected_here)
     if not local_rates:
         local_rates = _local_rates_by_scientific_name(lat, lon, radius_km, target_date, expected_here)
+    if local_rates:
+        local_rates = {**local_rates, **_august_rates(lat, lon, radius_km, target_date, expected_here)}
     expected = compute_expected_scores(
         baseline,
         recent,
@@ -557,25 +591,16 @@ def _nests_here(data: _ScoredSpecies, lat, lon, radius_km, year: int):
 
 
 NEEDS_ROOM_RATE = 0.02
-# The Greater Sage-Grouse. The data has it from June to January but never from
-# February to May, when it gathers on leks, so its rate is August's instead
-MISSING_ON_LEKS = "Centrocercus urophasianus"
 
 
-def _need_room(cards: list[dict], birds: list[dict], data: _ScoredSpecies, lat, lon, radius_km, year: int) -> list[dict]:
+def _need_room(cards: list[dict], birds: list[dict], data: _ScoredSpecies) -> list[dict]:
     """The birds to say Bird first for: these, {"sci", "common"} each, and the grouse
     on leks and beach nesters among the place's cards that at least 1 checklist in
     50 reports, however far down its list."""
-    def rate(sci: str) -> float:
-        rates, august = data.local_rates, date(year, 8, 12)
-        if sci == MISSING_ON_LEKS and (_local_checklists(lat, lon, radius_km, august) or 0) >= MIN_WEEK_CHECKLISTS:
-            rates = _local_rates_by_scientific_name(lat, lon, radius_km, august, set())
-        return rates.get(sci, {}).get("rate", 0)
-
     known = {b["sci"] for b in birds}
     return birds + [{"sci": sci, "common": c["common_name"]} for c in cards
                     if (sci := c["scientific_name"]) not in known and ethics.needs_most_room(c["common_name"], sci)
-                    and rate(sci) >= NEEDS_ROOM_RATE]
+                    and data.local_rates.get(sci, {}).get("rate", 0) >= NEEDS_ROOM_RATE]
 
 
 def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
@@ -816,7 +841,7 @@ def birds_data_view(request):
     } for card in ranked]
 
     subjects = shoot_subjects(cards)
-    around = lat, lon, round(radius * KM_PER_MILE), target_date.year
+    nests_here = _nests_here(data, lat, lon, round(radius * KM_PER_MILE), target_date.year)
     return JsonResponse({
         "cards":         cards,
         "total_species": len(cards),
@@ -825,7 +850,7 @@ def birds_data_view(request):
         "photo_advice": render_to_string("partials/photo_advice_birds.html", for_birds(subjects)) if cards else "",
         # What those birds need of you at this time of year, as HTML
         "bird_first": render_to_string("partials/bird_first_now.html",
-                                       {"bird_first": ethics.for_birds(_need_room(cards, subjects, data, *around), [target_date], _nests_here(data, *around))}),
+                                       {"bird_first": ethics.for_birds(_need_room(cards, subjects, data), [target_date], nests_here)}),
         # False for trips far from today: ranks then come from past years only
         "uses_recent_sightings": data.uses_recent,
         # Warns when the ranking rests on little data, or the place is outside the lower 48
@@ -1014,14 +1039,14 @@ class _Shared:
             return self._value
 
 
-def _season(local_year, target_date):
+def _season(local_year, names, target_date):
     weeks = local_year()
-    return season_chart(weeks, target_date) if weeks else None
+    return season_chart(weeks, target_date, missing=missing_weeks(names)) if weeks else None
 
 
-def _national_season(national_year, target_date):
+def _national_season(national_year, names, target_date):
     weeks = national_year()
-    return season_chart(weeks, target_date, where="range") if weeks else None
+    return season_chart(weeks, target_date, where="range", missing=missing_weeks(names)) if weeks else None
 
 
 # A trip week where the bird is reported on less than this share of its peak
@@ -1207,14 +1232,14 @@ def species_guide_view(request, scientific_name):
     # Read here: the jobs run in other threads, away from the request's database connection
     wanted = _wanted_birds(request.user, scientific_name) if lat is not None and not sensitive else []
     if lat is not None:
-        jobs["season"] = lambda: _season(local_year, target_date)
+        jobs["season"] = lambda: _season(local_year, names, target_date)
         if not sensitive:
             jobs["squares"] = lambda: _squares(lat, lon, names, nearby_weeks(), extent_km)
             jobs["hotspots"] = lambda: _with_wanted(_hotspots(lat, lon, names, nearby_weeks()["week"], extent_km),
                                                     wanted, nearby_weeks()["week"])
             jobs["weeks"] = nearby_weeks
     else:
-        jobs["national_season"] = lambda: _national_season(national_year, target_date)
+        jobs["national_season"] = lambda: _national_season(national_year, names, target_date)
         if not sensitive and places_available(names):
             jobs["best_places"] = lambda: _best_places(names, date.today())
     jobs["times"] = lambda: _times_of_day(lat, lon, names, local_year if lat is not None else national_year,
@@ -1290,6 +1315,7 @@ def species_migration_view(request, scientific_name):
     search = _search_from(request)
     week = _parse_week(request.GET.get("week"))
     common_name = _ebird_name(scientific_name)
+    missing = missing_weeks([common_name])
     species_url = reverse("birds:species_detail", args=[scientific_name])
     if search:
         start, start_from = iso_week(search["target_date"]), "trip"
@@ -1313,6 +1339,8 @@ def species_migration_view(request, scientific_name):
             "startWeek": start,
             "startFrom": start_from,
             "place": {"lat": search["lat"], "lon": search["lon"], "name": search["display_name"]} if search else None,
+            # Said for a week without reports, for a bird the data leaves out for a season
+            "missing": f"the eBird data has no reports of it from {missing.months}, {missing.why}" if missing else "",
         },
     })
 

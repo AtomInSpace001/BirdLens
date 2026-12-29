@@ -90,7 +90,6 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
     places = [_place(h, birds, shares[h["loc_id"]], lat, lon) for h in hotspots]
     likely = {b["sci"] for b in birds}
     plan_days = _days(days, _shoot_place(here, area, birds, name), birds, lat, lon)
-    around = lat, lon, round(radius * KM_PER_MILE), middle.year
 
     return {
         "wanted": [b for b in birds if b["wanted"]][:WANTED_SHOWN],
@@ -107,7 +106,8 @@ def build_plan(lat: float, lon: float, radius: int, days: list, wanted: dict[str
             "start": photo_advice.START,
             **photo_advice.for_birds(birds),
             "bring": photo_advice.to_bring(birds, [d["weather"] for d in plan_days]),
-            "bird_first": ethics.for_birds(views._need_room(cards, birds, data, *around), days, views._nests_here(data, *around)),
+            "bird_first": ethics.for_birds(views._need_room(cards, birds, data), days,
+                                           views._nests_here(data, lat, lon, round(radius * KM_PER_MILE), middle.year)),
         },
         "total_species": len(cards),
         "data_note": views._data_note(lat, lon, data),
@@ -140,6 +140,7 @@ def _bird(card: dict, data, wanted: bool) -> dict:
         "names": [] if views._is_sensitive(names) else sorted(names),
         "owl": get_field_notes(common, sci)["family"] in views.ROOSTING_FAMILIES,
         "share": percent(local["rate"]) if local.get("rate", 0) >= 0.005 else "",
+        "share_month": local.get("month", ""),   # when it isn't the trip's: views._august_rates
         "rate": local.get("rate") or card["expected_score"],
         # How many times as often as across the US it's reported here
         "times": local["rate"] / everywhere if everywhere and local.get("rate") else None,

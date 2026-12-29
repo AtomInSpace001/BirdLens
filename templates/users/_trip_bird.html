@@ -11,7 +11,7 @@ buttons and the marks.
         <span class="trip-bird-name">{{ b.common }}</span>
     </a>
     <ul class="trip-bird-facts">
-        {% if b.place %}<li><b>{{ b.place.share }}</b> of checklists at {{ b.place.name }}</li>{% elif b.share %}<li><b>{{ b.share }}</b> of checklists around here</li>{% endif %}
+        {% if b.place %}<li><b>{{ b.place.share }}</b> of checklists at {{ b.place.name }}</li>{% elif b.share %}<li><b>{{ b.share }}</b> of checklists around here{% if b.share_month %} in {{ b.share_month }}{% endif %}</li>{% endif %}
         {% if b.time %}<li>Best: {{ b.time }}</li>{% endif %}
         {% if b.special %}<li>{{ b.special }}</li>{% endif %}
         {% if b.seen %}<li>Last seen {{ b.seen }}{% if b.unusual %}, unusual here{% endif %}</li>{% endif %}

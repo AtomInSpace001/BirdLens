@@ -149,13 +149,15 @@ WHERE_WORDS = {
 }
 
 
-def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> dict:
+def season_chart(weeks: list[dict], target_date: date, where: str = "here", missing=None) -> dict:
     """Chart data and a plain summary of a bird's year at a place, or (where
     "range") across its lower-48 range.
 
     weeks: get_local_year's or get_national_season's 52 weeks. Each bar gets
     its share of checklists (rate), the Monday it starts in the trip's year,
-    and whether it rests on too few checklists to show (thin).
+    and whether it rests on too few checklists to show (thin). missing: the
+    weeks the data leaves the bird out of (birds.directory.Missing), which
+    aren't shown either.
     """
     year = target_date.year
     bars = []
@@ -171,7 +173,8 @@ def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> d
             "checklists": checklists,
             "detections": w["detections"],
             "rate": round(w["detections"] / checklists, 4) if checklists else None,
-            "thin": checklists < THIN_WEEK,
+            "thin": checklists < THIN_WEEK or bool(missing and w["wk"] in missing.weeks),
+            "missing": bool(missing and w["wk"] in missing.weeks),
         })
     trip_wk = iso_week(target_date)
     usable = [b for b in bars if not b["thin"]]
@@ -188,6 +191,9 @@ def season_chart(weeks: list[dict], target_date: date, where: str = "here") -> d
         "peak_label": peak["label"] if shape not in ("few", "never") else "",
         # A trip is to a place: across the range there's no trip week to judge
         "trip_note": _trip_note(bars[trip_wk - 1], peak, share) if where == "here" else "",
+        "missing": missing.months if missing else "",
+        "missing_note": (f"The eBird data has no reports of it from {missing.months}, {missing.why}, though it "
+                         "stays all year. Those weeks are left blank.") if missing else "",
     }
 
 
@@ -263,6 +269,8 @@ def _headline(shape, share, bars, peak, year) -> str:
 
 
 def _trip_note(trip_bar: dict, peak: dict | None, share: float) -> str:
+    if trip_bar["missing"]:
+        return "Your trip falls in those weeks, so past years can't say how likely it is."
     if trip_bar["thin"]:
         return "Too few checklists here in your trip's week to say how likely it is."
     if not peak or not peak["rate"]:

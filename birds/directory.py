@@ -47,6 +47,25 @@ SENSITIVE = frozenset({
     "Great Gray Owl", "Northern Hawk Owl", "Spotted Owl", "Gyrfalcon",
     "Gunnison Sage-Grouse", "Lesser Prairie-Chicken",
 })
+
+
+@dataclass(frozen=True)
+class Missing:
+    """Weeks the data has no reports of a bird in, though it stays all year."""
+    weeks: range   # of the data, each pooling four: those with half or more missing
+    months: str
+    why: str
+
+
+# eBird can hide a bird for a season too. The only one missing like this, of 235
+# grouse, owls, raptors and others whose years were checked in December 2026
+MISSING = {"Greater Sage-Grouse": Missing(range(5, 23), "February to May", "when it gathers on leks")}
+
+
+def missing_weeks(names) -> Missing | None:
+    return next((MISSING[name] for name in names if name in MISSING), None)
+
+
 # Birds eBird has since split in two. The data counts both halves under the
 # old name, which RENAMED gives to the other half.
 SPLIT_FROM = {"Western Marsh Wren": "Marsh Wren", "Prairie Willet": "Willet"}

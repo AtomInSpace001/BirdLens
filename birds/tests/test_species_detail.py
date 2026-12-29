@@ -688,6 +688,53 @@ class SpeciesGuideTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(guide["time_of_day"]["headline"], "Mid-morning")
 
 
+class MissingInSpringTests(StubbedSourcesMixin, TestCase):
+    """The data has no Greater Sage-Grouse from February to May: that isn't 0%."""
+    GROUSE = "Centrocercus urophasianus"
+    inat_all = [inat_result(GROUSE, "Greater Sage-Grouse", count=200, taxon_id=1264)]
+    taxonomy = {"Greater Sage-Grouse": GROUSE, "Common Raven": "Corvus corax"}
+    local_checklists = 400
+    local_year = YEAR
+
+    def setUp(self):
+        super().setUp()
+        self.mocks["get_local_rates"].side_effect = lambda lat, lon, km, day: {
+            "Greater Sage-Grouse": {"rate": 0.04 if day.month > 5 else 0.0, "checklists": 340},
+            "Common Raven": {"rate": 0.6, "checklists": 340}}
+
+    def checklists_row(self, day):
+        response = self.client.get(species_url(self.GROUSE), {**SEARCH, "target_date": day})
+        row = next(r for r in response.context["score_parts"]["rows"] if r["label"] == "eBird checklists, past years")
+        return row["detail"]
+
+    def test_in_spring_it_goes_by_august(self):
+        self.assertEqual(self.checklists_row("2027-04-15"),
+                         "4% of 340 reported it in August, as it's missing from the data for your dates")
+        self.assertEqual(self.checklists_row("2027-07-15"), "4% of 340 reported it")
+        # Neither last on the list, by April's 0%, nor first, by iNaturalist alone
+        cards = self.client.get(reverse("birds:birds_data"), {**SEARCH, "target_date": "2027-04-15"}).json()["cards"]
+        self.assertEqual([c["common_name"] for c in cards], ["Common Raven", "Greater Sage-Grouse"])
+        self.assertGreater(cards[1]["expected_score"], 0)
+
+    def test_in_a_thin_place_it_goes_by_the_area_in_august(self):
+        self.mocks["get_local_checklists"].return_value = 10
+        area = {name: {"rate": rate, "checklists": 900, "own_detections": 0, "own_checklists": 10, "area_rate": rate}
+                for name, rate in (("Greater Sage-Grouse", 0.05), ("Common Raven", 0.5))}
+        self.mocks["get_area_rates"].return_value = (40, area, frozenset(area))
+        self.assertEqual(self.checklists_row("2027-04-15"),
+                         "5% of 900 reported it within 40 miles in August, as it's missing from the data for your dates")
+
+    def test_without_augusts_either_the_checklists_dont_count(self):
+        self.mocks["get_local_checklists"].return_value = 10   # and no area
+        self.assertEqual(self.checklists_row("2027-04-15"), "It's missing from the data for your dates")
+
+    def test_the_guide_says_so(self):
+        params = {"common_name": "Greater Sage-Grouse", "lat": "40.73", "lon": "-106.28", "target_date": "2027-04-15"}
+        season = self.client.get(guide_url(self.GROUSE), params).json()["season"]
+        self.assertEqual(season["missing"], "February to May")
+        self.assertIn("Those weeks are left blank", season["missing_note"])
+
+
 class NextWeekDayTests(TestCase):
     """The day a best place's link plans a trip for: its peak week's next Thursday."""
 

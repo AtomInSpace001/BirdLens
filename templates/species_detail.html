@@ -189,6 +189,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     <p class="guide-status waiting" id="season-status">Reading past years' eBird checklists…</p>
     <div id="season-body" hidden>
         <p class="season-summary" id="season-summary"></p>
+        <p class="season-trip" id="season-missing" hidden></p>
         <p class="season-trip" id="season-trip"></p>
         <div class="season-chart-wrap">
             <div class="season-chart" id="season-chart" tabindex="0" role="img" aria-describedby="season-help"></div>
@@ -481,6 +482,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
             document.getElementById("best-weeks-where").textContent = hasPlace ? "here" : "across its US range";
             document.getElementById("best-peak").textContent = season.peak_label
                 ? ", peaking the week of " + season.peak_label.replace(" ", "\u00a0") : "";   // "February 2" stays on one line
+            if (season.missing) document.getElementById("best-peak").textContent += ". The data has no reports from " + season.missing + ".";
             show("best-weeks-row", true);
             any = true;
         }
@@ -529,6 +531,9 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         var trip = document.getElementById("season-trip");
         trip.textContent = season.trip_note;
         trip.hidden = !season.trip_note;
+        var missing = document.getElementById("season-missing");
+        missing.textContent = season.missing_note;
+        missing.hidden = !season.missing_note;
 
         var weeks = season.weeks, peak = season.peak || 0;
         var chart = document.getElementById("season-chart");
@@ -551,7 +556,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
             // Every other month's name hides on phones, where twelve won't fit
             labels += "<span" + (w.month % 2 === 0 ? ' class="m-alt"' : "") + ">" + (w.month !== lastMonth ? MONTHS[w.month - 1].slice(0, 3) : "") + "</span>";
             lastMonth = w.month;
-            rows += "<tr><td>" + esc(w.label) + "</td><td>" + (w.thin ? "too few checklists" : pct(w.rate)) +
+            rows += "<tr><td>" + esc(w.label) + "</td><td>" + (w.missing ? "no data" : w.thin ? "too few checklists" : pct(w.rate)) +
                 "</td><td>" + Number(w.checklists).toLocaleString() + "</td></tr>";
         });
         chart.innerHTML = bars;
@@ -581,7 +586,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
             },
             say: function(i) {
                 var w = weeks[i];
-                tip.textContent = "Week of " + w.label + (w.thin
+                tip.textContent = "Week of " + w.label + (w.missing ? ": no data for this bird" : w.thin
                     ? ": too few checklists to say (" + w.checklists + ")"
                     : ": reported on " + pct(w.rate) + " of " + Number(w.checklists).toLocaleString() + " checklists");
                 tip.hidden = false;
