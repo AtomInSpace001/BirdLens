@@ -692,19 +692,30 @@ document.addEventListener("DOMContentLoaded", function() {
         io.observe(sentinel);
     }
 
+    // The birds LeBird or eBird counts as unusual here, newest first: the first
+    // few, then the rest on asking
+    var UNUSUAL_SHOWN = 5;
     function renderUnusual(visitors) {
         var box = document.getElementById("rare-visitors");
         if (!box || !visitors.length) return;
-        var html = '<h3 class="subheading">Unusual here lately</h3><ul class="unusual-list">';
+        var html = '<h3 class="subheading">Unusual here lately</h3><ul class="unusual-list" id="unusual-list">';
         visitors.forEach(function(v) {
             html += '<li><a class="unusual-item' + (v.photo_url ? " has-photo" : "") + '" href="' + esc(v.detail_url) + '">';
             if (v.photo_url) html += '<img src="' + esc(v.photo_url) + '" alt="" loading="lazy">';
             html += '<span><span class="u-name">' + esc(v.common_name) + '</span>';
-            if (v.last_seen_date) html += '<span class="u-date">Seen ' + esc(v.last_seen_date) + '</span>';
+            if (v.line) {
+                html += '<span class="u-date">' + esc(v.line) +
+                    (v.unconfirmed ? ' <span class="u-unconfirmed">· not yet confirmed</span>' : "") + '</span>';
+            }
             if (v.photo_url && v.photo_credit) html += '<span class="photo-by">Photo ' + esc(v.photo_credit) + '</span>';
             html += '</span></a></li>';
         });
-        box.innerHTML = html + '</ul>';
+        box.innerHTML = html + '</ul>' +
+            '<button type="button" class="link-btn unusual-more" id="unusual-more" aria-expanded="false" aria-controls="unusual-list" hidden></button>';
+        if (visitors.length > UNUSUAL_SHOWN) {
+            LeBirdFx.fold(document.getElementById("unusual-list"), document.getElementById("unusual-more"), UNUSUAL_SHOWN,
+                          { more: "Show " + (visitors.length - UNUSUAL_SHOWN) + " more", less: "Show fewer" });
+        }
         box.hidden = false;
     }
 

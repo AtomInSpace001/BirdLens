@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from birds.utils import inat_taxa
 from birds.views import RADIUS_OPTIONS, _recency_weight
-from core.dates import long_date
+from core.dates import long_date, month_day
 
 from .helpers import (
     PLACE_PROFILE,
@@ -21,6 +21,7 @@ from .helpers import (
     assert_inline_scripts_parse,
     ebird_record,
     inat_result,
+    notable_record,
     run_node,
 )
 
@@ -325,7 +326,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         card = self.card(self.get(), SWAN[0])
         self.assertEqual(set(card), {
             "common_name", "scientific_name", "photo_url", "photo_credit", "expected_score", "last_seen_date",
-            "confidence", "has_historical", "has_recent", "rarity_event",
+            "confidence", "has_historical", "has_recent", "rarity_event", "vagrant", "flagged",
             "category", "photo_appeal", "detail_url",
         })
         self.assertEqual(card["common_name"], "Mute Swan")
@@ -530,10 +531,10 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(data["rare_visitors"], [])
         self.assertEqual(data["photo_advice"], "")
 
-    def test_lists_at_most_five_unusual_visitors(self):
-        extra = [ebird_record(f"Genus species{i}", f"Vagrant {i}") for i in range(8)]
+    def test_lists_at_most_fifteen_unusual_visitors(self):
+        extra = [ebird_record(f"Genus species{i}", f"Vagrant {i}") for i in range(20)]
         self.mocks["fetch_recent_sightings"].return_value = EBIRD + extra
-        self.assertEqual(len(self.get()["rare_visitors"]), 5)
+        self.assertEqual(len(self.get()["rare_visitors"]), 15)
 
     def test_old_sightings_still_format_their_date(self):
         old = date.today() - timedelta(days=10)
@@ -549,6 +550,7 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         data = self.get(target_date=days_from_today(60))
         self.assertIs(data["uses_recent_sightings"], False)
         self.mocks["fetch_recent_sightings"].assert_not_called()
+        self.mocks["fetch_notable_sightings"].assert_not_called()
         self.assertEqual(data["rare_visitors"], [])
         names = {c["scientific_name"] for c in data["cards"]}
         self.assertNotIn(BUNTING[0], names)  # known only from this week's sightings
@@ -558,6 +560,151 @@ class SpeciesApiTests(StubbedSourcesMixin, TestCase):
         scores = {c["scientific_name"]: c["expected_score"] for c in self.get(target_date=days_from_today(60))["cards"]}
         self.assertEqual(max(scores, key=scores.get), SWAN[0])  # most iNaturalist records
         self.assertEqual(scores[SWAN[0]], 1.0)
+
+
+class NotableBirdsTests(StubbedSourcesMixin, TestCase):
+    """eBird's notable birds join "Unusual here lately"."""
+    url = reverse("birds:birds_data")
+    ebird_records = EBIRD
+    inat_all = INAT_ALL
+    inat_season = INAT_SEASON
+
+    def get(self):
+        response = self.client.get(self.url, {**PLACE, "radius": "5", "target_date": TODAY.isoformat()})
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def card(self, data, sci):
+        return next(c for c in data["cards"] if c["scientific_name"] == sci)
+
+    def unusual(self, data, sci):
+        return next(v for v in data["rare_visitors"] if v["scientific_name"] == sci)
+
+    def bird_page(self, sci):
+        return self.client.get(reverse("birds:species_detail", args=[sci]),
+                               {**PLACE, "radius": "5", "target_date": TODAY.isoformat()})
+
+    def test_asks_ebird_for_its_notable_birds_around_the_search(self):
+        self.get()
+        self.assertEqual(self.mocks["fetch_notable_sightings"].call_args.args, (38.935, -74.906, 8))
+
+    def test_a_notable_bird_is_unusual_here_even_with_a_history(self):
+        # Cooper's Hawk has iNaturalist records here, and seen 8 days ago LeBird's own check passes it
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record(*HAWK, days_ago=8)]
+        data = self.get()
+        hawk = self.card(data, HAWK[0])
+        self.assertTrue(hawk["has_recent"])        # a report waiting for review counts as a sighting
+        self.assertTrue(hawk["rarity_event"])      # so its tile says "Unusual here"
+        self.assertFalse(hawk["vagrant"])
+        self.assertEqual(hawk["last_seen_date"], long_date(TODAY - timedelta(days=8)))
+        row = self.unusual(data, HAWK[0])
+        self.assertEqual(row["line"], f"Seen {month_day(TODAY - timedelta(days=8))} at Higbee Beach WMA, 2 birds")
+        self.assertIs(row["unconfirmed"], True)
+        self.assertNotIn("notable", hawk)          # the report stays on the server
+
+    def test_one_bird_and_a_report_without_a_number(self):
+        self.mocks["fetch_notable_sightings"].return_value = [
+            notable_record(*HAWK, how_many=1, reviewed=True, valid=True),
+            notable_record("Strix varia", "Barred Owl", how_many=None),
+        ]
+        data = self.get()
+        self.assertEqual(self.unusual(data, HAWK[0])["line"], f"Seen {month_day(TODAY)} at Higbee Beach WMA, 1 bird")
+        self.assertIs(self.unusual(data, HAWK[0])["unconfirmed"], False)
+        self.assertEqual(self.unusual(data, "Strix varia")["line"], f"Seen {month_day(TODAY)} at Higbee Beach WMA")
+
+    def test_reports_ebirds_reviewers_turned_down_are_left_out(self):
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record(*HAWK, reviewed=True, valid=False)]
+        data = self.get()
+        hawk = self.card(data, HAWK[0])
+        self.assertFalse(hawk["has_recent"] or hawk["rarity_event"])
+        self.assertNotIn(HAWK[0], [v["scientific_name"] for v in data["rare_visitors"]])
+
+    def test_a_private_place_is_left_out(self):
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record(*HAWK, loc="12 Elm St", private=True)]
+        self.assertEqual(self.unusual(self.get(), HAWK[0])["line"], f"Seen {month_day(TODAY)}, 2 birds")
+        page = self.bird_page(HAWK[0])
+        self.assertNotContains(page, "Elm St")
+        self.assertContains(page, "eBird lists it as notable here: a report of 2 on")
+
+    def test_the_birds_ebird_hides_keep_their_place_hidden(self):
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record("Strix nebulosa", "Great Gray Owl")]
+        row = self.unusual(self.get(), "Strix nebulosa")
+        self.assertEqual(row["line"], f"Seen {month_day(TODAY)}, 2 birds")
+
+    def test_a_regular_bird_ebird_flags_isnt_called_unusual(self):
+        # Mallards are on 40% of checklists here: eBird flagged the size of the flock
+        self.mocks["get_local_rates"].return_value = {"Mallard": {"rate": 0.4, "checklists": 120}}
+        self.mocks["get_taxonomy"].return_value = {"Mallard": MALLARD[0]}
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record(*MALLARD, how_many=1300, days_ago=1)]
+        data = self.get()
+        mallard = self.card(data, MALLARD[0])
+        self.assertFalse(mallard["rarity_event"])
+        self.assertTrue(mallard["flagged"])
+        day = month_day(TODAY - timedelta(days=1))
+        self.assertEqual(self.unusual(data, MALLARD[0])["line"], f"eBird flagged a report of 1,300 on {day} at Higbee Beach WMA")
+        page = self.bird_page(MALLARD[0])
+        self.assertNotContains(page, "Unusual here.")
+        self.assertContains(page, f"eBird flagged a report of 1,300 at Higbee Beach WMA on {day} as notable, "
+                                  "not yet confirmed by its reviewers.")
+
+    def test_a_regular_birds_rare_form_is_named(self):
+        self.mocks["get_local_rates"].return_value = {"Mallard": {"rate": 0.4, "checklists": 120}}
+        self.mocks["get_taxonomy"].return_value = {"Mallard": MALLARD[0]}
+        self.mocks["fetch_notable_sightings"].return_value = [
+            notable_record("Anas platyrhynchos [domestic type]", "Mallard (Domestic type)", how_many=1)]
+        self.assertEqual(self.unusual(self.get(), MALLARD[0])["line"],
+                         f"eBird flagged a report of Mallard (Domestic type) on {month_day(TODAY)} at Higbee Beach WMA")
+
+    def test_a_bird_page_names_the_report(self):
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record(*HAWK, days_ago=8, reviewed=True, valid=True)]
+        page = self.bird_page(HAWK[0])
+        day = month_day(TODAY - timedelta(days=8))
+        self.assertContains(page, f"Unusual here. eBird lists it as notable here: a report of 2 at Higbee Beach WMA on {day}, "
+                                  "confirmed by its reviewers.")
+        self.assertNotContains(page, "may be a vagrant")   # it has a history here
+        # A vagrant eBird lists too gets both
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record(*BUNTING)]
+        cache.clear()
+        page = self.bird_page(BUNTING[0])
+        self.assertContains(page, "may be a vagrant passing through. eBird lists it as notable here")
+
+    def test_hybrids_and_genus_reports_are_left_to_ebirds_list(self):
+        # Under these names they have no history here, however common the birds are
+        gull, gulls = "Larus occidentalis x glaucescens", "Larus sp."
+        self.mocks["fetch_recent_sightings"].return_value = EBIRD + [
+            ebird_record(gull, "Western x Glaucous-winged Gull (hybrid)"), ebird_record(gulls, "gull sp.")]
+        data = self.get()
+        self.assertFalse(self.card(data, gull)["rarity_event"] or self.card(data, gulls)["rarity_event"])
+        self.assertEqual([v["scientific_name"] for v in data["rare_visitors"]], [BUNTING[0]])
+        # eBird's list still names one it finds notable
+        self.mocks["fetch_notable_sightings"].return_value = [notable_record("Mareca penelope x americana", "Eurasian x American Wigeon (hybrid)")]
+        cache.clear()
+        self.assertIn("Mareca penelope x americana", [v["scientific_name"] for v in self.get()["rare_visitors"]])
+
+    def test_the_latest_report_of_each_bird_counts_and_the_newest_come_first(self):
+        self.mocks["fetch_notable_sightings"].return_value = [
+            notable_record(*HAWK, days_ago=6, loc="Old place"),
+            notable_record(*HAWK, days_ago=4, loc="Cape May Point"),
+            notable_record("Strix varia", "Barred Owl", days_ago=5),
+        ]
+        rows = self.get()["rare_visitors"]
+        # The Painted Bunting, unusual by LeBird's own check, was seen today
+        self.assertEqual([r["scientific_name"] for r in rows], [BUNTING[0], HAWK[0], "Strix varia"])
+        self.assertIn("Cape May Point", rows[1]["line"])
+        self.assertEqual(rows[0]["line"], f"Seen {month_day(TODAY)}")
+        self.assertIs(rows[0]["unconfirmed"], False)
+
+    def test_a_failed_notable_call_leaves_the_list_and_isnt_cached(self):
+        self.mocks["fetch_notable_sightings"].side_effect = OSError("eBird down")
+        data = self.get()
+        self.assertEqual([v["scientific_name"] for v in data["rare_visitors"]], [BUNTING[0]])
+        self.get()
+        self.assertEqual(self.mocks["fetch_notable_sightings"].call_count, 2)
+        self.mocks["fetch_notable_sightings"].side_effect = None
+        self.mocks["fetch_notable_sightings"].return_value = []
+        self.get()
+        self.get()
+        self.assertEqual(self.mocks["fetch_notable_sightings"].call_count, 3)   # cached once it worked
 
 
 class RecencyWeightTests(TestCase):

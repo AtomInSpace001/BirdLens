@@ -3,7 +3,7 @@ import re
 import threading
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -63,8 +63,11 @@ from sightings.services.best_places import CLOSED, MIN_APART_KM, get_best_places
 from sightings.services.ebird import (
     compute_recent_score,
     ebird_key,
+    fetch_notable_sightings,
     fetch_recent_sightings,
     get_ebird_metadata,
+    get_notable,
+    not_turned_down,
 )
 from sightings.services.inaturalist import (
     add_usable_photos,
@@ -127,6 +130,12 @@ RECENT_NO_WEIGHT_DAYS = 28
 # the list doesn't repeat every lookup the list just made.
 SCORES_CACHE_SECONDS = 15 * 60
 NO_PHOTOS_CACHE_SECONDS = 2 * 60   # while some birds' photos couldn't be looked up
+EBIRD_WAIT = 20                    # seconds for eBird's recent and notable sightings, asked together
+
+# eBird flags a report of a bird this common here (this share of checklists at
+# this time of year) for something else, such as a big count: it isn't unusual
+REGULAR_RATE = 0.10
+UNUSUAL_MOST = 15                  # birds in "Unusual here lately"
 
 
 def _place_from(request) -> tuple[float, float] | None:
@@ -341,6 +350,7 @@ class _ScoredSpecies:
     # Too few checklists here at this time of year: how far around it also counted, and how many
     area_miles: int | None = None
     area_checklists: int = 0
+    notable: dict = field(default_factory=dict)   # scientific name -> its latest notable report (get_notable)
 
 
 # Below this and MIN_WEEK_CHECKLISTS, a place has too few records to rank birds with any confidence
@@ -453,7 +463,7 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
     is always the same on both. Results are cached for SCORES_CACHE_SECONDS
     unless a source failed, so a failure isn't remembered.
     """
-    cache_key = f"species-scores:{lat:.4f}:{lon:.4f}:{radius_km}:{target_date.isoformat()}"
+    cache_key = f"species-scores-2:{lat:.4f}:{lon:.4f}:{radius_km}:{target_date.isoformat()}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -462,10 +472,15 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
     uses_recent = recency_weight > 0
     complete = True
 
-    try:
-        ebird_records = fetch_recent_sightings(lat, lon, radius_km) if uses_recent else []
-    except Exception:
-        ebird_records, complete = [], False
+    ebird_records, notable_records = [], []
+    if uses_recent:
+        found = run_all({"recent": lambda: fetch_recent_sightings(lat, lon, radius_km),
+                         "notable": lambda: fetch_notable_sightings(lat, lon, radius_km)}, timeout=EBIRD_WAIT)
+        complete = found["recent"] is not None and found["notable"] is not None
+        # Notable reports waiting for eBird's reviewers aren't among the recent
+        # sightings: they count as sightings too, so every notable bird is listed
+        ebird_records = (found["recent"] or []) + not_turned_down(found["notable"] or [])
+        notable_records = found["notable"] or []
 
     try:
         inat_all, inat_season = fetch_species_counts(lat, lon, radius_km, target_date=target_date)
@@ -502,6 +517,7 @@ def _score_species(lat, lon, radius_km, target_date) -> _ScoredSpecies:
         area_checklists=area_checklists,
         inat_records=sum(r.get("count", 0) for r in inat_all),
         uses_recent=uses_recent,
+        notable=get_notable(notable_records),
     )
     if complete:
         cache.set(cache_key, result, SCORES_CACHE_SECONDS if has_photos else NO_PHOTOS_CACHE_SECONDS)
@@ -518,7 +534,13 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         ebird_info.get("common_name") or inat_info.get("common_name")
         or local.get("common_name") or sci_name
     )
-    rarity = scores.get("rarity_event", False)
+    # Little or no history here, yet seen lately. Not for hybrids and birds named
+    # only to their genus ("Larus sp."), which have little history under those
+    # names however common they are: eBird's notable list judges those
+    vagrant = scores.get("rarity_event", False) and _one_species(sci_name)
+    notable = data.notable.get(sci_name)
+    flagged = bool(notable) and local.get("rate", 0) >= REGULAR_RATE
+    rarity = vagrant or (bool(notable) and not flagged)
     return {
         "scientific_name": sci_name,
         "common_name": common_name,
@@ -531,10 +553,78 @@ def _species_card(sci_name: str, data: _ScoredSpecies) -> dict:
         # Past years: iNaturalist records or local eBird checklists (2010-2025)
         "has_historical": scores.get("baseline", 0) > 0 or scores.get("local_rate", 0) > 0,
         "has_recent": scores.get("recent", 0) > 0,
-        "rarity_event": rarity,
+        "rarity_event": rarity,           # unusual here: LeBird's own check, or eBird's notable list
+        "vagrant": vagrant,
+        "notable": notable,               # its latest report on eBird's notable list, or None
+        "flagged": flagged,               # a regular bird here eBird flagged a report of anyway
         "category": get_species_category(common_name, sci_name),
         "photo_appeal": get_photo_appeal(common_name, inat_info.get("local_count", 0), rarity),
     }
+
+
+def _one_species(sci_name: str) -> bool:
+    """Not a hybrid ("Larus occidentalis x glaucescens"), and not one of two
+    birds ("Larus occidentalis/glaucescens") or a genus ("Larus sp.")."""
+    return " x " not in sci_name and "/" not in sci_name and not sci_name.endswith(" sp.")
+
+
+def _notable_place(card: dict) -> str:
+    """Where its notable report was made, unless the bird is one eBird hides."""
+    return "" if card["common_name"] in SENSITIVE else card["notable"]["place"]
+
+
+def _flagged_what(notable: dict) -> str:
+    """What eBird flagged in a regular bird's report: its form, when the report
+    names one ("Spotted Towhee (maculatus Group)"), else its number."""
+    if "(" in notable["common_name"]:
+        return f"a report of {notable['common_name']}"
+    return f"a report of {notable['count']:,}" if notable["count"] else "a report"
+
+
+def _unusual_line(card: dict) -> str:
+    """Its line in "Unusual here lately": "Seen December 26 at Marymoor Park, 2 birds"."""
+    notable = card["notable"]
+    if not notable:
+        return f"Seen {month_day(card['last_seen_date'])}" if card["last_seen_date"] else ""
+    place, count = _notable_place(card), notable["count"]
+    where = f" at {place}" if place else ""
+    if card["flagged"]:
+        return f"eBird flagged {_flagged_what(notable)} on {month_day(notable['day'])}{where}"
+    return f"Seen {month_day(notable['day'])}{where}" + (f", {_plural(count, 'bird')}" if count else "")
+
+
+def _notable_note(card: dict) -> str:
+    """What a bird's page says of its notable report, or ""."""
+    notable = card.get("notable")
+    if not notable:
+        return ""
+    place, count = _notable_place(card), notable["count"]
+    where = f" at {place}" if place else ""
+    checked = "confirmed by its reviewers" if notable["confirmed"] else "not yet confirmed by its reviewers"
+    if card["flagged"]:
+        return f"eBird flagged {_flagged_what(notable)}{where} on {month_day(notable['day'])} as notable, {checked}."
+    report = f"a report of {count:,}" if count else "a report"
+    return f"eBird lists it as notable here: {report}{where} on {month_day(notable['day'])}, {checked}."
+
+
+def _unusual_here(cards: list[dict], query: str) -> list[dict]:
+    """Unusual here lately: the birds LeBird or eBird counts as unusual here,
+    and regular birds eBird flagged a report of, the newest first."""
+    rows = []
+    for card in cards:
+        notable = card["notable"]
+        if not notable and not (card["rarity_event"] and card["has_recent"]):
+            continue
+        day = notable["day"] if notable else card["last_seen_date"]
+        rows.append((day or date.min, {
+            **{key: card[key] for key in ("common_name", "scientific_name", "photo_url", "photo_credit")},
+            "photo_url": card["photo_url"] or "",
+            "line": _unusual_line(card),
+            "unconfirmed": bool(notable) and not notable["confirmed"],
+            "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
+        }))
+    rows.sort(key=lambda row: row[0], reverse=True)   # stable: on the same day, the likeliest first
+    return [row for _, row in rows[:UNUSUAL_MOST]]
 
 
 def _ranked_cards(data: _ScoredSpecies) -> list[dict]:
@@ -650,22 +740,18 @@ def birds_data_view(request):
         "lat": lat, "lon": lon, "display_name": request.GET.get("display_name", ""),
         "radius": radius, "target_date": target_date,
     })
+    ranked = _ranked_cards(data)
     cards = [{
-        **card,
+        **{key: value for key, value in card.items() if key != "notable"},
         "photo_url": card["photo_url"] or "",
         "last_seen_date": long_date(card["last_seen_date"]) if card["last_seen_date"] else "",
         "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
-    } for card in _ranked_cards(data)]
-    rare_visitors = [
-        {key: card[key] for key in ("common_name", "scientific_name", "photo_url", "photo_credit", "last_seen_date",
-                                    "detail_url")}
-        for card in cards if card["rarity_event"] and card["has_recent"]
-    ]
+    } for card in ranked]
 
     return JsonResponse({
         "cards":         cards,
         "total_species": len(cards),
-        "rare_visitors": rare_visitors[:5],
+        "rare_visitors": _unusual_here(ranked, query),
         # How to photograph the kinds of birds likely here, as HTML
         "photo_advice": render_to_string("partials/photo_advice_birds.html", for_birds(shoot_subjects(cards)))
                         if cards else "",
@@ -719,6 +805,7 @@ def species_detail_view(request, scientific_name):
 
         context.update({
             **card,
+            "notable_note": _notable_note(card),
             "taxon_id": inat_info.get("taxon_id"),
             "wikipedia_url": inat_info.get("wikipedia_url", ""),
             "score_parts": _score_parts(scores, card, inat_info, data, lat, lon, radius_km, target_date) if scores else None,

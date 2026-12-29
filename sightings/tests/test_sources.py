@@ -10,10 +10,13 @@ from core.lookups import FAILURE_BACKOFF_SECONDS, HEADERS
 from core.testing import fake_response
 from sightings.services import taxonomy
 from sightings.services.ebird import (
+    EBIRD_NOTABLE_URL,
     EBIRD_URL,
     compute_recent_score,
+    fetch_notable_sightings,
     fetch_recent_sightings,
     get_ebird_metadata,
+    get_notable,
 )
 from sightings.services.inaturalist import (
     INAT_SPECIES_COUNTS_URL,
@@ -82,6 +85,52 @@ class EbirdTests(SimpleTestCase):
         get.return_value = fake_response(error=requests.HTTPError("401 Unauthorized"))
         with self.assertRaises(requests.HTTPError):
             fetch_recent_sightings(38.9, -74.9)
+
+
+def notable(sci, days_ago, hour="08:00", loc="Marymoor Park", count=2, reviewed=False, valid=False, private=False):
+    seen = date.today() - timedelta(days=days_ago)
+    record = {"sciName": sci, "comName": "Bird", "obsDt": f"{seen.isoformat()} {hour}", "locName": loc,
+              "obsReviewed": reviewed, "obsValid": valid, "locationPrivate": private}
+    if count is not None:
+        record["howMany"] = count
+    return record
+
+
+class NotableTests(SimpleTestCase):
+    def test_keeps_each_birds_latest_report(self):
+        found = get_notable([notable("A a", 3, loc="Old"), notable("A a", 1, loc="New"), notable("B b", 2)])
+        self.assertEqual(found["A a"], {"common_name": "Bird", "day": date.today() - timedelta(days=1),
+                                        "place": "New", "count": 2, "confirmed": False})
+        self.assertEqual(set(found), {"A a", "B b"})
+
+    def test_on_the_same_day_a_later_report_then_a_confirmed_one(self):
+        later = get_notable([notable("A a", 0, hour="07:00", loc="Early"), notable("A a", 0, hour="09:00", loc="Late")])
+        self.assertEqual(later["A a"]["place"], "Late")
+        tie = get_notable([notable("A a", 0, loc="Waiting"), notable("A a", 0, loc="Accepted", reviewed=True, valid=True)])
+        self.assertEqual((tie["A a"]["place"], tie["A a"]["confirmed"]), ("Accepted", True))
+
+    def test_leaves_out_reports_its_reviewers_turned_down(self):
+        found = get_notable([notable("A a", 0, reviewed=True, valid=False), notable("A a", 5, loc="Earlier")])
+        self.assertEqual(found["A a"]["place"], "Earlier")
+        self.assertEqual(get_notable([notable("B b", 0, reviewed=True, valid=False)]), {})
+
+    def test_private_places_counts_and_subspecies(self):
+        found = get_notable([notable("Junco hyemalis [oreganus Group]", 0, private=True, count=None),
+                             notable("C c", 0, loc="  Marymoor   Park "), {"sciName": "D d", "obsDt": "soon"}])
+        self.assertEqual((found["Junco hyemalis"]["place"], found["Junco hyemalis"]["count"]), ("", None))
+        self.assertEqual(found["C c"]["place"], "Marymoor Park")
+        self.assertNotIn("D d", found)
+
+    @override_settings(EBIRD_API_KEY="test-key")
+    @mock.patch("core.lookups.requests.get")
+    def test_fetch_asks_for_the_search_area_over_two_weeks(self, get):
+        get.return_value = fake_response([notable("A a", 0)])
+        self.assertEqual(len(fetch_notable_sightings(38.9, -74.9, 121)), 1)
+        args, kwargs = get.call_args
+        self.assertEqual(args, (EBIRD_NOTABLE_URL,))
+        self.assertEqual(kwargs["headers"], {**HEADERS, "X-eBirdApiToken": "test-key"})
+        self.assertEqual((kwargs["params"]["dist"], kwargs["params"]["back"]), (50, 14))
+        self.assertNotIn("detail", kwargs["params"])   # the simple answer: no observers' names
 
 
 def taxon_result(name, count, common="", photo=None):

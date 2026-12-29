@@ -60,9 +60,11 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 
         {% if rarity_event and has_recent %}
         <p class="note-unusual">
-            Unusual here. This species has little or no history at this location but was
-            reported recently, so it may be a vagrant passing through.
+            Unusual here.{% if vagrant %} This species has little or no history at this location but was
+            reported recently, so it may be a vagrant passing through.{% endif %}{% if notable_note %} {{ notable_note }}{% endif %}
         </p>
+        {% elif notable_note %}
+        <p class="note-flagged">{{ notable_note }}</p>
         {% endif %}
 
         <dl class="species-facts">

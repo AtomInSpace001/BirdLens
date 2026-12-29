@@ -7,6 +7,7 @@ from django.conf import settings
 from core.lookups import ask
 
 EBIRD_URL = "https://api.ebird.org/v2/data/obs/geo/recent"
+EBIRD_NOTABLE_URL = f"{EBIRD_URL}/notable"
 
 # eBird uses bracket notation for subspecies groups returned by the API, e.g.
 #   "Junco hyemalis [oreganus Group]"  →  "Junco hyemalis"
@@ -40,6 +41,61 @@ def fetch_recent_sightings(lat: float, lon: float, radius_km: int = 25) -> list[
         "fmt": "json",
     }
     return ask(EBIRD_URL, params=params, headers=ebird_key(), timeout=15).json()
+
+
+def fetch_notable_sightings(lat: float, lon: float, radius_km: int = 25) -> list[dict]:
+    """
+    eBird's notable reports within radius_km (at most EBIRD_MAX_DIST_KM) over
+    the last 14 days: birds rare here at this time of year, or rare in that
+    number, by eBird's own checks. Unlike fetch_recent_sightings it has a
+    record for every report, and it includes reports eBird's reviewers
+    haven't checked yet. Raises requests.RequestException on failure.
+    """
+    params = {
+        "lat": lat,
+        "lng": lon,
+        "back": 14,
+        "dist": min(radius_km, EBIRD_MAX_DIST_KM),
+        "maxResults": 1000,
+        "fmt": "json",
+    }
+    return ask(EBIRD_NOTABLE_URL, params=params, headers=ebird_key(), timeout=15).json()
+
+
+def not_turned_down(records: list[dict]) -> list[dict]:
+    """The notable reports eBird's reviewers haven't turned down: those they
+    accepted (obsValid) and those still waiting for them (not obsReviewed)."""
+    return [r for r in records if r.get("obsValid") or not r.get("obsReviewed")]
+
+
+def get_notable(records: list[dict]) -> dict[str, dict]:
+    """
+    Each bird's latest notable report, leaving out those eBird's reviewers
+    turned down: {scientific name: {"common_name", "day", "place", "count",
+    "confirmed"}}. place is "" where eBird marks the place private, often
+    someone's home; count is None for a report without a number.
+    """
+    latest: dict[str, tuple] = {}
+    for record in not_turned_down(records):
+        sci_name = _BRACKET_RE.sub("", record.get("sciName", "")).strip()
+        stamp = record.get("obsDt", "")
+        try:
+            day = date.fromisoformat(stamp[:10])
+        except ValueError:
+            continue
+        confirmed = bool(record.get("obsValid"))
+        order = (stamp, confirmed)   # the latest; on a tie, one that's confirmed
+        if not sci_name or (sci_name in latest and latest[sci_name][0] >= order):
+            continue
+        count = record.get("howMany")
+        latest[sci_name] = (order, {
+            "common_name": record.get("comName", ""),
+            "day": day,
+            "place": "" if record.get("locationPrivate") else " ".join(str(record.get("locName") or "").split()),
+            "count": count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else None,
+            "confirmed": confirmed,
+        })
+    return {sci_name: info for sci_name, (_, info) in latest.items()}
 
 
 def compute_recent_score(records: list[dict]) -> dict[str, float]:

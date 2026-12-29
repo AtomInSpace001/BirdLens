@@ -28,6 +28,18 @@ def ebird_record(sci, common, days_ago=0, loc="Cape May Point State Park", how_m
     }
 
 
+def notable_record(sci, common, days_ago=0, loc="Higbee Beach WMA", how_many=2, reviewed=False, valid=False,
+                   private=False, hour="08:30"):
+    """One record shaped like eBird's /data/obs/geo/recent/notable response:
+    by default a report eBird's reviewers haven't checked yet."""
+    seen = date.today() - timedelta(days=days_ago)
+    record = {"sciName": sci, "comName": common, "obsDt": f"{seen.isoformat()} {hour}", "locName": loc,
+              "obsReviewed": reviewed, "obsValid": valid, "locationPrivate": private, "speciesCode": "code"}
+    if how_many is not None:
+        record["howMany"] = how_many
+    return record
+
+
 def inat_result(sci, common, count, taxon_id=1):
     """One result shaped like iNaturalist's /observations/species_counts response."""
     return {
@@ -105,6 +117,7 @@ class StubbedSourcesMixin:
     """
 
     ebird_records: list = []
+    notable_records: list = []     # eBird's notable reports
     inat_all: list = []
     inat_season: list = []
     local_rates: dict = {}
@@ -137,6 +150,7 @@ class StubbedSourcesMixin:
         self.addCleanup(cache.clear)
         stubs = {
             "fetch_recent_sightings": {"return_value": list(self.ebird_records)},
+            "fetch_notable_sightings": {"return_value": list(self.notable_records)},
             "add_usable_photos": {"return_value": True},   # iNat photos for birds whose main one has no licence
             "fetch_species_counts": {"return_value": (list(self.inat_all), list(self.inat_season))},
             "get_local_rates": {"return_value": dict(self.local_rates)},
