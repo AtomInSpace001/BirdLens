@@ -39,6 +39,7 @@ from django.core.servers.basehttp import WSGIServer
 from django.test.testcases import LiveServerThread, QuietWSGIRequestHandler
 from django.urls import reverse
 
+from birds.models import QuizClue, QuizMixUp
 from users.models import Trip, UserBird
 from users.tests.test_accounts import make_user
 from users.tests.test_trip_page import plan
@@ -576,6 +577,13 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         first = page.locator(".study-bird >> nth=0")
         if "is-missed" not in (first.get_attribute("class") or "") or not first.locator(".study-photos img").count():
             problems.append("The study list doesn't start with a bird missed, with its photos")
+        # The totals have the answers so far, one for each photo however often it came up
+        self.settle(page)
+        totals = {c.page: c.asked for c in QuizClue.objects.filter(kind="sight")}
+        if not totals or set(totals.values()) != {1} or not QuizMixUp.objects.exists():
+            problems.append(f"After the round the totals have {totals}, and {QuizMixUp.objects.count()} mix-ups")
+        QuizClue.objects.all().delete()
+        QuizMixUp.objects.all().delete()
         kept = page.evaluate("""() => Object.keys(JSON.parse(localStorage.getItem("lebird-sight-memory")) || {}).length""")
         if kept != 4:
             problems.append(f"The browser remembers {kept} birds, not the 4 asked about")

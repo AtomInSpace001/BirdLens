@@ -169,7 +169,6 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
         }
         return a;
     }
-    function any(list) { return list[Math.floor(Math.random() * list.length)]; }
     function remembered(key, fallback) {
         try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
     }
@@ -203,24 +202,25 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
         return birds.filter(function(b) { return LeBirdQuiz.isLearning(known[b.scientific_name], now); });
     }
 
-    // Wrong answers, the hardest first, as they're the most useful to learn apart: by sight
-    // the birds of the place it's easily taken for (only their names are needed, so some may
-    // not be in the quiz), then birds of the same kind, then any others
+    // Wrong answers, the hardest first, as they're the most useful to learn apart: the birds of
+    // the place it's easily taken for (only their names are needed, so some may not be in the
+    // quiz), then birds of the same kind, then any others
     function choicesFor(bird) {
-        var near = bird.look_alikes || [];
-        var others = shuffle(birds.filter(function(b) { return b !== bird && near.indexOf(b.common_name) < 0; }));
+        var near = bird.mix_ups || [], nearNames = near.map(function(b) { return b.scientific_name; });
+        var others = shuffle(birds.filter(function(b) { return b !== bird && nearNames.indexOf(b.scientific_name) < 0; }));
         var kin = others.filter(function(b) { return b.category === bird.category; });
         var strangers = others.filter(function(b) { return b.category !== bird.category; });
-        var wrong = shuffle(near.map(function(name) { return { common_name: name }; })).concat(kin, strangers);
+        var wrong = shuffle(near).concat(kin, strangers);
         return shuffle([bird].concat(wrong.slice(0, CHOICES - 1)));
     }
 
     // A question: its bird, one of its recordings or photos not yet used this round if it has one,
     // and the answers
     function nextQuestion() {
-        var next = LeBirdQuiz.pick(birds, memory.all(), asked, Date.now(), Math.random), all = clues(next.bird);
+        var now = Date.now(), known = memory.all();
+        var next = LeBirdQuiz.pick(birds, known, asked, now, Math.random), all = clues(next.bird);
         var fresh = all.filter(function(c) { return used.indexOf(c) < 0; });
-        var clue = any(fresh.length ? fresh : all);
+        var clue = LeBirdQuiz.clue(fresh.length ? fresh : all, LeBirdQuiz.level(known[next.bird.scientific_name], now), Math.random);
         used.push(clue);
         var q = { bird: next.bird, back: next.back, clue: clue, choices: choicesFor(next.bird) };
         asked.push(q);
@@ -309,9 +309,25 @@ LeBird.backLink(document.getElementById("back-link"), function(path) {
         });
     }
 
+    // Their first answer to a photo or recording goes into LeBird's totals, without saying whose,
+    // to learn which questions are hard or unclear (birds/quiz_scores.py)
+    function tell(q, picked) {
+        if (!q.clue.key || !q.clue.page) return;
+        try { if (!LeBirdQuiz.firstTime(localStorage, "lebird-quiz-counted", q.clue.key)) return; } catch (e) { return; }
+        fetch("{% url 'birds:quiz_answer' %}", {
+            method: "POST", credentials: "same-origin", keepalive: true,
+            headers: { "Content-Type": "application/json", "X-CSRFToken": "{{ csrf_token }}" },
+            body: JSON.stringify({ kind: SIGHT ? "sight" : "sounds", bird: q.bird.scientific_name, page: q.clue.page,
+                                   key: q.clue.key, picked: picked.scientific_name,
+                                   others: q.choices.filter(function(b) { return b !== q.bird; })
+                                       .map(function(b) { return b.scientific_name; }) })
+        }).catch(function() {});   // the quiz goes on without it
+    }
+
     function answer(i) {
         var q = asked[asked.length - 1], picked = q.choices[i], ok = picked === q.bird;
         cue(ok);
+        tell(q, picked);
         q.ok = ok;
         answered++;
         if (ok) right++;

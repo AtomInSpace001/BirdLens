@@ -107,6 +107,13 @@ Each bird has up to three recordings. Its page plays the clearest, with a button
 - **Limits**, per account (or per address when signed out) and hour: 600 runs of the server's models (`PHOTO_ID_HOURLY_LIMIT`; one photo takes two, one to find the bird and one to identify it, and a folder sorted by the server one a photo), and 5,000 photo summaries from the sort page (`PHOTO_ID_RANK_HOURLY_LIMIT`).
 - **In the browser:** the sort page runs the models with [ONNX Runtime Web](https://onnxruntime.ai/) 1.31.1 (Microsoft, MIT licence), in [static/vendor/onnxruntime-web-1.31.1/](static/vendor/onnxruntime-web-1.31.1/) without its source map. Each browser downloads the models once from `/photo-id/model/` (about 230 MB) and keeps them. The downloads are marked immutable, so a CDN or caching proxy in front of LeBird can serve them from its cache.
 
+## Quiz scores
+Sound ID and Sight ID learn from everyone's answers which questions are hard ([birds/quiz_scores.py](birds/quiz_scores.py)).
+
+- **What's kept:** totals only. For each photo or recording, how often it was asked about and named right; for each pair of birds, how often one was offered and picked for the other. Nothing says who answered. A browser sends its first answer to each question, as after that it's memory of the picture.
+- **What it changes:** a photo or recording with a quarter or fewer right in 30 answers is left out, unless it's all a bird has. It's more likely unclear, or the wrong bird, than hard. People get a bird's easier ones while they're learning it and its harder ones once they know it. The birds it's really taken for become its wrong answers.
+- **Seeing it:** the admin site's Quiz clues and Quiz mix-ups, by share right or share picked. Deleting a row starts its count again.
+
 ## Look-alikes
 [birds/data/look_alikes.json](birds/data/look_alikes.json) lists the birds nearest each US bird in looks. It feeds the bird pages' Look-alikes, and the wrong answers in Sight ID, the photo quiz.
 

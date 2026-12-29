@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import threading
@@ -19,11 +20,11 @@ from django.urls import reverse
 from django.utils.cache import patch_cache_control
 from django.views.decorators.cache import cache_control
 from django.views.decorators.gzip import gzip_page
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_POST, require_safe
 
 import requests
 
-from birds import ethics, learn
+from birds import ethics, learn, quiz_scores
 from birds.directory import (
     GROUP_NOUNS,
     GROUPS,
@@ -1859,13 +1860,31 @@ def _quiz_photos(names: list[str]) -> dict[str, dict]:
             for sci in names if (photos := found.get(taxa.get(sci)))}
 
 
-def _quiz_data(request, look_up, by_sight=False):
-    """JSON: the birds of a search or a trip for a quiz, each with what look_up
-    finds for it and its pool (learn.quiz_pools): the likeliest best first, then
-    others seen there, then those of the birds the person is still learning
-    (?missed=, names separated by commas, those most in need first) that live
-    there. By sight, each also has the birds there it's easily taken for, nearest
-    first ("look_alikes", their names), for its wrong answers. The page builds the
+def _quiz_mix_ups(kind: str, cards: list[dict], names: list[str]) -> dict[str, list[dict]]:
+    """The birds of the place that each of these is easily taken for, for its wrong
+    answers: first those people really pick for it (quiz_scores), then, by sight,
+    those nearest it in looks. [{"scientific_name", "common_name"}]."""
+    here = {card["scientific_name"]: card["common_name"] for card in learn.learnable(cards)}
+    picked = quiz_scores.taken_for(kind, names)
+    found = {}
+    for sci in names:
+        others = [*picked.get(sci, []), *(look_alikes(sci) if kind == "sight" else ())]
+        found[sci] = [{"scientific_name": other, "common_name": here[other]}
+                      for other in dict.fromkeys(others) if other in here and other != sci][:learn.QUIZ_MIX_UPS]
+    return found
+
+
+# What each quiz asks about: (what finds it for each bird, what it's called there)
+QUIZ_CLUES = {"sounds": (_quiz_sounds, "sounds"), "sight": (_quiz_photos, "photos")}
+
+
+def _quiz_data(request, kind: str):
+    """JSON: the birds of a search or a trip for a quiz, each with its recordings
+    or photos, how hard each has been for others (quiz_scores.rate) and its pool
+    (learn.quiz_pools): the likeliest best first, then others seen there, then
+    those of the birds the person is still learning (?missed=, names separated by
+    commas, those most in need first) that live there; and with the birds there
+    it's easily taken for ("mix_ups"), for its wrong answers. The page builds the
     questions."""
     trip = _quiz_trip(request)
     search = None if trip else _quiz_search(request)
@@ -1875,8 +1894,10 @@ def _quiz_data(request, look_up, by_sight=False):
     missed = [name.strip() for name in request.GET.get("missed", "").split(",") if name.strip()]
     pools = learn.quiz_pools(cards, missed[:learn.QUIZ_MISSED])
     candidates = [(pool, card) for pool, cards in pools.items() for card in cards]
+    look_up, clues = QUIZ_CLUES[kind]
     found = look_up([card["scientific_name"] for _, card in candidates])
-    here = {card["scientific_name"]: card["common_name"] for card in learn.learnable(cards)} if by_sight else {}
+    rated = quiz_scores.rate(kind, {sci: bird[clues] for sci, bird in found.items()})
+    mix_ups = _quiz_mix_ups(kind, cards, list(found))
     birds, counts = [], dict.fromkeys(pools, 0)
     most = {"likely": learn.QUIZ_BIRDS, "seen": learn.QUIZ_SEEN, "missed": learn.QUIZ_MISSED}
     for pool, card in candidates:
@@ -1892,8 +1913,8 @@ def _quiz_data(request, look_up, by_sight=False):
             "photo_credit": card.get("photo_credit") or "",
             "detail_url": card["page"],
             **found[card["scientific_name"]],
-            **({"look_alikes": [here[sci] for sci in look_alikes(card["scientific_name"]) if sci in here][:learn.QUIZ_LOOK_ALIKES]}
-               if by_sight else {}),
+            clues: rated[card["scientific_name"]],
+            "mix_ups": mix_ups[card["scientific_name"]],
         })
     return JsonResponse({
         "birds": birds,
@@ -1905,13 +1926,34 @@ def _quiz_data(request, look_up, by_sight=False):
 @limited
 def ear_training_data_view(request):
     """JSON: the sound quiz's birds, each with up to three recordings (_quiz_data)."""
-    return _quiz_data(request, _quiz_sounds)
+    return _quiz_data(request, "sounds")
 
 
 @limited
 def sight_quiz_data_view(request):
     """JSON: the photo quiz's birds, each with up to four photos (_quiz_data)."""
-    return _quiz_data(request, _quiz_photos, by_sight=True)
+    return _quiz_data(request, "sight")
+
+
+@limited
+@require_POST
+def quiz_answer_view(request):
+    """Adds an answer to a quiz question to the totals (quiz_scores), without noting whose.
+    JSON in: kind, bird, page and key (the question's, as _quiz_data gave them), picked, and
+    others, the wrong birds offered. Only for a question LeBird asked, about birds it knows."""
+    try:
+        sent = json.loads(request.body)
+        kind, bird, page, its_key, picked = (str(sent[name]) for name in ("kind", "bird", "page", "key", "picked"))
+        others = [str(name) for name in sent["others"]]
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Not an answer"}, status=400)
+    known = by_scientific_name()
+    if not page or not quiz_scores.is_ours(kind, bird, page, its_key) or picked not in (bird, *others) \
+            or len(set(others) - {bird}) != len(others) or len(others) >= learn.QUIZ_CHOICES:
+        return JsonResponse({"error": "Not one of LeBird's questions"}, status=400)
+    if len(page) <= 200 and bird in known:
+        quiz_scores.record(kind, bird, page, picked, [name for name in others if name in known])
+    return HttpResponse(status=204)
 
 
 SOUND_TYPES = {".m4a": "audio/mp4", ".webp": "image/webp"}

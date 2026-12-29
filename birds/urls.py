@@ -26,6 +26,7 @@ urlpatterns = [
     path("learn/sounds/birds/", views.ear_training_data_view, name="ear_training_data"),
     path("learn/sight/", views.sight_quiz_view, name="sight_quiz"),
     path("learn/sight/birds/", views.sight_quiz_data_view, name="sight_quiz_data"),
+    path("learn/answer/", views.quiz_answer_view, name="quiz_answer"),
     path("sounds/<str:name>", views.sound_file_view, name="sound_file"),
     path("learn/news/headlines/", views.news_headlines_view, name="news_headlines"),
     path("learn/<slug:slug>/", views.learn_article_view, name="learn_article"),

@@ -71,6 +71,30 @@
         return { bird: open[j], back: false };
     }
 
+    // Which of a bird's photos or recordings to ask with: the easier half for a bird they're
+    // learning, the harder half for one they know. ease: the share of people who named it
+    // right, null until enough have tried; those are always in, or they'd never be rated.
+    function clue(clues, level, random) {
+        var rated = clues.filter(function(c) { return typeof c.ease === "number"; })
+            .sort(function(a, b) { return b.ease - a.ease; });
+        var half = Math.ceil(rated.length / 2), easy = level === null || level < LEARNT;
+        var open = clues.filter(function(c) { return rated.indexOf(c) < 0; })
+            .concat(easy ? rated.slice(0, half) : rated.slice(-half));
+        return open[Math.floor(random() * open.length)];
+    }
+
+    // Whether this browser is answering a question for the first time: only that says how
+    // hard it is. Remembers the last COUNTED, by the start of their keys.
+    var COUNTED = 1000, SHORT = 10;
+    function firstTime(storage, key, clueKey) {
+        var short = clueKey.slice(0, SHORT), seen = [];
+        try { seen = JSON.parse(storage.getItem(key)) || []; } catch (e) {}
+        if (!Array.isArray(seen)) seen = [];
+        if (seen.indexOf(short) >= 0) return false;
+        try { storage.setItem(key, JSON.stringify(seen.concat(short).slice(-COUNTED))); } catch (e) { return false; }
+        return true;
+    }
+
     // storage: localStorage. key: this quiz's. oldKey: where the sound quiz kept the birds
     // missed ({name: when}) before it had levels; they carry over as missed.
     function Memory(storage, key, oldKey) {
@@ -118,5 +142,5 @@
         };
     }
 
-    window.LeBirdQuiz = { Memory: Memory, pick: pick, weight: weight, after: after, level: level, isLearning: isLearning };
+    window.LeBirdQuiz = { Memory: Memory, pick: pick, clue: clue, firstTime: firstTime, weight: weight, after: after, level: level, isLearning: isLearning };
 }());

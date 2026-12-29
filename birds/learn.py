@@ -101,9 +101,9 @@ QUIZ_SEEN = 12
 QUIZ_MISSED = 20
 # Four answers to choose from, so a quiz needs at least four birds
 QUIZ_CHOICES = 4
-# A photo's wrong answers come from this many of the birds nearest it in looks, so
+# The wrong answers come from this many of the birds it's easiest to take it for, so
 # they aren't always the same ones
-QUIZ_LOOK_ALIKES = 5
+QUIZ_MIX_UPS = 5
 
 
 def _learnable(card: dict) -> bool:

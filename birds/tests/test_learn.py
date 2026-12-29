@@ -12,7 +12,8 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from birds import learn, views
+from birds import learn, quiz_scores, views
+from birds.models import QuizMixUp
 from users.models import Shoot, Trip
 
 from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result, run_node
@@ -110,7 +111,8 @@ class EarTrainingTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(names, [common for _, common in COMMON][:learn.QUIZ_BIRDS])
         self.assertTrue(data["enough"])
         self.assertEqual(data["choices"], 4)
-        self.assertEqual(data["birds"][0]["sounds"], sounds_for(COMMON[0][0])["sounds"])
+        self.assertEqual([{name: value for name, value in clue.items() if name not in ("ease", "key")}
+                          for clue in data["birds"][0]["sounds"]], sounds_for(COMMON[0][0])["sounds"])
 
     def test_birds_without_recordings_are_skipped(self):
         self.with_sounds -= {COMMON[0][0], COMMON[2][0]}
@@ -247,6 +249,8 @@ class SightQuizTests(StubbedSourcesMixin, TestCase):
             "large": "https://static.inaturalist.org/photos/11/large.jpg",
             "credit": "(c) Ann Lee 1, some rights reserved (CC BY-NC)",
             "page": "https://www.inaturalist.org/photos/11",
+            "ease": None,
+            "key": quiz_scores.key("sight", data["birds"][0]["scientific_name"], "https://www.inaturalist.org/photos/11"),
         })
         self.assertNotIn("sounds", data["birds"][0])
         self.mocks["get_sounds"].assert_not_called()
@@ -259,10 +263,19 @@ class SightQuizTests(StubbedSourcesMixin, TestCase):
         with patch("birds.views.look_alikes", side_effect=lambda name: alike.get(name, ())):
             birds = {b["common_name"]: b for b in self.quiz()["birds"]}
         self.assertNotIn("Bird 2", birds)
-        self.assertEqual(birds["Bird 1"]["look_alikes"], ["Bird 2", "Bird 3", "Bird 4", "Bird 5", "Bird 6"])
-        self.assertEqual(birds["Bird 3"]["look_alikes"], [])
+        self.assertEqual([b["common_name"] for b in birds["Bird 1"]["mix_ups"]], ["Bird 2", "Bird 3", "Bird 4", "Bird 5", "Bird 6"])
+        self.assertEqual(birds["Bird 3"]["mix_ups"], [])
         # A bird can look like another and sound nothing like it
-        self.assertNotIn("look_alikes", self.client.get(reverse("birds:ear_training_data"), SEARCH).content.decode())
+        with patch("birds.views.look_alikes", side_effect=lambda name: alike.get(name, ())):
+            sounds = self.client.get(reverse("birds:ear_training_data"), SEARCH).json()["birds"]
+        self.assertEqual([b["mix_ups"] for b in sounds], [[]] * len(sounds))
+
+    def test_the_birds_people_really_take_it_for_come_first(self):
+        sci = {common: name for name, common in COMMON}
+        QuizMixUp.objects.create(kind="sight", scientific_name=sci["Bird 1"], other=sci["Bird 7"], offered=20, picked=9)
+        with patch("birds.views.look_alikes", return_value=(sci["Bird 2"], sci["Bird 7"])):
+            birds = {b["common_name"]: b for b in self.quiz()["birds"]}
+        self.assertEqual([b["common_name"] for b in birds["Bird 1"]["mix_ups"]], ["Bird 7", "Bird 2"])
 
     def test_birds_with_no_photo_lebird_may_show_are_skipped(self):
         # Bird 1 has none, and iNaturalist couldn't be asked about Bird 3

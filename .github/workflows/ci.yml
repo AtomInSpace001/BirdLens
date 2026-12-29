@@ -64,6 +64,8 @@ jobs:
             tests: sightings.tests.test_hotspot_rates
           - feature: Best places (where to go)
             tests: sightings.tests.test_best_places sightings.tests.test_build_hotspot_names
+          - feature: Quiz scores
+            tests: birds.tests.test_quiz_scores
           - feature: Look-alikes
             tests: birds.tests.test_look_alikes
           - feature: Trip plan
