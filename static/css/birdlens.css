@@ -1054,7 +1054,8 @@ input[type=range] { accent-color: var(--accent); }
 .place-wide-help { margin-top: 10px; max-width: 65ch; }
 .place-picker .plan-options { justify-content: flex-start; }
 .place-picker .form-status { text-align: left; }
-.sound-change { margin-top: 10px; }
+.sound-change { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; }
+.sound-change a { font-weight: 600; }
 
 /* What time of day: one bar per part of the day, in that part's light
    (as in the results page's light ribbon); the best is outlined and labelled */
@@ -1287,6 +1288,15 @@ input[type=range] { accent-color: var(--accent); }
 .learn-feature p.muted { color: var(--ink-2); }
 .learn-feature .btn { margin-top: 18px; }
 
+/* The two quizzes, side by side */
+.learn-quizzes { margin-top: 40px; }
+.learn-quizzes > p { margin-top: 8px; max-width: 65ch; }
+.learn-quizzes-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
+.learn-quizzes-cards .learn-feature { display: flex; flex-direction: column; align-items: flex-start; margin-top: 0; }
+.learn-quizzes-cards .btn { margin-top: auto; }
+.learn-quizzes-cards p { margin-bottom: 18px; }
+.learn-quizzes > .learn-feature-how { margin-top: 14px; }
+
 .guides { margin-top: 48px; }
 .guide-list {
     list-style: none; margin-top: 18px; display: grid; gap: 16px;
@@ -1383,7 +1393,7 @@ input[type=range] { accent-color: var(--accent); }
 .results-prep span { margin: 0 6px; }
 .guide-links { margin-top: 14px; }
 
-/* Ear-training quiz */
+/* The quizzes, by sound and by sight */
 .quiz { margin-top: 32px; max-width: 820px; }
 .quiz-card {
     padding: var(--card-pad); background: var(--surface); border-radius: var(--r-card);
@@ -1399,6 +1409,13 @@ input[type=range] { accent-color: var(--accent); }
 .quiz-prompt { margin-top: 14px; font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.1; }
 .quiz-card .sound-player { margin-top: 14px; }
 #quiz-audio { display: block; width: 100%; }
+/* Sight ID's photo: whole, in a box of one size, so the answers below don't jump about */
+.quiz-photo {
+    display: grid; place-items: center; margin-top: 14px; height: min(460px, 52vh); padding: 0; overflow: hidden;
+    background: var(--bg); border-radius: var(--r-tile); color: var(--ink-2); text-align: center;
+}
+.quiz-photo img { width: 100%; height: 100%; min-height: 0; object-fit: contain; transition: opacity .2s; }
+.quiz-photo.is-loading img { opacity: 0; }
 .quiz-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
 .quiz-choice {
     min-height: 56px; padding: 10px 20px; text-align: left; font-size: 16px; font-weight: 700; cursor: pointer;
@@ -1424,6 +1441,9 @@ input[type=range] { accent-color: var(--accent); }
 .study-bird img, .study-nophoto {
     width: 72px; height: 72px; object-fit: cover; border-radius: 14px; flex-shrink: 0; background: var(--surface);
 }
+.study-photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.study-photos a { display: block; }
+.study-photos img { display: block; width: 100%; height: auto; aspect-ratio: 1; }
 .study-body { flex: 1; min-width: 0; }
 .study-name { font-family: var(--serif); font-size: 22px; font-weight: 400; line-height: 1.2; }
 .study-name a { color: var(--ink); }
@@ -1719,6 +1739,8 @@ input[type=range] { accent-color: var(--accent); }
 .trip-add { margin-top: 18px; }
 .trip-actions .trip-add { margin-top: 0; }
 .trip-add svg { width: 16px; height: 16px; flex: none; }
+.trip-learn { margin-top: 16px; font-size: 15px; color: var(--ink-2); }
+.trip-learn a { font-weight: 600; }
 .trip-shoots { list-style: none; display: grid; gap: 10px; margin-top: 18px; }
 .trip-shoot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 12px 16px; background: var(--surface); border-radius: var(--r-tile); }
 .trip-shoot-row > p { flex: 1 1 260px; }
@@ -2111,6 +2133,9 @@ input[type=range] { accent-color: var(--accent); }
     .article-body { font-size: 17px; }
     .article-body h2 { font-size: 28px; }
     .quiz-choices { grid-template-columns: 1fr; }
+    .quiz-photo { height: min(260px, 40vh); }
+    .study-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .learn-quizzes-cards { grid-template-columns: 1fr; }
     .article-pager { grid-template-columns: 1fr; }
     .article-pager-link.is-next { grid-column: 1; text-align: left; }
     .photo-notes dd { margin-bottom: 12px; }

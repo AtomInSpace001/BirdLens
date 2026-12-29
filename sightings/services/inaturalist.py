@@ -181,18 +181,18 @@ def get_usable_photos(taxon_ids) -> dict[int, dict]:
     photos on iNaturalist: {taxon_id: {"photo_url", "photo_credit"}}. Both are
     "" for a bird with none. A bird iNaturalist couldn't be asked about is missing."""
     return {taxon_id: (photos or [{"photo_url": "", "photo_credit": ""}])[0]
-            for taxon_id, photos in _photo_lists(taxon_ids).items()}
+            for taxon_id, photos in get_photo_lists(taxon_ids).items()}
 
 
 def get_bird_photos(taxon_id: int) -> list[dict] | None:
     """The photos a bird's card steps through: up to PHOTOS_PER_BIRD that
     LeBird may show, iNaturalist's curators' best first, as [{"photo_url",
     "photo_credit"}]. None when iNaturalist couldn't be asked."""
-    return _photo_lists([taxon_id]).get(taxon_id)
+    return get_photo_lists([taxon_id]).get(taxon_id)
 
 
-def _photo_lists(taxon_ids) -> dict[int, list[dict]]:
-    """get_usable_photos and get_bird_photos: each bird's usable photos, [] for
+def get_photo_lists(taxon_ids) -> dict[int, list[dict]]:
+    """Each bird's usable photos, up to PHOTOS_PER_BIRD, best first, [] for
     one with none, kept for PHOTOS_TTL. A bird iNaturalist couldn't be asked
     about is missing, and for PHOTOS_PAUSE none is asked about."""
     keys = {f"inat-photos:{taxon_id}": taxon_id for taxon_id in taxon_ids}

@@ -1,15 +1,21 @@
-"""Learn: the guides, and the ear-training quiz built from a search's likely birds."""
+"""Learn: the guides, and the quizzes by sound and by sight, built from the birds likely at a search or on a trip."""
 import random
 import re
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from django.contrib.auth import get_user_model
+from django.contrib.staticfiles import finders
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from birds import learn, views
+from users.models import Shoot, Trip
 
-from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result
+from .helpers import StubbedSourcesMixin, assert_inline_scripts_parse, ebird_record, inat_result, run_node
 
 SEARCH = {
     "lat": "38.935",
@@ -203,12 +209,276 @@ class EarTrainingTests(StubbedSourcesMixin, TestCase):
     def test_a_region_page_says_how_far_and_asks_for_it(self):
         response = self.client.get(reverse("birds:ear_training"), {**SEARCH, "radius": "100", "from": "learn"})
         self.assertContains(response, "most likely within 100 miles of Cape May, New Jersey this week")
-        self.assertIn("radius=100", response.context["query"])
-        self.assertIn("radius=20", response.context["results_url"])
+        self.assertIn("radius=100", response.context["birds_url"])
+        self.assertIn("radius=20", response.context["back_url"])
 
     def test_a_radius_it_doesnt_offer_is_a_shoots_default(self):
         self.quiz(radius="1000")
         self.assertEqual(self.mocks["fetch_species_counts"].call_args.args[2], round(5 * 1.609344))
+
+
+def photos_for(taxon_id, count=2):
+    return [{"photo_url": f"https://static.inaturalist.org/photos/{taxon_id}{n}/medium.jpg",
+             "photo_credit": f"(c) Ann Lee {n}, some rights reserved (CC BY-NC)"} for n in range(count)]
+
+
+class SightQuizTests(StubbedSourcesMixin, TestCase):
+    inat_all = EarTrainingTests.inat_all
+    inat_season = inat_all
+    photo_lists = {i + 1: photos_for(i + 1) for i in range(len(COMMON))}
+
+    def setUp(self):
+        super().setUp()
+        taxa = patch.object(views, "inat_taxa", return_value={sci: i + 1 for i, (sci, _) in enumerate(COMMON)})
+        taxa.start()
+        self.addCleanup(taxa.stop)
+
+    def quiz(self, **params):
+        response = self.client.get(reverse("birds:sight_quiz_data"), {**SEARCH, **params})
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_quizzes_on_the_likeliest_birds_with_photos_and_their_credits(self):
+        data = self.quiz()
+        self.assertTrue(data["enough"])
+        self.assertEqual([b["common_name"] for b in data["birds"]], [common for _, common in COMMON][:learn.QUIZ_BIRDS])
+        self.assertEqual(data["birds"][0]["photos"][1], {
+            "url": "https://static.inaturalist.org/photos/11/medium.jpg",
+            "large": "https://static.inaturalist.org/photos/11/large.jpg",
+            "credit": "(c) Ann Lee 1, some rights reserved (CC BY-NC)",
+            "page": "https://www.inaturalist.org/photos/11",
+        })
+        self.assertNotIn("sounds", data["birds"][0])
+        self.mocks["get_sounds"].assert_not_called()
+
+    def test_birds_with_no_photo_lebird_may_show_are_skipped(self):
+        # Bird 1 has none, and iNaturalist couldn't be asked about Bird 3
+        self.mocks["get_photo_lists"].return_value = {**{k: v for k, v in self.photo_lists.items() if k != 3}, 1: []}
+        names = [b["common_name"] for b in self.quiz()["birds"]]
+        self.assertEqual(names[:2], ["Bird 2", "Bird 4"])
+
+    def test_too_few_birds_with_photos_is_not_a_quiz(self):
+        self.mocks["get_photo_lists"].return_value = {}
+        self.assertEqual(self.quiz(), {"birds": [], "choices": 4, "enough": False})
+
+    def test_a_place_is_required(self):
+        self.assertEqual(self.client.get(reverse("birds:sight_quiz_data")).status_code, 400)
+
+    def test_the_page_for_a_search(self):
+        response = self.client.get(reverse("birds:sight_quiz"), SEARCH)
+        self.assertContains(response, "Learn the birds of Cape May, New Jersey by sight")
+        self.assertContains(response, "See a photo of one of the birds most likely within 5 miles of Cape May, New Jersey this week")
+        self.assertContains(response, 'id="quiz-photo"')
+        self.assertContains(response, "Back to birds near Cape May, New Jersey")
+        for sounds_only in ("quiz-audio\" controls", "Don't play them", "Headphones"):
+            self.assertNotContains(response, sounds_only)
+        self.assertTrue(response.context["birds_url"].startswith(reverse("birds:sight_quiz_data") + "?lat="))
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_the_page_without_a_place_asks_for_one_and_stays_by_sight(self):
+        response = self.client.get(reverse("birds:sight_quiz"))
+        self.assertContains(response, 'id="place-input"')
+        self.assertContains(response, f'window.location.href = "{reverse("birds:sight_quiz")}?"')
+        self.assertNotContains(response, "js/quiz-memory.js")
+        assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_each_quiz_links_to_the_other_for_the_same_birds(self):
+        for page, other in (("ear_training", "sight_quiz"), ("sight_quiz", "ear_training")):
+            for params in ({}, SEARCH, {**SEARCH, "from": "learn"}):
+                with self.subTest(page=page, params=params):
+                    url = urlsplit(self.client.get(reverse(f"birds:{page}"), params).context["other_url"])
+                    self.assertEqual(url.path, reverse(f"birds:{other}"))
+                    self.assertEqual({k: v[0] for k, v in parse_qs(url.query).items() if k != "target_date"},
+                                     {k: v for k, v in params.items() if k != "target_date"})
+
+
+class TripQuizTests(StubbedSourcesMixin, TestCase):
+    """Either quiz on the birds of a trip's shoots."""
+    inat_all = EarTrainingTests.inat_all
+    inat_season = inat_all
+
+    def setUp(self):
+        super().setUp()
+        self.mocks["get_sounds"].side_effect = sounds_for
+        self.user = get_user_model().objects.create_user("birder", password="x")
+        day = timezone.localdate() + timedelta(days=30)
+        self.trip = Trip.objects.plan(self.user, "Cape May, New Jersey", 38.935, -74.906, 10, day)
+        self.client.force_login(self.user)
+
+    def test_quizzes_on_the_birds_of_every_shoot(self):
+        Shoot.objects.create(trip=self.trip, place_name="Brigantine", lat=39.46, lon=-74.45, radius=5,
+                             date=self.trip.date + timedelta(days=1))
+        response = self.client.get(reverse("birds:ear_training_data"), {"trip": self.trip.pk})
+        birds = response.json()["birds"]
+        self.assertEqual(len(birds), len({b["scientific_name"] for b in birds}))   # a bird of both comes once
+        self.assertEqual(len(birds), len(COMMON))
+        asked = {call.args[:2] for call in self.mocks["fetch_species_counts"].call_args_list}
+        self.assertEqual(asked, {(38.935, -74.906), (39.46, -74.45)})
+        # Its page is for a shoot of the trip
+        self.assertIn(parse_qs(urlsplit(birds[0]["detail_url"]).query)["display_name"][0], {"Cape May, New Jersey", "Brigantine"})
+
+    def test_the_pages_say_whose_birds_and_lead_back_to_the_trip(self):
+        for page, title in (("ear_training", "Learn the sounds of your trip to Cape May, New Jersey"),
+                            ("sight_quiz", "Learn the birds of your trip to Cape May, New Jersey by sight")):
+            with self.subTest(page):
+                response = self.client.get(reverse(f"birds:{page}"), {"trip": self.trip.pk})
+                self.assertContains(response, title)
+                self.assertContains(response, f'href="{self.trip.url}">Back to your trip</a>')
+                self.assertNotContains(response, 'id="place-picker"')
+                self.assertTrue(response.context["birds_url"].endswith(f"/birds/?trip={self.trip.pk}"))
+                assert_inline_scripts_parse(self, response.content.decode())
+
+    def test_only_its_owner_can_be_quizzed_on_a_trip(self):
+        self.client.force_login(get_user_model().objects.create_user("another", password="x"))
+        for name in ("ear_training", "ear_training_data", "sight_quiz", "sight_quiz_data"):
+            for trip in (self.trip.pk, 987654, "x", "²"):
+                with self.subTest(name=name, trip=trip):
+                    self.assertEqual(self.client.get(reverse(f"birds:{name}"), {"trip": trip}).status_code, 404)
+
+    def test_signed_out_the_page_asks_to_sign_in_and_comes_back(self):
+        self.client.logout()
+        url = f"{reverse('birds:sight_quiz')}?trip={self.trip.pk}"
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(parse_qs(urlsplit(response["Location"]).query)["next"], [url])
+        self.assertEqual(self.client.get(reverse("birds:sight_quiz_data"), {"trip": self.trip.pk}).status_code, 404)
+
+    def test_the_trips_page_links_to_both_until_its_over(self):
+        page = self.client.get(self.trip.url)
+        for name in ("ear_training", "sight_quiz"):
+            self.assertContains(page, f'href="{reverse(f"birds:{name}")}?trip={self.trip.pk}"')
+        over = Trip.objects.plan(self.user, "Cape May", 38.935, -74.906, 10, timezone.localdate() - timedelta(days=9))
+        self.assertNotContains(self.client.get(over.url), "Learn your trip's birds")
+
+
+class TakeTurnsTests(SimpleTestCase):
+    def test_the_first_of_each_place_then_the_second_each_bird_once(self):
+        first, second, third = ([{"scientific_name": sci, "at": at} for sci in birds]
+                                for at, birds in (("a", "PQR"), ("b", "SPT"), ("c", "")))
+        turns = learn.take_turns([first, second, third])
+        self.assertEqual([(c["scientific_name"], c["at"]) for c in turns],
+                         [("P", "a"), ("S", "b"), ("Q", "a"), ("R", "a"), ("T", "b")])
+        self.assertEqual(learn.take_turns([]), [])
+
+
+class QuizMemoryTests(SimpleTestCase):
+    """Which bird a quiz asks about next, and what it remembers (js/quiz-memory.js)."""
+
+    def run_js(self, scenario):
+        source = Path(finders.find("js/quiz-memory.js")).read_text(encoding="utf-8")
+        return run_node(self, """
+            const window = {};
+            function Storage(kept) { return { kept: kept || {}, getItem(k) { return k in this.kept ? this.kept[k] : null; },
+                setItem(k, v) { this.kept[k] = String(v); }, removeItem(k) { delete this.kept[k]; } }; }
+            """ + source + """
+            const Quiz = window.LeBirdQuiz, NOW = 1.8e12, WEEK = 7 * 24 * 3600 * 1000;
+            const bird = (name, pool) => ({ scientific_name: name, pool: pool || "likely" });
+            let seed = 7;
+            const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+            """ + f"console.log(JSON.stringify((() => {{ {scenario} }})()));")
+
+    def test_a_right_answer_raises_a_birds_level_and_a_wrong_one_starts_it_again(self):
+        levels = self.run_js("""
+            const steps = [[false, 0], [true, 0], [true, 0], [true, 0], [true, 0], [true, 0], [true, 0], [false, 0]];
+            let e; const first = Quiz.after(undefined, true, NOW)[0];
+            return [first, steps.map(s => (e = Quiz.after(e, s[0], NOW))[0])];""")
+        self.assertEqual(levels, [2, [0, 1, 2, 3, 4, 5, 5, 0]])
+
+    def test_a_known_bird_drops_a_level_every_two_weeks_but_never_to_a_miss(self):
+        levels = self.run_js("""
+            const at = (level, weeks) => Quiz.level([level, NOW - weeks * WEEK], NOW);
+            return [at(4, 1.9), at(4, 2), at(4, 5), at(5, 52), at(1, 52), at(0, 52), Quiz.level([4, NOW + WEEK], NOW)];""")
+        self.assertEqual(levels, [4, 3, 2, 1, 1, 0, 4])
+
+    def test_birds_come_up_by_how_well_they_are_known_and_where(self):
+        weights = self.run_js("""
+            const w = (level, pool) => Quiz.weight(bird("a", pool), level === null ? {} : { a: [level, NOW] }, NOW);
+            return [[0, 1, 2, 3, 4, 5, null].map(l => w(l, "likely")), [0, 1, 2, null].map(l => w(l, "seen"))];""")
+        # One still being learned counts in full, wherever it's from
+        self.assertEqual(weights, [[6, 3, 1.5, .75, .4, .4, 3], [6, 3, .75, 1.5]])
+
+    def test_a_first_round_is_two_thirds_the_likeliest_birds(self):
+        share = self.run_js("""
+            const birds = [];
+            for (let i = 0; i < 12; i++) birds.push(bird("l" + i), bird("s" + i, "seen"));
+            let likely = 0;
+            for (let i = 0; i < 20000; i++) likely += Quiz.pick(birds, {}, [], NOW, random).bird.pool === "likely";
+            return likely / 20000;""")
+        self.assertAlmostEqual(share, 2 / 3, delta=.02)
+
+    def test_a_missed_bird_is_asked_far_more_than_a_known_one(self):
+        missed, known = self.run_js("""
+            const birds = [..."abcdefgh"].map(n => bird(n)), memory = { a: [0, NOW], b: [4, NOW] };
+            let a = 0, b = 0;
+            for (let i = 0; i < 20000; i++) {
+                const got = Quiz.pick(birds, memory, [], NOW, random).bird.scientific_name;
+                a += got === "a"; b += got === "b";
+            }
+            return [a, b];""")
+        self.assertGreater(missed, 10 * known)
+
+    def test_a_miss_comes_back_after_three_others_until_right(self):
+        rounds = self.run_js("""
+            const birds = [..."abcdefgh"].map(n => bird(n));
+            const [a, b, c, d, e] = birds, q = (x, ok, back) => ({ bird: x, ok: ok, back: !!back });
+            const next = asked => { const p = Quiz.pick(birds, {}, asked, NOW, random); return [p.bird.scientific_name, p.back]; };
+            return {
+                due: next([q(a, false), q(b, true), q(c, true), q(d, true)]),
+                early: next([q(a, false), q(b, true), q(c, true)]),
+                again: next([q(a, false), q(b, true), q(c, true), q(d, true), q(a, false, true), q(b, true), q(c, true), q(d, true)]),
+                learnt: next([q(a, false), q(b, true), q(c, true), q(d, true), q(a, true, true), q(b, true), q(c, true), q(d, true)])[1],
+                twice: next([q(a, false), q(b, false), q(c, true), q(d, true), q(a, true, true)])[1],
+                then: next([q(a, false), q(b, false), q(c, true), q(d, true), q(a, true, true), q(e, true)]),
+            };""")
+        self.assertEqual(rounds["due"], ["a", True])
+        self.assertNotIn(rounds["early"][0], "abc")
+        self.assertFalse(rounds["early"][1])
+        self.assertEqual(rounds["again"], ["a", True])
+        self.assertFalse(rounds["learnt"])
+        self.assertFalse(rounds["twice"])   # never two returning birds running
+        self.assertEqual(rounds["then"], ["b", True])
+
+    def test_the_last_three_birds_wait_as_far_as_there_are_birds_for_it(self):
+        self.assertEqual(self.run_js("""
+            const closest = n => {
+                const birds = [..."abcdefgh"].slice(0, n).map(x => bird(x)), asked = [], last = {};
+                let least = 99;
+                for (let i = 0; i < 400; i++) {
+                    const b = Quiz.pick(birds, {}, asked, NOW, random).bird, name = b.scientific_name;
+                    if (name in last) least = Math.min(least, i - last[name] - 1);
+                    last[name] = i;
+                    asked.push({ bird: b, ok: true, back: false });
+                }
+                return least;
+            };
+            return [closest(8), closest(4), closest(3), closest(1)];"""), [3, 3, 2, 0])
+
+    def test_remembers_the_latest_300_birds_and_starts_from_the_old_missed_list(self):
+        kept = self.run_js("""
+            const old = Storage({ "old": JSON.stringify({ "Genus a": NOW - 5, "Genus b": NOW - 1 }) });
+            const memory = Quiz.Memory(old, "new", "old");
+            const carried = memory.learning(20, NOW);
+            memory.answered("Genus a", true, NOW);
+            const full = Storage({}), many = Quiz.Memory(full, "new", "");
+            for (let i = 0; i < 305; i++) many.answered("Genus " + i, i % 2 === 0, NOW + i);
+            const names = Object.keys(many.all());
+            return { carried, after: JSON.parse(old.kept.new), gone: !("old" in old.kept), count: names.length,
+                     oldest: names.includes("Genus 4"), latest: names.includes("Genus 304"),
+                     asks: many.learning(3, NOW + 400) };""")
+        self.assertEqual(kept["carried"], ["Genus b", "Genus a"])
+        self.assertEqual({name: level for name, (level, _) in kept["after"].items()}, {"Genus a": 1, "Genus b": 0})
+        self.assertTrue(kept["gone"])
+        self.assertEqual((kept["count"], kept["oldest"], kept["latest"]), (300, False, True))
+        self.assertEqual(kept["asks"], ["Genus 303", "Genus 301", "Genus 299"])   # only those missed, the latest first
+
+    def test_damaged_or_refused_storage_counts_as_none(self):
+        self.assertEqual(self.run_js("""
+            const of = value => Quiz.Memory(Storage({ m: value }), "m", "").all();
+            const refused = { getItem() { throw new Error(); }, setItem() { throw new Error(); }, removeItem() { throw new Error(); } };
+            const none = Quiz.Memory(refused, "m", "old");
+            none.answered("a", true, NOW);
+            return [of("nonsense"), of("[1]"), of('{"a": 3, "b": [9, 1], "c": [1, 5], "d": [null, 5]}'), none.all()];"""),
+            [{}, {}, {"c": [1, 5]}, {}])
 
 
 class LinksIntoLearnTests(StubbedSourcesMixin, TestCase):
@@ -222,6 +492,12 @@ class LinksIntoLearnTests(StubbedSourcesMixin, TestCase):
         self.assertEqual(query["display_name"], [SEARCH["display_name"]])
         self.assertEqual(query["target_date"], [SEARCH["target_date"]])
         self.assertIn(f'href="{reverse("birds:learn")}"', html)
+        self.assertIn('href="/learn/sight/?lat=', html)
+
+    def test_learn_offers_both_quizzes(self):
+        page = self.client.get(reverse("birds:learn"))
+        for name in ("ear_training", "sight_quiz"):
+            self.assertContains(page, f'href="{reverse(f"birds:{name}")}"')
 
     def test_species_page_links_to_the_guides_and_the_quiz(self):
         response = self.client.get(reverse("birds:species_detail", args=["Accipiter cooperii"]), SEARCH)

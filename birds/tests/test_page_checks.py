@@ -73,6 +73,7 @@ RATES_AT = ({loc: 100 for loc in SPOTS}, {("L1", "Willet"): 50, ("L1", "Sanderli
 # Five parks with points, so About this place has a "Show all" and pins on its map
 LANDS = [{"name": f"Park {n}", "type": "State park", "restricted": False, "state": "NJ", "checklists": None,
           "lat": 38.92 + n / 100, "lon": -74.92} for n in range(1, 6)]
+PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect width="60" height="40" fill="gray"/></svg>'
 HEADLINES = [{"title": f"Story {n} about shorebirds on the move", "link": f"https://example.org/{n}",
               "date": f"2026-12-{10 + n:02d}T12:00:00+00:00", "source": "Test Birds", "topic": "news"} for n in range(6)]
 
@@ -260,6 +261,11 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
                 inat_result(*MALLARD, count=120, taxon_id=13), inat_result(*HAWK, count=30, taxon_id=14)]
     inat_season = [inat_result(*SWAN, count=80, taxon_id=11), inat_result(*MALLARD, count=40, taxon_id=13)]
     sounds = SOUNDS
+    # Two photos of each bird: photo 1200 is the first of bird number 12
+    photo_taxa = {SWAN[1]: 11, ROBIN[1]: 12, MALLARD[1]: 13, HAWK[1]: 14}
+    photo_lists = {taxon: [{"photo_url": f"https://static.inaturalist.org/photos/{taxon}0{n}/medium.jpg",
+                            "photo_credit": "(c) Ann Lee, some rights reserved (CC BY-NC)"} for n in range(2)]
+                   for taxon in photo_taxa.values()}
     wiki_sections = WIKI
     local_year = YEAR
     national_year = YEAR
@@ -362,6 +368,7 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         results = f"{reverse('birds:results')}?{urlencode(here)}"
         migration = reverse("birds:species_migration", args=[HAWK[0]])
         sounds_here = f"{reverse('birds:ear_training')}?{urlencode(here)}"
+        sight_here = f"{reverse('birds:sight_quiz')}?{urlencode(here)}"
         birds, hotspot_map, account = reverse("birds:bird_index"), reverse("birds:map"), reverse("users:account")
         overview, learn = f"{reverse('birds:migration')}?week=17", reverse("birds:learn")
         open_map = ("click", "a:text-is('Open its migration map')")
@@ -386,6 +393,11 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
             ("A bird, Sound ID", [bird_here, sounds_here, BACK], bird_here, [f"Back to {HAWK[1]}"]),
             ("Sound ID, a bird", [sounds_here, bird_here, BACK], sounds_here, ["Back to the sound quiz"]),
             ("Learn, Sound ID", [learn, reverse("birds:ear_training"), BACK], learn, ["All Learn guides"]),
+            ("Sight ID, a bird", [sight_here, bird_here, BACK], sight_here, ["Back to the photo quiz"]),
+            ("A trip, its sound quiz", [trip.url, ("click", "a:text-is('by sound')"), BACK], trip.url, ["Back to your trip"]),
+            # From one quiz to the other, Back leads on to the birds, not round again
+            ("Results, Sound ID, Sight ID", [results, sounds_here, ("click", "a:text-is('Quiz by sight instead')"), BACK],
+             results, ["Back to birds near Cape May, New Jersey"]),
             ("A trip's Your trips", [trip.url, BACK], account, ["Your trips"]),
             # No page before it, or none to go back to: its own link, and no loop
             ("A bird, straight in", [bird, BACK], hotspot_map, ["Back to the hotspot map"]),
@@ -480,6 +492,59 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         if not page.inner_text("#quiz-result").endswith(" of 1."):   # one answered; the second not yet
             problems.append(f"Finish says '{page.inner_text('#quiz-result')}'")
         return problems
+
+    def stub_taxa(self):
+        """The photo quiz's birds have the numbers photo_lists goes by."""
+        taxa = {sci: self.photo_taxa[common] for sci, common in (SWAN, ROBIN, MALLARD, HAWK)}
+        patcher = mock.patch("birds.views.inat_taxa", return_value=taxa)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_photo_quiz(self):
+        self.stub_taxa()
+        self.check_page("photo-quiz", reverse("birds:sight_quiz"),
+                        {**CAPE_MAY, "target_date": date.today().isoformat()}, extra=self.photo_quiz_problems)
+
+    def photo_quiz_problems(self, page):
+        """A question's photo has its credit and nothing that names the bird; a miss is remembered,
+        comes back, and is first in the study list."""
+        page.route("https://static.inaturalist.org/**", lambda route: route.fulfill(content_type="image/svg+xml", body=PICTURE))
+        page.click(".quiz-length-chip[data-length='0']", timeout=CLICK_MS)
+        page.click("#quiz-begin", timeout=CLICK_MS)
+        look = """() => ({photo: document.querySelector("#quiz-photo img").src, credit: document.getElementById("quiz-credit").innerHTML})"""
+        shown = page.evaluate(look)
+        problems = []
+        if "/large." not in shown["photo"] or "Ann Lee" not in shown["credit"]:
+            problems.append(f"The question shows {shown['photo']} with the credit '{shown['credit']}'")
+        if "<a" in shown["credit"]:
+            problems.append("The question's credit links to the photo's page, which names the bird")
+        # A wrong answer: the photo's number says which bird it is
+        bird = next(name for name, taxon in self.photo_taxa.items() if f"/{taxon}0" in shown["photo"])
+        page.click(f".quiz-choice:not(:text-is(\"{bird}\")) >> nth=0", timeout=CLICK_MS)
+        if bird not in page.inner_text(".quiz-verdict"):
+            problems.append(f"After a miss it says '{page.inner_text('.quiz-verdict')}', not {bird}")
+        for _ in range(3):
+            page.click("#quiz-next", timeout=CLICK_MS)
+            page.click(".quiz-choice >> nth=0", timeout=CLICK_MS)
+        page.click("#quiz-next", timeout=CLICK_MS)
+        back = page.evaluate(look)["photo"]
+        if f"/{self.photo_taxa[bird]}0" not in back:
+            problems.append(f"The bird missed didn't come back after three others: {back}")
+        page.click("#quiz-finish", timeout=CLICK_MS)
+        first = page.locator(".study-bird >> nth=0")
+        if "is-missed" not in (first.get_attribute("class") or "") or not first.locator(".study-photos img").count():
+            problems.append("The study list doesn't start with a bird missed, with its photos")
+        kept = page.evaluate("""() => Object.keys(JSON.parse(localStorage.getItem("lebird-sight-memory")) || {}).length""")
+        if kept != 4:
+            problems.append(f"The browser remembers {kept} birds, not the 4 asked about")
+        return problems
+
+    def test_the_photo_quiz_for_a_trip(self):
+        self.stub_taxa()
+        user = make_user()
+        trip = Trip.objects.plan(user, "Cape May, New Jersey", 38.935, -74.906, 10, date(2027, 5, 14), date(2027, 5, 16))
+        self.check_page("photo-quiz-trip", reverse("birds:sight_quiz"), {"trip": trip.pk}, user=user,
+                        shows=["Learn the birds of your trip to Cape May, New Jersey by sight", "on your trip"])
 
     def test_sound_id_for_a_region(self):
         self.check_page("sound-id-region", reverse("birds:ear_training"),

@@ -1,28 +1,48 @@
 {% extends "base.html" %}
-
-{% block title %}Learn the sounds{% if search %} of {{ search.display_name }}{% endif %} — LeBird{% endblock %}
+{% load static %}
+{% comment %}
+    Sound ID and Sight ID: name the bird from a recording (kind "sounds") or from a photo
+    (kind "sight"), for a place (search), a trip, or neither yet. The two differ in what a
+    question shows, the wording, and the memory; the rest is one copy.
+{% endcomment %}
+{% block title %}{% if kind == "sight" %}Learn the birds{% if about %} of {{ about }}{% endif %} by sight{% else %}Learn the sounds{% if about %} of {{ about }}{% endif %}{% endif %} — LeBird{% endblock %}
 
 {% block content %}
-{% if search and not picked_here %}
-<a class="back-link" id="back-link" href="{{ results_url }}">Back to birds near {{ search.display_name }}</a>
-<script>LeBird.backLink(document.getElementById("back-link"));   // back where it was opened from</script>
+{% if birds_url and not picked_here %}
+<a class="back-link" id="back-link" href="{{ back_url }}">{% if trip %}Back to your trip{% else %}Back to birds near {{ search.display_name }}{% endif %}</a>
+<script>
+// Back where it was opened from, but not to the other quiz, whose link would lead back here
+LeBird.backLink(document.getElementById("back-link"), function(path) {
+    return path === "{% url 'birds:ear_training' %}" || path === "{% url 'birds:sight_quiz' %}";
+});
+</script>
 {% else %}
 <a class="back-link" href="{% url 'birds:learn' %}">All Learn guides</a>
 {% endif %}
 
 <header class="learn-hero">
-    <p class="kicker">Sound ID</p>
-    <h1 class="title">Learn the sounds{% if search %} of {{ search.display_name }}{% endif %}</h1>
-    {% if search %}
-    <p class="lede">Hear a recording of one of the birds most likely within {{ search.radius }} miles of {{ search.display_name }} {% if this_week %}this week{% else %}on {{ target_date_display }}{% endif %}, and pick which bird it is. Most birds are heard before they're seen, so this is the fastest way to find more of them.</p>
-    <p class="sound-change"><button type="button" class="link-btn" id="change-place" aria-expanded="false" aria-controls="place-picker">Change place</button></p>
+    {% if kind == "sight" %}
+    <p class="kicker">Sight ID</p>
+    <h1 class="title">Learn the birds{% if about %} of {{ about }}{% endif %} by sight</h1>
     {% else %}
-    <p class="lede">Hear the birds most likely at a place, and pick which one is singing. Pick a town or a park, or a whole state or county and up to 100 miles around it.</p>
+    <p class="kicker">Sound ID</p>
+    <h1 class="title">Learn the sounds{% if about %} of {{ about }}{% endif %}</h1>
     {% endif %}
+    {% if birds_url %}
+    <p class="lede">{% if kind == "sight" %}See a photo{% else %}Hear a recording{% endif %} of one of the birds most likely {% if trip %}at your trip's {{ trip.shoots.count|pluralize:"shoot,shoots" }}{% else %}within {{ search.radius }} miles of {{ search.display_name }} {% if this_week %}this week{% else %}on {{ target_date_display }}{% endif %}{% endif %}, and pick which bird it is. {% if kind == "sight" %}Knowing a bird at a glance gives you those extra seconds to get its photo.{% else %}Most birds are heard before they're seen, so this is the fastest way to find more of them.{% endif %}</p>
+    {% else %}
+    <p class="lede">{% if kind == "sight" %}See the birds most likely at a place, and pick which one is in the photo.{% else %}Hear the birds most likely at a place, and pick which one is singing.{% endif %} Pick a town or a park, or a whole state or county and up to 100 miles around it.</p>
+    {% endif %}
+    <p class="sound-change">
+        {% if search %}<button type="button" class="link-btn" id="change-place" aria-expanded="false" aria-controls="place-picker">Change place</button>{% endif %}
+        <a href="{{ other_url }}">{% if kind == "sight" %}Quiz by sound instead{% else %}Quiz by sight instead{% endif %}</a>
+    </p>
+
+    {% if not trip %}
 
     {# A place, how far around it, and when: this page again, quizzing on that place's birds #}
     <form class="place-picker" id="place-picker" autocomplete="off" novalidate{% if search %} hidden{% endif %}>
-        <label class="sr-only" for="place-input">Place to learn the sounds of</label>
+        <label class="sr-only" for="place-input">Place to learn the {% if kind == "sight" %}birds{% else %}sounds{% endif %} of</label>
         <div class="search-row search-pill">
             <div class="combo">
                 <input id="place-input" class="text-input" type="text" placeholder="City, park, county or state"
@@ -49,17 +69,18 @@
         </div>
         <p class="form-status" id="place-status" role="status"></p>
     </form>
+    {% endif %}
 </header>
 
-{% if search %}
-<section class="quiz" id="quiz" aria-labelledby="quiz-h">
+{% if birds_url %}
+<section class="quiz" id="quiz" aria-labelledby="quiz-h"{% if kind == "sight" %} data-photos-shown{% endif %}>
     <h2 class="sr-only" id="quiz-h">Quiz</h2>
-    <p class="guide-status waiting" id="quiz-status" role="status">Finding the likely birds and their recordings. The first time for a place can take 10 to 20 seconds.</p>
+    <p class="guide-status waiting" id="quiz-status" role="status">Finding the likely birds and their {% if kind == "sight" %}photos{% else %}recordings{% endif %}. The first time for a {% if trip %}trip{% else %}place{% endif %} can take 10 to {% if trip %}40{% else %}20{% endif %} seconds.</p>
 
     {# Start: a button press, so the browser lets the first recording play #}
     <div class="quiz-card" id="quiz-start" hidden>
         <p class="subheading" id="quiz-intro"></p>
-        <p class="muted">Press play, listen as many times as you like, then choose. Headphones help.</p>
+        <p class="muted">{% if kind == "sight" %}Look at the photo as long as you like, then choose.{% else %}Press play, listen as many times as you like, then choose. Headphones help.{% endif %} The birds you miss come back sooner, and the ones you know come up less.</p>
         <fieldset class="quiz-length">
             <legend class="sr-only">How many questions</legend>
             <div class="chip-group">
@@ -78,10 +99,14 @@
             <label class="quiz-cues"><input type="checkbox" id="quiz-cues" checked> Answer sounds</label>
         </div>
         <p class="quiz-prompt" id="quiz-prompt" tabindex="-1">Which bird is this?</p>
+        {% if kind == "sight" %}
+        <div class="quiz-photo" id="quiz-photo"></div>
+        {% else %}
         <div class="sound-player">
             <div id="quiz-spec"></div>
             <audio id="quiz-audio" controls preload="auto"></audio>
         </div>
+        {% endif %}
         <p class="sound-credit" id="quiz-credit"></p>
         <div class="quiz-choices" id="quiz-choices" role="group" aria-label="Answers"></div>
         <div class="quiz-answer" id="quiz-answer" role="status" aria-live="polite" hidden></div>
@@ -94,26 +119,32 @@
         <div class="quiz-actions">
             <button type="button" class="btn btn-primary" id="quiz-again">Go again</button>
             {% if picked_here %}
-            <a class="btn btn-quiet" href="{% url 'birds:ear_training' %}">Pick another place</a>
+            <a class="btn btn-quiet" href="{{ page_url }}">Pick another place</a>
             {% else %}
-            <a class="btn btn-quiet" href="{{ results_url }}">Back to the birds</a>
+            <a class="btn btn-quiet" href="{{ back_url }}">{% if trip %}Back to your trip{% else %}Back to the birds{% endif %}</a>
             {% endif %}
         </div>
     </div>
 </section>
 
-<section class="card data-section" id="study" aria-labelledby="study-h" hidden>
-    <h2 class="heading" id="study-h">Study the sounds</h2>
+<section class="card data-section" id="study" aria-labelledby="study-h"{% if kind == "sight" %} data-photos-shown{% endif %} hidden>
+    <h2 class="heading" id="study-h">Study the {% if kind == "sight" %}birds{% else %}sounds{% endif %}</h2>
     <p class="muted" id="study-note">The birds in this quiz, likeliest first.</p>
     <ul class="study-list" id="study-list"></ul>
     <button type="button" class="link-btn study-all" id="study-all" aria-expanded="false" aria-controls="study-list" hidden></button>
+    {% if kind == "sight" %}
+    <p class="playback-note">To tell two birds apart, compare size and shape first, then the bill, then the markings. Colour changes with the light, and many birds look different by sex, age and season.</p>
+    {% else %}
     <p class="playback-note">These recordings are for learning at home. Don't play them to call birds in, especially in spring and summer when they're nesting. <a href="{% url 'birds:learn_article' 'ethics' %}">Why</a>.</p>
+    {% endif %}
 </section>
 {% endif %}
 
-{% if search %}
+{% if birds_url %}
+<script src="{% static 'js/quiz-memory.js' %}"></script>
 <script>
 (function() {
+    var SIGHT = {% if kind == "sight" %}true{% else %}false{% endif %};
     var CHOICES = 4;
     var status = document.getElementById("quiz-status");
     var start = document.getElementById("quiz-start");
@@ -125,9 +156,9 @@
     var nextBtn = document.getElementById("quiz-next");
     var finishBtn = document.getElementById("quiz-finish");
     var prompt = document.getElementById("quiz-prompt");
-    // birds: every bird with recordings, each from a pool (learn.quiz_pools); asked: this round's
-    // questions; played: the recordings it has played, so a bird asked again sounds different
-    var birds = [], asked = [], played = [], answered = 0, right = 0, missed = {};
+    // birds: every bird to ask about, each from a pool (learn.quiz_pools); asked: this round's
+    // questions; used: the recordings or photos it has shown, so a bird asked again is different
+    var birds = [], asked = [], used = [], answered = 0, right = 0, missed = {};
 
     var esc = LeBird.esc;
     function shuffle(list) {
@@ -161,26 +192,15 @@
     });
     showLength();
 
-    // The birds they got wrong, wherever, remembered in this browser until they get them right:
-    // {scientific name: when}, the latest 100. The latest 20 go with the request for the birds,
-    // which sends back those that live here.
-    var MISSED_KEY = "lebird-quiz-missed";
-    function missedBefore() {
-        // Name → when last missed; anything else stored there (an old or damaged value) counts as none
-        try {
-            var store = JSON.parse(localStorage.getItem(MISSED_KEY));
-            return store && typeof store === "object" && !Array.isArray(store) ? store : {};
-        } catch (e) { return {}; }
-    }
-    function latestFirst(store) {
-        return Object.keys(store).sort(function(a, b) { return store[b] - store[a]; });
-    }
-    function rememberAnswer(name, ok) {
-        var store = missedBefore(), kept = {};
-        if (ok) delete store[name];
-        else store[name] = Date.now();
-        latestFirst(store).slice(0, 100).forEach(function(n) { kept[n] = store[n]; });
-        keep(MISSED_KEY, JSON.stringify(kept));
+    // How well they know each bird, remembered in this browser (js/quiz-memory.js). The 20 most in
+    // need of practice go with the request for the birds, which sends back those that live here.
+    var memory = LeBirdQuiz.Memory({ getItem: function(k) { return localStorage.getItem(k); },
+                                     setItem: function(k, v) { localStorage.setItem(k, v); },
+                                     removeItem: function(k) { localStorage.removeItem(k); } },
+                                   SIGHT ? "lebird-sight-memory" : "lebird-quiz-memory", SIGHT ? "" : "lebird-quiz-missed");
+    function learning() {   // the birds here they're still learning
+        var known = memory.all(), now = Date.now();
+        return birds.filter(function(b) { return LeBirdQuiz.isLearning(known[b.scientific_name], now); });
     }
 
     // Wrong answers: birds of the same kind first (harder, and more useful
@@ -192,68 +212,69 @@
         return shuffle([bird].concat(alike.concat(rest).slice(0, CHOICES - 1)));
     }
 
-    // Each question's bird: half the time one of the likeliest here, a fifth of the time another
-    // seen here, and the rest one they've missed before (this round's misses too). A pool with
-    // none gives its share to the others, and the last three birds wait their turn when they can.
-    var SHARES = { likely: .5, seen: .2, missed: .3 };
-    function pools() {
-        var store = missedBefore();
-        return {
-            likely: birds.filter(function(b) { return b.pool === "likely"; }),
-            seen: birds.filter(function(b) { return b.pool === "seen"; }),
-            missed: birds.filter(function(b) { return store[b.scientific_name]; })
-        };
-    }
-    function pickBird() {
-        var all = pools(), lately = asked.slice(-3).map(function(q) { return q.bird; });
-        function open(avoid) {
-            return Object.keys(SHARES).map(function(pool) {
-                return [pool, all[pool].filter(function(b) { return !avoid || lately.indexOf(b) < 0; })];
-            }).filter(function(entry) { return entry[1].length; });
-        }
-        var choices = open(true);
-        if (!choices.length) choices = open(false);   // too few birds to keep the last three apart
-        var total = choices.reduce(function(sum, entry) { return sum + SHARES[entry[0]]; }, 0);
-        var roll = Math.random() * total;
-        for (var i = 0; i < choices.length - 1; i++) {
-            roll -= SHARES[choices[i][0]];
-            if (roll < 0) return any(choices[i][1]);
-        }
-        return any(choices[choices.length - 1][1]);
-    }
-    // A question: its bird, one of its recordings not yet played this round if it has one, and the answers
+    // A question: its bird, one of its recordings or photos not yet used this round if it has one,
+    // and the answers
     function nextQuestion() {
-        var bird = pickBird();
-        var fresh = bird.sounds.filter(function(s) { return played.indexOf(s.file) < 0; });
-        var sound = any(fresh.length ? fresh : bird.sounds);
-        played.push(sound.file);
-        var q = { bird: bird, sound: sound, choices: choicesFor(bird) };
+        var next = LeBirdQuiz.pick(birds, memory.all(), asked, Date.now(), Math.random), all = clues(next.bird);
+        var fresh = all.filter(function(c) { return used.indexOf(c) < 0; });
+        var clue = any(fresh.length ? fresh : all);
+        used.push(clue);
+        var q = { bird: next.bird, back: next.back, clue: clue, choices: choicesFor(next.bird) };
         asked.push(q);
         return q;
     }
     function lastQuestion() { return length && asked.length >= length; }
+
+    // What a question shows: a recording or a photo, with its credit but nothing that names the bird
+    function clues(bird) { return SIGHT ? bird.photos : bird.sounds; }
+    function showClue(clue) {
+        document.getElementById("quiz-credit").innerHTML = SIGHT ? photoCredit(clue, false) : LeBird.soundCredit(clue, false);
+        if (SIGHT) { showPhoto(clue); return; }
+        // A new player for each question: one Clean up has sent through its filters plays another
+        // site's recording silent
+        var fresh = audio.cloneNode(false);
+        audio.replaceWith(fresh);
+        audio = fresh;
+        audio.src = clue.file;
+        // Its spectrogram, when LeBird has one: the sound's shape, which shows how it goes, not whose it is
+        document.getElementById("quiz-spec").innerHTML = LeBird.soundSpec(clue);
+    }
+    function showPhoto(photo) {
+        var box = document.getElementById("quiz-photo"), img = new Image();
+        img.alt = "The bird to name";
+        img.onload = function() { box.classList.remove("is-loading"); };
+        img.onerror = function() {
+            // The smaller one, which the study list uses too, then words
+            if (img.src !== photo.url && photo.large) { photo = { url: photo.url }; img.src = photo.url; return; }
+            box.classList.remove("is-loading");
+            box.textContent = "This photo didn't load. Answer to go on to the next.";
+        };
+        box.classList.add("is-loading");
+        box.replaceChildren(img);
+        img.src = photo.large || photo.url;
+    }
+    // Who took a photo; withPage also links its page, which names the bird
+    function photoCredit(photo, withPage) {
+        var words = esc(photo.credit || "From iNaturalist");
+        return withPage && photo.page
+            ? '<a href="' + esc(photo.page) + '" target="_blank" rel="noopener">' + words + "</a>" : words;
+    }
 
     function show(q) {
         var number = asked.length;
         document.getElementById("quiz-count").textContent = "Question " + number + (length ? " of " + length : "");
         document.getElementById("quiz-score").textContent = answered ? right + " right so far" : "";
         finishBtn.hidden = !!length;
-        // A new player for each question: one Clean up has sent through its filters plays another
-        // site's recording silent
-        var fresh = audio.cloneNode(false);
-        audio.replaceWith(fresh);
-        audio = fresh;
-        audio.src = q.sound.file;
-        // Its spectrogram, when LeBird has one: the sound's shape, which shows how it goes, not whose it is
-        document.getElementById("quiz-spec").innerHTML = LeBird.soundSpec(q.sound);
-        document.getElementById("quiz-credit").innerHTML = LeBird.soundCredit(q.sound, false);
+        showClue(q.clue);
         choicesBox.innerHTML = q.choices.map(function(b, i) {
             return '<button type="button" class="quiz-choice" data-i="' + i + '">' + esc(b.common_name) + "</button>";
         }).join("");
         answerBox.hidden = true;
         nextBtn.hidden = true;
-        var played = audio.play();
-        if (played && played.catch) played.catch(function() {});  // the player is there if autoplay is refused
+        if (audio) {
+            var playing = audio.play();
+            if (playing && playing.catch) playing.catch(function() {});  // the player is there if autoplay is refused
+        }
     }
 
     // Answer sounds: two rising notes for right, one falling note for wrong. Made here,
@@ -288,10 +309,11 @@
     function answer(i) {
         var q = asked[asked.length - 1], picked = q.choices[i], ok = picked === q.bird;
         cue(ok);
+        q.ok = ok;
         answered++;
         if (ok) right++;
         else missed[q.bird.scientific_name] = true;
-        rememberAnswer(q.bird.scientific_name, ok);
+        memory.answered(q.bird.scientific_name, ok, Date.now());
         Array.prototype.forEach.call(choicesBox.children, function(btn, j) {
             btn.disabled = true;
             if (q.choices[j] === q.bird) btn.classList.add("is-right");
@@ -299,10 +321,12 @@
         });
         var b = q.bird;
         answerBox.innerHTML =
-            (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="96" height="96">' : "") +
+            (b.photo_url && !SIGHT ? '<img src="' + esc(b.photo_url) + '" alt="" width="96" height="96">' : "") +
             '<div><p class="quiz-verdict">' + (ok ? "Right: " : "Not quite. It was ") + esc(b.common_name) + "</p>" +
-            '<p class="small muted">' + (kind(q.sound) ? esc(kind(q.sound)) + ". " : "") + LeBird.soundCredit(q.sound, true) + "</p>" +
-            (b.photo_url && b.photo_credit ? '<p class="photo-by">Photo ' + esc(b.photo_credit) + "</p>" : "") +
+            (SIGHT
+                ? '<p class="small muted">Photo ' + photoCredit(q.clue, true) + "</p>"
+                : '<p class="small muted">' + (kind(q.clue) ? esc(kind(q.clue)) + ". " : "") + LeBird.soundCredit(q.clue, true) + "</p>" +
+                  (b.photo_url && b.photo_credit ? '<p class="photo-by">Photo ' + esc(b.photo_credit) + "</p>" : "")) +
             '<p class="small"><a href="' + esc(b.detail_url) + '">When and where to find it</a></p></div>';
         answerBox.hidden = false;
         nextBtn.textContent = lastQuestion() ? "See how you did" : "Next";
@@ -311,15 +335,15 @@
     }
 
     function finish() {
-        audio.pause();
+        if (audio) audio.pause();
         question.hidden = true;
         document.getElementById("quiz-result").textContent = answered
             ? "You knew " + right + " of " + answered + "."
             : "No questions answered this time.";
         var nMissed = Object.keys(missed).length;
         document.getElementById("quiz-result-note").textContent = nMissed
-            ? "Listen to the ones you missed below, then go again: the ones you miss come back until you know them."
-            : answered ? "Every one. Go again for different recordings, or study the calls below." : "";
+            ? (SIGHT ? "Look at" : "Listen to") + " the ones you missed below, then go again: they come back until you know them."
+            : answered ? "Every one. Go again for different " + (SIGHT ? "photos" : "recordings") + ", or study the birds below." : "";
         done.hidden = false;
         renderStudy();
         document.getElementById("quiz-again").focus();
@@ -335,34 +359,49 @@
             '<p class="sound-credit">' + LeBird.soundCredit(s, true) + "</p></div>";
     }
 
-    // The birds to study: those of the round (likeliest first), or all of them before one. After
-    // a round with misses, the ones missed come first, with the rest a press away.
+    // All of a bird's photos side by side, each opening its page
+    function studyPhotos(b) {
+        return '<div class="study-photos">' + b.photos.map(function(p, i) {
+            return '<a href="' + esc(p.page || p.url) + '" target="_blank" rel="noopener"><img src="' + esc(p.url) + '" alt="' +
+                esc(b.common_name) + ", photo " + (i + 1) + '" loading="lazy"></a>';
+        }).join("") + '</div><p class="photo-by">' + (b.photos.length > 1 ? "Photos " : "Photo ") +
+            b.photos.map(function(p) { return photoCredit(p, true); }).join("; ") + "</p>";
+    }
+
+    // The birds to study: those of the round, or all of them before one. The ones missed come
+    // first, then any others still being learned, then the rest, likeliest first in each. After
+    // a round with misses the others are a press away.
     function renderStudy() {
         var inRound = asked.map(function(q) { return q.bird; });
         var shown = inRound.length ? birds.filter(function(b) { return inRound.indexOf(b) >= 0; }) : birds;
         var gotWrong = shown.filter(function(b) { return missed[b.scientific_name]; });
-        var order = gotWrong.concat(shown.filter(function(b) { return !missed[b.scientific_name]; }));
+        var still = learning();
+        function others(practise) {
+            return shown.filter(function(b) { return !missed[b.scientific_name] && (still.indexOf(b) >= 0) === practise; });
+        }
+        var order = gotWrong.concat(others(true), others(false));
         var list = document.getElementById("study-list");
         list.innerHTML = order.map(function(b) {
             var wasMissed = !!missed[b.scientific_name];
             return '<li class="study-bird' + (wasMissed ? " is-missed" : "") + '">' +
-                (b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="72" height="72" loading="lazy">' : '<span class="study-nophoto"></span>') +
+                (SIGHT ? "" : b.photo_url ? '<img src="' + esc(b.photo_url) + '" alt="" width="72" height="72" loading="lazy">' : '<span class="study-nophoto"></span>') +
                 '<div class="study-body"><p class="study-name"><a href="' + esc(b.detail_url) + '">' + esc(b.common_name) + "</a>" +
                 (wasMissed ? ' <span class="tag tag-missed">Missed</span>' : "") + "</p>" +
                 '<p class="study-when"><a href="' + esc(b.detail_url) + '#best">When to see it' +
                 (b.detail_url.indexOf("lat=") >= 0 ? " here" : "") + "</a></p>" +
+                (SIGHT ? studyPhotos(b) :
                 (b.photo_url && b.photo_credit ? '<p class="photo-by">Photo ' + esc(b.photo_credit) + "</p>" : "") +
                 studySound(b.sounds[0]) +
                 (b.sounds.length > 1
                     ? '<details class="study-more"><summary class="small">' + (b.sounds.length - 1) + " more recording" +
                       (b.sounds.length > 2 ? "s" : "") + "</summary>" + b.sounds.slice(1).map(studySound).join("") + "</details>"
-                    : "") +
+                    : "")) +
                 "</div></li>";
         }).join("");
         document.getElementById("study-note").textContent = gotWrong.length
             ? (gotWrong.length === 1 ? "The bird you missed" : "The " + gotWrong.length + " birds you missed") +
-              ", to listen to again. The rest of the quiz's birds are under the button."
-            : inRound.length ? "The birds in this round, likeliest first." : "The birds in this quiz, likeliest first.";
+              (SIGHT ? ", to look at again." : ", to listen to again.") + " The rest of the round's birds are under the button."
+            : inRound.length ? "The birds in this round, those you're still learning first." : "The birds in this quiz, likeliest first.";
         // A fresh button each round, as fold gives it a press of its own
         var old = document.getElementById("study-all"), button = old.cloneNode(false);
         old.replaceWith(button);
@@ -372,12 +411,13 @@
     }
 
     function begin() {
-        asked = []; played = []; answered = 0; right = 0; missed = {};
+        asked = []; used = []; answered = 0; right = 0; missed = {};
         start.hidden = true; done.hidden = true;
         question.hidden = false;
         show(nextQuestion());
+        backToQuestion();
     }
-    // Back up to the new question's recording, and its prompt for the keyboard and screen readers
+    // Back up to the new question's recording or photo, and its prompt for the keyboard and screen readers
     function backToQuestion() {
         var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         question.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
@@ -397,34 +437,38 @@
     document.getElementById("quiz-begin").addEventListener("click", begin);
     document.getElementById("quiz-again").addEventListener("click", begin);
 
-    var asking = latestFirst(missedBefore()).slice(0, 20);
-    fetch("{% url 'birds:ear_training_data' %}?{{ query|escapejs }}" +
+    var asking = memory.learning(20, Date.now());
+    fetch("{{ birds_url|escapejs }}" +
           (asking.length ? "&missed=" + encodeURIComponent(asking.join(",")) : ""))
         .then(LeBird.json)
         .then(function(data) {
             birds = data.birds || [];
             CHOICES = data.choices || CHOICES;
             if (!data.enough) {
+                var what = SIGHT ? "photos" : "recordings";
                 status.textContent = birds.length
-                    ? "Only " + birds.length + " of the likely birds here have recordings, too few for a quiz. Study them below."
-                    : "Couldn't find recordings for the birds likely here. Try a wider search radius.";
+                    ? "Only " + birds.length + " of the likely birds here " + (birds.length === 1 ? "has " : "have ") + what + ", too few for a quiz. Study them below."
+                    : {% if trip %}"Couldn't find " + what + " for your trip's birds. Reload the page to try again."{% else %}"Couldn't find " + what + " for the birds likely here. Try a wider search radius."{% endif %};
                 if (birds.length) renderStudy();
                 return;
             }
             status.hidden = true;
-            var all = pools(), likely = all.likely.length, seen = all.seen.length;
-            document.getElementById("quiz-intro").textContent = "Mostly the " + likely + " likeliest birds here" +
-                (seen ? ", with " + seen + " others seen here" : "") +
-                (all.missed.length ? " and the " + all.missed.length + " you've missed before" : "") + ".";
+            var practise = learning().length;
+            var likely = birds.filter(function(b) { return b.pool === "likely"; }).length;
+            var seen = birds.filter(function(b) { return b.pool === "seen"; }).length;
+            document.getElementById("quiz-intro").textContent = "Mostly the " + likely + " likeliest birds {% if trip %}on your trip{% else %}here{% endif %}" +
+                (seen ? ", with " + seen + " others seen {% if trip %}there{% else %}here{% endif %}" : "") + "." +
+                (practise ? " You're still learning " + practise + " of them, so " + (practise === 1 ? "it comes" : "they come") + " up more." : "");
             start.hidden = false;
         })
         .catch(function(e) {
-            console.error("LeBird ear training error:", e);
+            console.error("LeBird quiz error:", e);
             status.textContent = LeBird.why(e, "Couldn't load the birds. Reload the page to try again.");
         });
 }());
 </script>
 {% endif %}
+{% if not trip %}
 {% include "partials/place_search.html" %}
 <script>
 // Pick a place (or another one): this page again, quizzing on that place's birds
@@ -476,9 +520,9 @@
         var miles = parseInt(radius, 10);
         // Past searches are for the planner too, whose radius goes to 20 miles
         Places.record({name: name, lat: lat, lon: lon, radius: Math.min(miles, 20), date: when.value});
-        if (window.showLoader) showLoader("Finding the birds near " + name.split(",")[0] + "…", "Their recordings come next.");
+        if (window.showLoader) showLoader("Finding the birds near " + name.split(",")[0] + "…", "Their {% if kind == "sight" %}photos{% else %}recordings{% endif %} come next.");
         var query = { lat: lat, lon: lon, display_name: name, radius: miles, target_date: when.value, from: "learn" };
-        window.location.href = "{% url 'birds:ear_training' %}?" + new URLSearchParams(query).toString();
+        window.location.href = "{{ page_url }}?" + new URLSearchParams(query).toString();
     }
 
     var search = Places.attach({
@@ -517,4 +561,5 @@
     });
 }());
 </script>
+{% endif %}
 {% endblock %}

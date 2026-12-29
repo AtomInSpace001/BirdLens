@@ -9,6 +9,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from django.contrib.auth.views import redirect_to_login
 from django.core.cache import cache
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -76,6 +77,7 @@ from sightings.services.inaturalist import (
     compute_baseline_score,
     get_bird_photos,
     get_inat_metadata,
+    get_photo_lists,
     get_taxon_profile,
     photo_page,
     photo_size,
@@ -691,6 +693,8 @@ def results_view(request):
 
     # The forecast's other days, each a link to this search on that day
     week = get_week(lat, lon, target_date)
+    quiz_query = _search_query({"lat": lat, "lon": lon, "display_name": display_name, "radius": radius,
+                                "target_date": target_date})
     trip = request.GET.get("trip", "")
     for day in (week or {}).get("days", []):
         if not day["is_shoot"]:
@@ -717,9 +721,8 @@ def results_view(request):
         "shoot_suggestions": shoot_suggestions,
         "advice": {"start": START, **for_day(lat, target_date, weather)},
         "filter_categories": [("all", "All"), *GROUPS],
-        "ear_training_url": reverse("birds:ear_training") + "?" + _search_query({
-            "lat": lat, "lon": lon, "display_name": display_name, "radius": radius, "target_date": target_date,
-        }),
+        "ear_training_url": f"{reverse('birds:ear_training')}?{quiz_query}",
+        "sight_quiz_url": f"{reverse('birds:sight_quiz')}?{quiz_query}",
         # Safe JSON blob for the light ribbon JS (local minutes past midnight) —
         # avoids Django vars in <script>
         "gh_data": {
@@ -1516,55 +1519,132 @@ def _shoot_query(search: dict) -> str:
     return _search_query({**search, "radius": min(search["radius"], max(RADIUS_OPTIONS))})
 
 
-def ear_training_view(request):
-    """Ear-training quiz page; its birds load from ear_training_data_view. A place
-    can be picked here (from=learn), out to a region's 100 miles, or come from a
-    search's results."""
-    search = _quiz_search(request)
+# The two quizzes share a page (learn/quiz.html) and a way of choosing birds.
+# Each one's page and its birds' JSON:
+QUIZZES = {"sounds": ("birds:ear_training", "birds:ear_training_data"),
+           "sight": ("birds:sight_quiz", "birds:sight_quiz_data")}
+
+
+def _quiz_trip(request) -> Trip | None:
+    """The trip a quiz is for (?trip=), or None without one. Only its owner's."""
+    raw = request.GET.get("trip", "")
+    if not raw:
+        return None
+    trip = None
+    if request.user.is_authenticated and re.fullmatch(r"[0-9]{1,9}", raw):
+        trip = request.user.trips.filter(pk=raw).first()
+    if trip is None:
+        raise Http404("No such trip")
+    return trip
+
+
+def _quiz_page(request, kind: str):
+    """A quiz's page; its birds load from its JSON. A place can be picked here
+    (from=learn), out to a region's 100 miles, or come from a search's results;
+    or it's for the birds of a trip."""
+    if request.GET.get("trip") and not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    page, data = QUIZZES[kind]
+    other = reverse(QUIZZES["sight" if kind == "sounds" else "sounds"][0])
+    context = {"kind": kind, "page_url": reverse(page), "other_url": other}
+    trip = _quiz_trip(request)
+    search = None if trip else _quiz_search(request)
     today = date.today()
-    context = {"search": search, "radii": QUIZ_RADII, "months": _quiz_months(today)}
+    if trip:
+        query = f"trip={trip.pk}"
+        context.update({"trip": trip, "about": f"your trip to {trip.short_name}", "back_url": trip.url,
+                        "other_url": f"{other}?{query}"})
+    else:
+        context.update({"radii": QUIZ_RADII, "months": _quiz_months(today)})
     if search:
+        query = _search_query(search)
+        picked_here = request.GET.get("from") == "learn"
         context.update({
-            "query": _search_query(search),
-            "picked_here": request.GET.get("from") == "learn",
-            "results_url": f"{reverse('birds:results')}?{_shoot_query(search)}",
+            "search": search,
+            "about": search["display_name"],
+            "picked_here": picked_here,
+            "back_url": f"{reverse('birds:results')}?{_shoot_query(search)}",
+            "other_url": f"{other}?{query}" + ("&from=learn" if picked_here else ""),
             "target_date_display": long_date(search["target_date"]),
             "this_week": abs((search["target_date"] - today).days) <= 3,
         })
-    return render(request, "learn/sounds.html", context)
+    if trip or search:
+        context["birds_url"] = f"{reverse(data)}?{query}"
+    return render(request, "learn/quiz.html", context)
 
 
-# Longest the quiz waits for recordings, and how many birds it asks about at once
+def ear_training_view(request):
+    """Sound ID: name the bird from a recording."""
+    return _quiz_page(request, "sounds")
+
+
+def sight_quiz_view(request):
+    """Sight ID: name the bird from a photo."""
+    return _quiz_page(request, "sight")
+
+
+# Longest a quiz waits for its birds' recordings, and how many it asks about at
+# once; and longest a trip's quiz waits for its shoots' birds, and how many at once
 QUIZ_TIMEOUT = 20
 QUIZ_WORKERS = 6
+QUIZ_TRIP_TIMEOUT = 30
+QUIZ_TRIP_WORKERS = 3
 
 
-@limited
-def ear_training_data_view(request):
-    """JSON: the birds at a search that have recordings, each with up to three
-    and its pool (learn.quiz_pools): the likeliest best first, then others seen
-    there, then those of the birds the person missed before (?missed=, names
-    separated by commas, the latest first) that live there. The page builds the
-    questions."""
-    search = _quiz_search(request)
-    if search is None:
-        return JsonResponse({"error": "A place (lat, lon) is required"}, status=400)
-    radius_km = round(search["radius"] * KM_PER_MILE)
-    data = _score_species(search["lat"], search["lon"], radius_km, search["target_date"])
-    missed = [name.strip() for name in request.GET.get("missed", "").split(",") if name.strip()]
-    pools = learn.quiz_pools(_ranked_cards(data), missed[:learn.QUIZ_MISSED])
-    candidates = [(pool, card) for pool, cards in pools.items() for card in cards]
-    found = run_all(
-        {c["scientific_name"]: (lambda sci=c["scientific_name"]: get_sounds(sci)) for _, c in candidates},
-        timeout=QUIZ_TIMEOUT,
-        workers=QUIZ_WORKERS,
-    )
+def _quiz_cards(search: dict) -> list[dict]:
+    """The cards of the birds at a search, best first, each with its page's address."""
+    data = _score_species(search["lat"], search["lon"], round(search["radius"] * KM_PER_MILE), search["target_date"])
     query = _shoot_query(search)
+    return [{**card, "page": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}"}
+            for card in _ranked_cards(data)]
+
+
+def _trip_quiz_cards(trip: Trip) -> list[dict]:
+    """The cards of the birds at a trip's shoots, taken in turns from each, so every
+    shoot has its likeliest birds in the quiz."""
+    searches = [{"lat": s.lat, "lon": s.lon, "display_name": s.place_name, "radius": s.radius,
+                 "target_date": s.days[len(s.days) // 2]} for s in trip.shoots.all()]
+    found = run_all({i: (lambda search=search: _quiz_cards(search)) for i, search in enumerate(searches)},
+                    timeout=QUIZ_TRIP_TIMEOUT, workers=QUIZ_TRIP_WORKERS)
+    return learn.take_turns([learn.learnable(cards) for cards in found.values() if cards])
+
+
+def _quiz_sounds(names: list[str]) -> dict[str, dict]:
+    """What the sound quiz needs of each bird with recordings, by scientific name."""
+    found = run_all({sci: (lambda sci=sci: get_sounds(sci)) for sci in names},
+                    timeout=QUIZ_TIMEOUT, workers=QUIZ_WORKERS)
+    return {sci: {"source": result["source"], "sounds": result["sounds"]}
+            for sci, result in found.items() if result and result.get("sounds")}
+
+
+def _quiz_photos(names: list[str]) -> dict[str, dict]:
+    """What the photo quiz needs of each bird with photos LeBird may show."""
+    taxa = inat_taxa()
+    found = get_photo_lists([taxa[sci] for sci in names if sci in taxa])
+    return {sci: {"photos": [{"url": p["photo_url"], "large": photo_size(p["photo_url"], "large"),
+                              "credit": p["photo_credit"], "page": photo_page(p["photo_url"])} for p in photos]}
+            for sci in names if (photos := found.get(taxa.get(sci)))}
+
+
+def _quiz_data(request, look_up):
+    """JSON: the birds of a search or a trip for a quiz, each with what look_up
+    finds for it and its pool (learn.quiz_pools): the likeliest best first, then
+    others seen there, then those of the birds the person is still learning
+    (?missed=, names separated by commas, those most in need first) that live
+    there. The page builds the questions."""
+    trip = _quiz_trip(request)
+    search = None if trip else _quiz_search(request)
+    if not trip and search is None:
+        return JsonResponse({"error": "A place (lat, lon) is required"}, status=400)
+    cards = _trip_quiz_cards(trip) if trip else _quiz_cards(search)
+    missed = [name.strip() for name in request.GET.get("missed", "").split(",") if name.strip()]
+    pools = learn.quiz_pools(cards, missed[:learn.QUIZ_MISSED])
+    candidates = [(pool, card) for pool, cards in pools.items() for card in cards]
+    found = look_up([card["scientific_name"] for _, card in candidates])
     birds, counts = [], dict.fromkeys(pools, 0)
     most = {"likely": learn.QUIZ_BIRDS, "seen": learn.QUIZ_SEEN, "missed": learn.QUIZ_MISSED}
     for pool, card in candidates:
-        result = found.get(card["scientific_name"])
-        if not result or not result.get("sounds") or counts[pool] >= most[pool]:
+        if card["scientific_name"] not in found or counts[pool] >= most[pool]:
             continue
         counts[pool] += 1
         birds.append({
@@ -1574,15 +1654,26 @@ def ear_training_data_view(request):
             "category": card["category"],
             "photo_url": card.get("photo_url") or "",
             "photo_credit": card.get("photo_credit") or "",
-            "detail_url": f"{reverse('birds:species_detail', args=[card['scientific_name']])}?{query}",
-            "source": result["source"],
-            "sounds": result["sounds"],
+            "detail_url": card["page"],
+            **found[card["scientific_name"]],
         })
     return JsonResponse({
         "birds": birds,
         "choices": learn.QUIZ_CHOICES,
         "enough": counts["likely"] + counts["seen"] >= learn.QUIZ_CHOICES,
     })
+
+
+@limited
+def ear_training_data_view(request):
+    """JSON: the sound quiz's birds, each with up to three recordings (_quiz_data)."""
+    return _quiz_data(request, _quiz_sounds)
+
+
+@limited
+def sight_quiz_data_view(request):
+    """JSON: the photo quiz's birds, each with up to four photos (_quiz_data)."""
+    return _quiz_data(request, _quiz_photos)
 
 
 SOUND_TYPES = {".m4a": "audio/mp4", ".webp": "image/webp"}

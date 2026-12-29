@@ -287,7 +287,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     <div class="wiki-passage" id="wiki-voice" hidden></div>
     <p class="playback-note">Learn its voice before you go: most birds are heard before they're seen. Don't play recordings to call birds in, especially in spring and summer when they're nesting.</p>
     {% if lat is not None %}
-    <p class="small guide-links"><a href="{% url 'birds:ear_training' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">Quiz yourself on the sounds of the birds likely near {{ display_name }}</a></p>
+    <p class="small guide-links"><a href="{% url 'birds:ear_training' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">Quiz yourself on the sounds of the birds likely near {{ display_name }}</a>, or <a href="{% url 'birds:sight_quiz' %}?lat={{ lat }}&lon={{ lon }}&display_name={{ display_name|urlencode }}&radius={{ radius }}&target_date={{ target_date }}">on how they look</a></p>
     {% endif %}
 </section>
 

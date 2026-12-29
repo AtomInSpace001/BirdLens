@@ -284,6 +284,7 @@ window.LeBird = (function() {
             return title ? "Back to " + title : "Back";
         }],
         [exact("{% url 'birds:ear_training' %}"), says("Back to the sound quiz")],
+        [exact("{% url 'birds:sight_quiz' %}"), says("Back to the photo quiz")],
         [under("{% url 'birds:learn' %}"), says("Back to Learn")],
         [under("{% url 'photo_id:identify' %}"), says("Back to Photo ID")],
         [like("{% url 'users:trip' 0 %}", "0", "\\d+"), says("Back to your trip")],

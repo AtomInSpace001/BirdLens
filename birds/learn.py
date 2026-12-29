@@ -87,13 +87,13 @@ def neighbours(slug: str) -> tuple[Article | None, Article | None]:
             ARTICLES[i + 1] if i + 1 < len(ARTICLES) else None)
 
 
-# ── Ear training ─────────────────────────────────────────────────────────────
+# ── The quizzes, by sound and by sight ───────────────────────────────────────
 
-# How many of the likeliest birds to look up recordings for, and how many
-# with recordings to quiz on; the same for other birds seen at the place,
-# picked at random; and how many birds the person missed before the page may
-# ask for. Recordings are cached for a week per bird, so only a first visit
-# to a place waits for them.
+# How many of the likeliest birds to look up recordings (or photos) for, and
+# how many with some to quiz on; the same for other birds seen at the place,
+# picked at random; and how many birds the person is still learning the page
+# may ask for. Both are cached for a week per bird, so only a first visit to a
+# place waits for them.
 QUIZ_CANDIDATES = 16
 QUIZ_BIRDS = 12
 QUIZ_SEEN_CANDIDATES = 16
@@ -109,28 +109,45 @@ def _learnable(card: dict) -> bool:
     return not card.get("rarity_event") and bool(card.get("has_historical") or card.get("has_recent"))
 
 
+def learnable(cards: list[dict]) -> list[dict]:
+    """The cards of birds worth learning, in the order given."""
+    return [c for c in cards if _learnable(c)]
+
+
 def quiz_candidates(cards: list[dict]) -> list[dict]:
-    """The likeliest birds worth learning by ear, best first.
+    """The likeliest birds worth learning, best first.
 
     cards: species cards, highest score first."""
-    return [c for c in cards if _learnable(c)][:QUIZ_CANDIDATES]
+    return learnable(cards)[:QUIZ_CANDIDATES]
 
 
 def quiz_pools(cards: list[dict], missed=(), rng=random) -> dict[str, list[dict]]:
-    """The quiz's birds to look up recordings for, in the page's three pools:
+    """The quiz's birds to look up recordings or photos for, in three pools:
     "likely", the likeliest here (quiz_candidates); "seen", others reported
     here, picked at random, those seen in the last few weeks first; and
-    "missed", birds the person got wrong before (missed: scientific names,
-    the latest first) that are birds of this place too, and in neither of the
-    others. The page asks half its questions from the first, a fifth from the
-    second and the rest from the third."""
-    learnable = [c for c in cards if _learnable(c)]
-    likely, rest = learnable[:QUIZ_CANDIDATES], learnable[QUIZ_CANDIDATES:]
+    "missed", birds the person is still learning (missed: scientific names,
+    those most in need first) that are birds of this place too, and in neither
+    of the others. The page picks each question's bird from all of them, by how
+    well the person knows it (static/js/quiz-memory.js)."""
+    birds = learnable(cards)
+    likely, rest = birds[:QUIZ_CANDIDATES], birds[QUIZ_CANDIDATES:]
     recent = [c for c in rest if c.get("has_recent")]
     earlier = [c for c in rest if not c.get("has_recent")]
     seen = rng.sample(recent, min(len(recent), QUIZ_SEEN_CANDIDATES))
     seen += rng.sample(earlier, min(len(earlier), QUIZ_SEEN_CANDIDATES - len(seen)))
     taken = {c["scientific_name"] for c in likely + seen}
-    here = {c["scientific_name"]: c for c in learnable}
+    here = {c["scientific_name"]: c for c in birds}
     asked = [name for name in dict.fromkeys(missed) if name in here and name not in taken]
     return {"likely": likely, "seen": seen, "missed": [here[name] for name in asked[:QUIZ_MISSED]]}
+
+
+def take_turns(places: list[list[dict]]) -> list[dict]:
+    """One list of cards from several places' (a trip's shoots), each best first:
+    the first of each place, then the second of each, and so on. A bird of two
+    places comes once, from where it ranks best."""
+    birds = {}
+    for i in range(max(map(len, places), default=0)):
+        for cards in places:
+            if i < len(cards):
+                birds.setdefault(cards[i]["scientific_name"], cards[i])
+    return list(birds.values())

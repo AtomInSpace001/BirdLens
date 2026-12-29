@@ -18,6 +18,7 @@ Disallow: /map/seasonal/
 Disallow: /migration/moving/
 Disallow: /learn/news/
 Disallow: /learn/sounds/birds/
+Disallow: /learn/sight/birds/
 Disallow: /photo-id/model/
 Disallow: /species/*/ebird/
 Disallow: /species/*/guide/

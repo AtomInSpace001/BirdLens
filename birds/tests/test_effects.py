@@ -61,10 +61,12 @@ const doc = el("document");
 doc.documentElement = el("html"); doc.body = el("body"); doc.createElement = el;
 doc.getElementById = () => null; doc.querySelectorAll = () => [];
 globalThis.document = doc;
-function link(href, inner) {
+// inner: what's in it; beside: it's on a part of the page that shows its bird's photos already
+function link(href, inner, beside) {
     const a = el("a"), url = new URL(href, location.href);
     Object.assign(a, {href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, hash: url.hash,
-                      closest() { return a; }, matches() { return true; }, querySelector() { return inner || null; }});
+                      closest(sel) { return sel !== "[data-photos-shown]" || beside ? a : null; },
+                      matches() { return true; }, querySelector() { return inner || null; }});
     return a;
 }
 const over = (a, type) => doc.fire("pointerover", {target: a, pointerType: type || "mouse", clientX: 60, clientY: 110});
@@ -187,7 +189,8 @@ class EffectsScriptTests(SimpleTestCase):
         # birds/bird_names.py: <span class="bird-name" data-bird="/species/.../">
         self.assertEqual(self.run_js(f"""
             const name = el("span");
-            Object.assign(name, {{dataset: {{bird: "{DOVE}"}}, closest() {{ return name; }}, querySelector() {{ return null; }}}});
+            Object.assign(name, {{dataset: {{bird: "{DOVE}"}}, closest(sel) {{ return sel === "[data-photos-shown]" ? null : name; }},
+                                 querySelector() {{ return null; }}}});
             over(name); await wait(2100); return [asked, peeks()];
         """), [[f"{DOVE}photo/"], 1])
 
@@ -196,6 +199,7 @@ class EffectsScriptTests(SimpleTestCase):
             const links = {{
                 "the bird this page is about": link("/species/Corvus%20brachyrhynchos/?lat=1&lon=2"),
                 "a photo already": link("{DOVE}", el("img")),
+                "its photos beside it": link("{DOVE}", null, true),
                 "another page": link("/learn/"),
                 "another site": link("https://ebird.org/species/moudov/"),
             }}, out = {{}};

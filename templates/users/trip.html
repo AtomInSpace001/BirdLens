@@ -28,6 +28,9 @@
     </ol>
     {% if not over %}<a class="btn btn-quiet trip-add" href="{{ add_shoot_url }}">{% icon "plus" %}Add a shoot</a>{% endif %}
     {% endif %}
+    {% if not over %}
+    <p class="trip-learn">Learn your trip's birds <a href="{% url 'birds:ear_training' %}?trip={{ trip.pk }}">by sound</a> or <a href="{% url 'birds:sight_quiz' %}?trip={{ trip.pk }}">by sight</a></p>
+    {% endif %}
     <p class="trip-copy" id="trip-copy" role="status" hidden></p>
     <p class="trip-copy trip-waiting" id="trip-waiting" role="status" hidden></p>
 </header>
