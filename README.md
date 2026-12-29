@@ -176,7 +176,6 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Proxies:** `TRUSTED_PROXY_HOPS` (default 1) is how many proxies in front of LeBird add to `X-Forwarded-For`. The limits on visitors, on Photo ID and on sign-in count each visitor by the address the outermost of them saw. Set it to 2 behind a CDN and a load balancer, say. With it too low, visitors behind the same proxy share their limits. With it too high, a visitor can choose the address they're counted under, and sign-in pages fail (allauth refuses a request that came through fewer proxies than it was told to expect).
 - **Visitor limits:** each account, or address when signed out, can open 150 searches, bird pages and maps a minute (`VISITOR_MINUTE_LIMIT`) and 2,000 an hour (`VISITOR_HOUR_LIMIT`), so one script can't keep the site busy or use up the free services. Someone browsing quickly opens about 20 a minute, but everyone on one wifi can share an address: raise both before showing LeBird to a class or a club. See [core/limits.py](core/limits.py).
 - **More than one server:** use Postgres. The caches (scores, sightings, and the counts behind every limit) are kept in the database, so every server shares them.
-- **Backups:** the database holds people's accounts. Overwrite each backup within a month, as the privacy page says, so a deleted account is gone from those too. SQLite keeps its newest changes in a second file beside `db.sqlite3`, so don't just copy that one: run `python -m sqlite3 db.sqlite3 "VACUUM INTO 'copy.sqlite3'"` and keep the copy it makes.
 
 ### On Azure
 Azure App Service runs the image as it is. You need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), not Docker: Azure builds the image itself. Pick your own names for the parts in angle brackets.
@@ -288,12 +287,37 @@ What's particular to Fly.io:
   seq 250 | xargs -P 8 -I{} curl -s -o /dev/null -w '%{http_code}\n' "https://<app>.fly.dev/results/?lat=47.742&lon=-121.985" | sort | uniq -c
   ```
 - **New data:** `fly ssh sftp put` never overwrites a file, and won't copy into a folder that exists. Remove the old copy first (`fly ssh console -C "rm -rf /data/lebird"`), then copy the new folder with the same `fly ssh sftp put` and run the `chown` command again.
-- **Backups:** Fly keeps a snapshot of the volume from each day, for 5 days. A volume lives on one server and isn't copied anywhere else, so keep your own copy of the database too ([how](#what-the-host-needs-to-know), from `fly ssh console`), or use Postgres (Fly's Managed Postgres, or any other) by setting `DATABASE_URL` to it.
+- **Backups:** Fly keeps a snapshot of the volume from each day, for 5 days. A volume lives on one server and isn't copied anywhere else, so keep your own copy of the database too ([Backups](#backups), from `fly ssh console`), or use Postgres (Fly's Managed Postgres, or any other) by setting `DATABASE_URL` to it.
 - **Speed:** shared CPUs are slowed down under steady heavy use. If bird pages and searches are slow, a `performance` Machine size helps.
 - **Cost:** in December 2026, Fly's price list put shared-cpu-2x at $4.39 a month with 512 MB, plus $6 a month for each extra GB of memory. That makes about $19 a month for 3 GB, worked out from those prices rather than quoted by Fly. The 5 GB volume costs $0.75 a month. Check [Fly's pricing](https://fly.io/docs/about/pricing/) for your region.
 
+### Backups
+The database holds people's accounts. Hosts keep copies of it, but those go when the server or the account does, so save one on your own computer too. Copies must be gone within a month, as the privacy page says, so that a deleted account is gone from those as well.
+
+`python manage.py save_backup <folder>` saves the accounts, birds, trips and quiz totals of the database that `LEBIRD_LIVE_DATABASE_URL` names, and deletes copies over 30 days old. To have Windows do it every day (steps 1 and 2 are for Azure, with `$app` and `$db` set as in its step 3):
+
+1. Let your computer reach the database. A search for "what is my IP address" shows your address.
+   ```powershell
+   az postgres flexible-server firewall-rule create -g lebird -s $db -n home --start-ip-address <your address> --end-ip-address <your address>
+   ```
+2. Keep the database's address in your Windows account, then close and reopen the terminal (or VS Code) so it's seen:
+   ```powershell
+   [Environment]::SetEnvironmentVariable("LEBIRD_LIVE_DATABASE_URL", (az webapp config appsettings list -g lebird -n $app --query "[?name=='DATABASE_URL'].value" -o tsv), "User")
+   ```
+3. Run `scripts\backup.cmd`. It saves a copy in `LeBirdBackups` in your user folder, or opens Notepad with what went wrong.
+4. Run it every evening, or as soon as the computer is next on:
+   ```powershell
+   Register-ScheduledTask "LeBird backup" -Action (New-ScheduledTaskAction -Execute "$PWD\scripts\backup.cmd") -Trigger (New-ScheduledTaskTrigger -Daily -At 7pm) -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+   ```
+
+- **Looking after the copies:** they hold people's email addresses and the hashes of their passwords. Turn on device encryption in Windows (Settings > Privacy & security), and don't sync the folder anywhere.
+- **If your internet address changes,** the backup fails and says so. Run step 1 again.
+- **Putting one back:** with `DATABASE_URL` naming an empty database, run `python manage.py migrate`, then `python manage.py loaddata <the file>`. Try it once before you need it.
+- **SQLite,** if the site uses that: it keeps its newest changes in a second file beside `db.sqlite3`, so don't just copy that one. Run `python -m sqlite3 db.sqlite3 "VACUUM INTO 'copy.sqlite3'"` on the host and keep the copy it makes.
+
 ### Before a public launch
 - Run `python manage.py check --deploy` with the site's settings. It should find nothing.
+- Put a backup back into an empty database, to see that it works.
 - Read through [the privacy page](templates/about/privacy.html) and [the terms](templates/about/terms.html). They describe LeBird as this code runs it, and aren't legal advice. If you change what it keeps or who it asks, change them too.
 - Register the domain with Stadia Maps ([Outside services](#outside-services)).
 - Turn on Dependabot alerts in the GitHub repository's settings, and install security updates when they come: `requirements.txt` pins every package.
