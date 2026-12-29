@@ -187,7 +187,9 @@ class LibraryTestCase(SoundsTestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        settings = override_settings(SOUNDS_DIR=folder.name)
+        # No xeno-canto key, whatever this machine has set: a bird the library
+        # hasn't got is looked up on iNaturalist alone
+        settings = override_settings(SOUNDS_DIR=folder.name, XENO_CANTO_API_KEY="")
         settings.enable()
         self.addCleanup(settings.disable)
 
