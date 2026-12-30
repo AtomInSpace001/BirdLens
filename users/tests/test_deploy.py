@@ -100,3 +100,7 @@ class SettingsTests(TestCase):
 
     def test_health_check_comes_before_the_security_middleware(self):
         self.assertEqual(settings.MIDDLEWARE[0], "core.health.HealthCheckMiddleware")
+
+    def test_a_deployed_sites_static_files_count_towards_the_months_ceiling(self):
+        deployed = self.settings_with(DJANGO_DEBUG="0", DATABASE_URL="sqlite:////data/db.sqlite3")["MIDDLEWARE"]
+        self.assertLess(deployed.index("core.allowance.MonthlyCeiling"), deployed.index("whitenoise.middleware.WhiteNoiseMiddleware"))

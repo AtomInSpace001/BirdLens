@@ -78,6 +78,8 @@ MIDDLEWARE = [
     # First, so a platform's health probe is answered before the host check
     # and the HTTPS redirect
     'core.health.HealthCheckMiddleware',
+    # Before anything that sends a page or a file, to count them all
+    'core.allowance.MonthlyCeiling',
     'django.middleware.security.SecurityMiddleware',
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -368,6 +370,10 @@ PHOTO_ID_RANK_HOURLY_LIMIT = int(os.environ.get("PHOTO_ID_RANK_HOURLY_LIMIT", "5
 # about 20 a minute, and everyone on one wifi can share an address
 VISITOR_MINUTE_LIMIT = int(os.environ.get("VISITOR_MINUTE_LIMIT", "150"))
 VISITOR_HOUR_LIMIT = int(os.environ.get("VISITOR_HOUR_LIMIT", "2000"))
+
+# The most LeBird sends everyone in a month, in GB, for a host that charges by the
+# amount (core/allowance.py). 0 is no ceiling
+LEBIRD_MONTHLY_GB = float(os.environ.get("LEBIRD_MONTHLY_GB") or 0)
 
 # How many proxies in front of the app add to X-Forwarded-For: the visitor's
 # address, for the limits above and allauth's sign-in limits, is the

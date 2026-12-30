@@ -431,7 +431,10 @@
             return new Uint8Array(await hit.arrayBuffer());
         }
         const response = await fetch(url, {credentials: "same-origin"});
-        if (!response.ok || !response.body) throw new Error("the model didn't download (" + response.status + ")");
+        if (!response.ok || !response.body) {
+            const said = await response.json().catch(() => ({}));
+            throw new Error(said.error || "the model didn't download (" + response.status + ")");
+        }
         const reader = response.body.getReader(), chunks = [];
         let got = 0;
         for (;;) {

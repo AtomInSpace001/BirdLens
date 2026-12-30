@@ -1,0 +1,5 @@
+{% extends "error_plain.html" %}
+{% block title %}{% if back %}Resting{% else %}Slow down a little{% endif %}{% endblock %}
+{% block heading %}{% if back %}LeBird is resting{% else %}That's a lot at once{% endif %}{% endblock %}
+{% block words %}{% if back %}LeBird can only send so much in a month, and this month's has gone. It's back on {{ back }}.{% else %}LeBird limits how much each person can download in an hour, so there's enough for everyone. Try again in {{ minutes }} minute{{ minutes|pluralize }}.{% endif %}{% endblock %}
+{% block way_on %}{% endblock %}

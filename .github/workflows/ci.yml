@@ -220,6 +220,7 @@ jobs:
       - name: Serve with Gunicorn and load the pages
         env:
           DJANGO_SECURE_SSL_REDIRECT: "0"  # this check talks plain HTTP
+          LEBIRD_MONTHLY_GB: "130"         # as on Azure, so what LeBird sends is counted
         run: |
           gunicorn config.wsgi --config gunicorn.conf.py > gunicorn.log 2>&1 &
           echo $! > gunicorn.pid

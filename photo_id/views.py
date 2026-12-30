@@ -31,6 +31,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from birds.directory import all_birds
 from core.content_policy import WITH_MODELS
+from core.allowance import back_on, model_can_go
 from core.limits import HOUR, count, visitor
 from core.lookups import run_all
 from sightings.services.inaturalist import get_taxon_profile
@@ -303,6 +304,10 @@ def model_file_view(request, name):
     files = model.browser_files()
     if not files or name not in {f["file"] for f in files.values()}:
         raise Http404("No such model file")
+    if name == files["vision"]["file"] and not model_can_go():
+        # The sort page says this. The bird finder still goes, which the server's way of sorting needs
+        return _error("LeBird has sent it to as many browsers as it can this month. Choose “On the LeBird server” "
+                      f"instead, or try again from {back_on()}", 429)
     response = FileResponse(open(model.folder() / name, "rb"), content_type="application/octet-stream")
     response["Cache-Control"] = "public, max-age=31536000, immutable"
     return response

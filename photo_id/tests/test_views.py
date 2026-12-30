@@ -4,6 +4,7 @@ page's rank call, and the model files it downloads."""
 import base64
 import json
 import re
+import time
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -12,7 +13,7 @@ import numpy as np
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
-from django.test import Client, RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from birds.tests.helpers import assert_inline_scripts_parse
 from core.limits import store, visitor
@@ -360,6 +361,17 @@ class ModelFileTests(ViewTestCase):
         self.assertEqual(response["Cache-Control"], "public, max-age=31536000, immutable")
         self.assertEqual(response["Content-Type"], "application/octet-stream")
         response.close()
+
+    @override_settings(LEBIRD_MONTHLY_GB=1)
+    def test_the_big_one_stops_near_the_months_ceiling(self):
+        store.set(time.strftime("sent:%Y-%m", time.gmtime()), 8 * 10 ** 8)
+        refused = self.client.get(reverse("photo_id:model_file", args=["vision.onnx"]))
+        self.assertEqual((refused.status_code, refused["Cache-Control"]), (429, "no-store"))
+        self.assertIn("Choose “On the LeBird server” instead", refused.json()["error"])
+        self.assertContains(self.client.get(SORT), "On the LeBird server")   # as the message calls it
+        finder = self.client.get(reverse("photo_id:model_file", args=["detector.onnx"]))
+        self.assertEqual(finder.status_code, 200)   # that way of sorting needs this one
+        finder.close()
 
     def test_nothing_else_in_the_folder_is_served(self):
         for name in ("labels.json", "manifest.json", "text.npy", "elsewhere.onnx"):

@@ -25,12 +25,16 @@ _warned = False
 
 def count(key: str, seconds: int, by: int = 1) -> int:
     """Adds to the key's count for this minute, hour or day, and returns it."""
-    key = f"{key}:{seconds}:{int(time.time() // seconds)}"
-    store.add(key, 0, seconds + MINUTE)
+    return add(f"{key}:{seconds}:{int(time.time() // seconds)}", by, seconds + MINUTE)
+
+
+def add(key: str, by: int, keep: int) -> int:
+    """Adds to a count that's kept for that many seconds from its start, and returns it."""
+    store.add(key, 0, keep)
     try:
         return store.incr(key, by)
     except ValueError:   # it ran out between the two
-        store.set(key, by, seconds + MINUTE)
+        store.set(key, by, keep)
         return by
 
 
@@ -54,20 +58,22 @@ def _address(entry: str) -> str | None:
 
 
 def visitor(request) -> str:
-    """Who's asking: the account, or else the visitor's address. Behind
-    TRUSTED_PROXY_HOPS proxies, that's the entry the outermost one added to
-    X-Forwarded-For (entries before it are whatever the visitor sent); with
-    none, the header is ignored. An entry that isn't an address counts as the
-    connection's, the proxy's, so it can't dodge the limit."""
-    if request.user.is_authenticated:
-        return f"user{request.user.pk}"
+    """Who's asking: the account, or else the visitor's address."""
+    return f"user{request.user.pk}" if request.user.is_authenticated else came_from(request)
+
+
+def came_from(request, warn: bool = True) -> str:
+    """The visitor's address. Behind TRUSTED_PROXY_HOPS proxies, that's the entry
+    the outermost one added to X-Forwarded-For (entries before it are whatever
+    the visitor sent); with none, the header is ignored. An entry that isn't an
+    address counts as the connection's, the proxy's, so it can't dodge the limit."""
     hops = max(0, int(getattr(settings, "TRUSTED_PROXY_HOPS", 0)))
     entries = [e.strip() for e in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if e.strip()]
     if hops and len(entries) >= hops:
         address = _address(entries[-hops])
         if address:
             return "ip" + address
-    elif hops:
+    elif hops and warn:
         _warn(hops, len(entries))
     return "ip" + request.META.get("REMOTE_ADDR", "")
 
@@ -99,9 +105,14 @@ def limited(view):
     return wrapper
 
 
+def wants_page(request) -> bool:
+    """Whether someone is opening a page, rather than a page's script asking for something."""
+    return request.headers.get("Sec-Fetch-Mode") == "navigate" or "text/html" in request.headers.get("Accept", "")
+
+
 def too_many(request, seconds: int):
     wait = int(seconds - time.time() % seconds) + 1
-    if request.headers.get("Sec-Fetch-Mode") == "navigate" or "text/html" in request.headers.get("Accept", ""):
+    if wants_page(request):
         response = render(request, "429.html", {"minutes": max(1, round(wait / 60))}, status=429)
     else:
         response = JsonResponse({"error": "That's a lot of searches at once. Wait a little, then try again."}, status=429)
