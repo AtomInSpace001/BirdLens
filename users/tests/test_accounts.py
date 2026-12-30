@@ -1,10 +1,16 @@
 """Signing up, signing in and out, and the account itself."""
 import re
+import time
+from smtplib import SMTPRecipientsRefused
+from unittest import mock
 
 from allauth.account.models import EmailAddress
+from django.conf import settings
 from django.core import mail
+from django.core.cache import cache
+from django.core.mail.backends.base import BaseEmailBackend
 from django.db import IntegrityError, transaction
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from birds.tests.helpers import assert_inline_scripts_parse
@@ -23,6 +29,12 @@ def make_user(email="ann@example.com", password=PASSWORD, **extra):
     user = User.objects.create_user(username=email.split("@")[0], email=email, password=password, **extra)
     EmailAddress.objects.create(user=user, email=email, primary=True, verified=True)
     return user
+
+
+def fresh_counts(test):
+    """allauth counts who asks for what in the cache, which tests share."""
+    cache.clear()
+    test.addCleanup(cache.clear)
 
 
 def sign_in(client, email="ann@example.com", password=PASSWORD):
@@ -49,6 +61,7 @@ class SignUpTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertTrue(mail.outbox[0].subject.startswith("LeBird: "))
         self.assertEqual(mail.outbox[0].to, ["new@example.com"])
+        self.assertIn("Hello from LeBird!", mail.outbox[0].body)
         self.assertEqual(self.client.get(reverse("users:account")).status_code, 200)
 
     def test_one_account_per_email_whatever_its_capitals(self):
@@ -114,6 +127,63 @@ class SignInTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("/accounts/password/reset/key/", mail.outbox[0].body)
+
+    def test_one_visitor_cant_use_up_the_days_emails(self):
+        fresh_counts(self)
+        # A new address every minute, which the limits by the minute let through
+        answers, start = [], time.time()
+        for n in range(25):
+            with mock.patch("time.time", return_value=start + n * 61):
+                answers.append(self.client.post(reverse("account_reset_password"), {"email": f"person{n}@example.com"}).status_code)
+        self.assertEqual(answers, [302] * 20 + [429] * 5)
+        # With every other page that sends one
+        a_day = [int(n) for limits in settings.ACCOUNT_RATE_LIMITS.values() for n in re.findall(r"(\d+)/d/ip", limits)]
+        self.assertEqual((len(a_day), sum(a_day)), (3, 80))
+
+
+class RefusingBackend(BaseEmailBackend):
+    """An email service whose allowance for the day is used up."""
+
+    def send_messages(self, email_messages):
+        raise SMTPRecipientsRefused({email_messages[0].to[0]: (451, b"Daily quota exceeded")})
+
+
+@override_settings(EMAIL_BACKEND="users.tests.test_accounts.RefusingBackend", CONTACT_EMAIL="hello@example.com")
+class EmailCantBeSentTests(TestCase):
+    def setUp(self):
+        fresh_counts(self)
+
+    def post(self, page, client=None, **form):
+        """The page someone ends up on, what it tells them, and what the log says."""
+        with self.assertLogs("users.adapter", "ERROR") as log:
+            response = (client or self.client).post(reverse(page), form, follow=True)
+        self.assertEqual(response.status_code, 200)
+        return response.request["PATH_INFO"], [(m.level_tag, str(m)) for m in response.context["messages"]], log.output
+
+    def test_signing_up_works_all_the_same(self):
+        page, told, log = self.post("account_signup", email="new@example.com", password1=PASSWORD, password2=PASSWORD)
+        self.assertEqual(page, reverse("users:account"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), User.objects.get(email="new@example.com").pk)
+        self.assertEqual(told[0], ("warning", "Your account is ready, but LeBird couldn't email you to confirm your address. "
+                                              "Everything works without that."))
+        self.assertNotIn("sent to", str(told))
+        # The log says why, and not who
+        self.assertIn("Daily quota exceeded", log[0])
+        self.assertNotIn("new@example.com", log[0])
+
+    def test_a_password_reset_says_so_and_not_who_has_an_account(self):
+        make_user("ann@example.com")
+        answers = [self.post("account_reset_password", Client(), email=email)[:2] for email in ("ann@example.com", "nobody@example.com")]
+        self.assertEqual(answers[0], (reverse("account_reset_password"), [
+            ("error", "LeBird couldn't send the email just now. Try again later, or write to hello@example.com.")]))
+        self.assertEqual(answers[1], answers[0])
+
+    def test_adding_an_address_says_so(self):
+        make_user("ann@example.com")
+        sign_in(self.client)
+        page, told, _ = self.post("account_email", action_add="", email="new@example.com")
+        self.assertEqual(page, reverse("account_email"))
+        self.assertIn(("warning", "LeBird couldn't send the email to new@example.com just now. Try again later."), told)
 
 
 class SignInPageTests(TestCase):

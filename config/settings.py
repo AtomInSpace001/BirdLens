@@ -188,12 +188,20 @@ ACCOUNT_LOGOUT_REDIRECT_URL = "birds:home"
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_FORMS = {"login": "users.forms.BirdLensLoginForm"}
+ACCOUNT_ADAPTER = "users.adapter.AccountAdapter"
 # A link to confirm the address is sent, but nothing waits on it
 ACCOUNT_EMAIL_VERIFICATION = os.environ.get("DJANGO_ACCOUNT_EMAIL_VERIFICATION", "optional")
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "LeBird: "
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = "http" if DEBUG else "https"
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
+# Each of these sends an email, and a free email service allows about 100 a day. The limits
+# by the minute are allauth's own; those by the day keep one visitor to 80 altogether
+ACCOUNT_RATE_LIMITS = {
+    "signup": "20/m/ip,50/d/ip",   # room for a class on one wifi
+    "reset_password": "20/m/ip,5/m/key,20/d/ip",
+    "manage_email": "10/m/user,10/d/ip",   # by address, not account: anyone can make more accounts
+}
 
 # Google: shown only when both are set (console.cloud.google.com, an OAuth
 # client for a web application; the redirect URI is

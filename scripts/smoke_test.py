@@ -8,6 +8,11 @@ deployment is known to work with its real database, cache and settings.
 would; use it when talking to gunicorn directly with DJANGO_DEBUG=0, so
 Django's secure cookies and CSRF checks behave as they do behind the proxy.
 
+--email you@outlook.com is for a site that really sends email. The account signs
+up as you+smoke-1a2b3c@outlook.com, which Outlook, Gmail and most others deliver
+to you, so you see that the confirmation arrives. Without it the address is made
+up, and the confirmation bounces, which email services count against a sender.
+
 Uses only the standard library, so it runs anywhere Python 3 does. The account
 it makes is deleted before it finishes, even when a check fails.
 """
@@ -64,10 +69,18 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         raise AssertionError(label)
 
 
+def an_address(inbox: str | None) -> str:
+    """A new address each time: the inbox's with a label of its own, or one nobody has."""
+    label = f"smoke-{secrets.token_hex(6)}"
+    name, _, host = (inbox or "").rpartition("@")
+    return f"{name}+{label}@{host}" if name else f"{label}@example.com"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("base_url")
     parser.add_argument("--forwarded-https", action="store_true")
+    parser.add_argument("--email", metavar="ADDRESS", help="an inbox of yours, on a site that really sends email")
     args = parser.parse_args()
     site = Site(args.base_url, args.forwarded_https)
 
@@ -78,7 +91,7 @@ def main() -> int:
         status, _, _ = site.request("GET", path)
         check(f"GET {path}", status == 200, str(status))
 
-    email = f"smoke-{secrets.token_hex(6)}@example.com"
+    email = an_address(args.email)
     password = secrets.token_urlsafe(18)
     signed_up = False
     try:
@@ -91,6 +104,8 @@ def main() -> int:
 
         status, _, page = site.request("GET", "/accounts/")
         check("account page", status == 200 and email in page, str(status))
+        # Said when the email service refused it (users/adapter.py)
+        check("the confirmation was emailed", "email you to confirm" not in page, "the site's log says why it wasn't")
 
         status, where, _ = site.request("POST", "/accounts/birds/Strix%20varia/", {
             "csrfmiddlewaretoken": site.csrf(page), "action": "found", "next": "/accounts/",

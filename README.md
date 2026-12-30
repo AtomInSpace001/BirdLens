@@ -52,7 +52,7 @@ CI runs each feature's tests as its own job (see [.github/workflows/ci.yml](.git
 
 ## Accounts
 Sign-in uses [django-allauth](https://docs.allauth.org/): email and password, and Google when it's set up.
-- **Email:** sign-up sends a confirmation link, but nothing waits on it. Password resets are emailed.
+- **Email:** sign-up sends a confirmation link, but nothing waits on it. Password resets are emailed. When the email service refuses, sign-up still works, the reset page says so, and the log says why ([users/adapter.py](users/adapter.py)). A free service sends about 100 a day, so one visitor can cause 80 of them at most (`ACCOUNT_RATE_LIMITS`).
 - **Google:** in the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type "Web application". Add the authorised redirect URI `https://<your domain>/accounts/google/login/callback/` (for local testing, `http://127.0.0.1:8000/accounts/google/login/callback/`). Then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The "Continue with Google" button appears only when both are set.
 - Someone with a password account who later uses Google signs in with their password first, then connects Google from the account page. A Google login never takes over an existing account on its own.
 - Deleting an account asks for the password (or Google) again, then removes everything it kept.
@@ -232,11 +232,11 @@ az webapp config appsettings set -g lebird -n $app --settings WEBSITES_PORT=8000
 
 **5. Add the keys only you have** in the portal, which keeps them out of your terminal's history: your app > Settings > Environment variables. They are the email, contact, alert, Google, eBird and xeno-canto ones in [Settings](#settings).
 
-**6. Check it.** The first command shows LeBird's log as it starts, including any setting it's missing; Ctrl+C stops it. The second makes an account on the site, uses it and deletes it.
+**6. Check it.** The first command shows LeBird's log as it starts, including any setting it's missing; Ctrl+C stops it. The second makes an account on the site, uses it and deletes it. Give it an address you read, and the account's confirmation email should reach you.
 
 ```powershell
 az webapp log tail -g lebird -n $app
-venv\Scripts\python.exe scripts\smoke_test.py "https://$app.azurewebsites.net"
+venv\Scripts\python.exe scripts\smoke_test.py "https://$app.azurewebsites.net" --email "<an address you read>"
 ```
 
 Then search for a place, open a bird from the results, play its recording and name a photo in Photo ID. Maps stay blank until the site's address is registered with [Stadia Maps](#outside-services).

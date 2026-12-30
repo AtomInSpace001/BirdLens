@@ -1,0 +1,1 @@
+{% if signup %}Your account is ready, but LeBird couldn't email you to confirm your address. Everything works without that.{% else %}LeBird couldn't send the email to {{ email }} just now. Try again later.{% endif %}

@@ -239,7 +239,7 @@ jobs:
           curl -fsS -o /dev/null "http://127.0.0.1:8000$leaflet"
           echo "$leaflet -> 200"
       - name: Sign up, mark a bird found, delete the account
-        run: python scripts/smoke_test.py http://127.0.0.1:8000 --forwarded-https
+        run: python scripts/smoke_test.py http://127.0.0.1:8000 --forwarded-https --email owner@example.com
       - name: Gunicorn log
         if: always()
         run: |
