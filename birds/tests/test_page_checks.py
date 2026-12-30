@@ -817,7 +817,12 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
             return False
         page.wait_for_timeout(150)
         now = self.folds(page)
-        if now[i]["open"] == was[i]["open"]:
+        for _ in range(30):   # a menu closes once a frame is drawn, which took a busy computer 1.3 s
+            if now[i]["open"] != was[i]["open"]:
+                break
+            page.wait_for_timeout(100)
+            now = self.folds(page)
+        else:
             problems.append(f"'{label}' didn't {turn}")
             return False
         for j, other in now.items():
