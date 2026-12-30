@@ -266,7 +266,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# The server's today, where nothing says whose: LeBird's birds are in the US, where UTC is
+# already tomorrow all evening. A place's own today is now_at() in birds/services/solar.py
+TIME_ZONE = 'America/Los_Angeles'
 
 USE_I18N = True
 

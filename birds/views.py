@@ -55,7 +55,7 @@ from birds.field_guide import (
 from birds.look_alikes import look_alikes
 from birds.photo_advice import START, for_birds, for_day, light_for, shoot_subjects
 from birds.services.news import get_headlines
-from birds.services.solar import get_sun_times
+from birds.services.solar import get_sun_times, now_at
 from birds.services.sounds import get_sounds, library_file
 from birds.services.weather import (
     FORECAST_DAYS,
@@ -177,10 +177,12 @@ def _wide_miles(request, lat, lon) -> int | None:
 
 
 def _target_date_from(request) -> date:
+    """The day in the query string, or else today where the search is."""
     try:
         return date.fromisoformat(request.GET.get("target_date", ""))
     except ValueError:
-        return date.today()
+        place = _place_from(request)
+        return now_at(*place).date() if place else date.today()
 
 
 def _search_from(request) -> dict | None:
@@ -340,9 +342,9 @@ def _score_parts(scores: dict, card: dict, inat_info: dict, data: "_ScoredSpecie
     }
 
 
-def _weather_note(target_date: date) -> str:
+def _weather_note(lat: float, lon: float, target_date: date) -> str:
     """Explains why a day has no weather, when get_weather returned nothing."""
-    days_out = (target_date - date.today()).days
+    days_out = (target_date - now_at(lat, lon).date()).days
     if days_out < 0:
         return "Weather isn't available for past dates."
     if days_out >= FORECAST_DAYS:
@@ -795,7 +797,7 @@ def results_view(request):
         "season": season_for_date(target_date),
         "sun_times": sun_times,
         "weather": weather,
-        "weather_note": "" if weather.get("photo_quality") else _weather_note(target_date),
+        "weather_note": "" if weather.get("photo_quality") else _weather_note(lat, lon, target_date),
         "week": week,
         "shoot_suggestions": shoot_suggestions,
         "advice": {"start": START, **for_day(lat, target_date, weather)},

@@ -11,7 +11,7 @@ window.LeBird = (function() {
     function esc(s) {
         return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) { return ENTITIES[c]; });
     }
-    // A moment's day where the visitor is, as 2026-05-04. The server's today is UTC's.
+    // A moment's day where the visitor is, as 2026-05-04. The server's today is the Pacific coast's.
     function day(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); }
     function today() { return day(new Date()); }
 

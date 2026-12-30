@@ -182,7 +182,7 @@ gunicorn config.wsgi --config gunicorn.conf.py
 - **Security updates:** build and ship the image again now and then, even with no change to LeBird: it starts from the newest `python:3.13-slim`, with that month's fixes to Python and Debian.
 
 ### On Azure
-Azure App Service runs the image, beside a PostgreSQL database and a file share with the data. The steps are for PowerShell, in this folder. They need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) (`winget install --exact --id Microsoft.AzureCLI`), and not Docker. In December 2026 each command was checked against version 2.94.1's options, but they haven't been run on a real account yet.
+Azure App Service runs the image, beside a PostgreSQL database and a file share with the data. The steps are for PowerShell, in this folder. They need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) (`winget install --exact --id Microsoft.AzureCLI`), and not Docker. Steps 1 to 4 put LeBird on Azure in December 2026. Steps 7 and 8 have only been checked against version 2.94.1's options.
 
 **Cost:** about $41 a month before tax, at December 2026's prices in West US 2. The B2 server is $25, the database $12, its disk $4, and the rest cents ([today's prices](https://azure.microsoft.com/pricing/calculator/)). None of those grows by itself. What visitors download does: 100 GB a month is free, then it's 9 cents a GB. `LEBIRD_MONTHLY_GB=130` in step 4 stops LeBird there, so that's $3 at most.
 
@@ -208,10 +208,16 @@ $password = "Le" + (venv\Scripts\python.exe -c "import secrets; print(secrets.to
 $secret = venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
-**4. Make everything.** The upload is about 1.2 GB. The first start takes a few minutes.
+**4. Make everything.** The upload is about 1.2 GB, which took 4 minutes. The first start can take a few more.
 
 ```powershell
 az login
+
+# A new subscription can't make databases, storage or alerts until it has signed up for each, once
+az provider register -n Microsoft.DBforPostgreSQL --wait
+az provider register -n Microsoft.Storage --wait
+az provider register -n Microsoft.Insights --wait
+
 az group create -n lebird -l $where
 
 # The server, before anything else: new accounts are often allowed none ("Current Limit (Basic VMs): 0").

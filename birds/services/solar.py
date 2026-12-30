@@ -16,7 +16,7 @@ directional light. Civil twilight ("Arrive by") is shown separately as the
 earliest practical time to arrive and set up equipment.
 """
 import math
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from core.dates import clock
@@ -37,6 +37,13 @@ def _local_timezone(lat: float, lon: float) -> ZoneInfo | None:
         return None
     tz_name = _tf.timezone_at(lat=lat, lng=lon)
     return ZoneInfo(tz_name) if tz_name else None
+
+
+def now_at(lat: float, lon: float) -> datetime:
+    """The time it is there. Its day is the place's today, which the server's isn't always:
+    an evening in Seattle is already tomorrow in UTC."""
+    now, tz = datetime.now(timezone.utc), _local_timezone(lat, lon)
+    return now.astimezone(tz) if tz else now + timedelta(hours=round(lon / 15))
 
 
 def _utc_offset_hours(lat: float, lon: float, target_date: date) -> float:

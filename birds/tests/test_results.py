@@ -9,6 +9,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
+from birds.services.solar import now_at
 from birds.utils import inat_taxa
 from birds.views import RADIUS_OPTIONS, _recency_weight
 from core.dates import long_date, month_day
@@ -131,7 +132,7 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
 
     def test_bad_date_uses_today(self):
         response = self.get(target_date="not-a-date")
-        self.assertEqual(response.context["target_date"], date.today().isoformat())
+        self.assertEqual(response.context["target_date"], now_at(38.935, -74.906).date().isoformat())
 
     def test_radius_links_keep_the_place_and_date(self):
         html = self.get(radius="5").content.decode()
@@ -188,7 +189,8 @@ class ResultsPageTests(StubbedSourcesMixin, TestCase):
     def test_explains_missing_weather_for_past_days_and_failures(self):
         self.mocks["get_weather"].return_value = {}
         self.assertContains(self.get(target_date=days_from_today(-3)), "Weather isn&#x27;t available for past dates.")
-        self.assertContains(self.get(target_date=TODAY.isoformat()), "Couldn&#x27;t load the forecast right now.")
+        today_there = now_at(38.935, -74.906).date().isoformat()
+        self.assertContains(self.get(target_date=today_there), "Couldn&#x27;t load the forecast right now.")
 
     def test_no_weather_note_when_the_forecast_loads(self):
         self.assertEqual(self.get().context["weather_note"], "")

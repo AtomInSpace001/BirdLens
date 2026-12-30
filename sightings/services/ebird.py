@@ -116,7 +116,7 @@ def compute_recent_score(records: list[dict]) -> dict[str, float]:
     TAU = 14.0
     today = date.today()
     return {
-        sci_name: math.exp(-(today - info["last_seen_date"]).days / TAU)
+        sci_name: math.exp(-max(0, (today - info["last_seen_date"]).days) / TAU)   # it may be tomorrow there
         for sci_name, info in get_ebird_metadata(records).items()
     }
 

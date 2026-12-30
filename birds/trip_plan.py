@@ -16,12 +16,12 @@ users.views.trip_plan_view shows it. Nothing is stored: opening a trip works it
 out again.
 """
 import math
-from datetime import date, timedelta
+from datetime import timedelta
 from urllib.parse import quote
 
 from birds import ethics, photo_advice, views
 from birds.field_guide import get_field_notes, percent, time_of_day_headline, time_of_day_reported
-from birds.services.solar import get_sun_times
+from birds.services.solar import get_sun_times, now_at
 from birds.services.weather import FORECAST_DAYS, get_shoot_suggestions, get_weather
 from core.dates import clock, iso_week, month_day
 from core.geo import KM_PER_MILE, compass_words, distance_km
@@ -382,7 +382,7 @@ def _days(days: list, place: dict | None, birds: list[dict], lat: float, lon: fl
             "advice": photo_advice.for_day(lat, day, weather),
             # Too far off for a forecast: the day it starts to have one
             "forecast_from": month_day(day - timedelta(days=FORECAST_DAYS - 1))
-                             if day > date.today() + timedelta(days=FORECAST_DAYS - 1) else "",
+                             if day > now_at(lat, lon).date() + timedelta(days=FORECAST_DAYS - 1) else "",
             **outings,
         })
     return plan

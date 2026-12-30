@@ -13,9 +13,9 @@ Sources:
   dancadphotography.com — "Why I Love Cloudy Days For Bird Photography"
   wildlife-photography.uk — "Best Time of Day for Bird Photography"
 """
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 
-from birds.services.solar import get_sun_times
+from birds.services.solar import get_sun_times, now_at
 from core.dates import clock
 from core.geo import KM_PER_MILE
 from core.lookups import LookupCache, get_json
@@ -288,7 +288,7 @@ def get_weather(lat: float, lon: float, target_date: date) -> dict:
     Fetch photographer-focused weather from Open-Meteo for the given location/date.
     {} for days outside the forecast, or when it can't be reached.
     """
-    today = date.today()
+    today = now_at(lat, lon).date()   # Open-Meteo's first day is the place's own today
     days_out = (target_date - today).days
     if not 0 <= days_out < FORECAST_DAYS:
         return {}
@@ -492,7 +492,8 @@ def get_week(lat: float, lon: float, target_date: date) -> dict | None:
     cloud: the average from sunrise to sunset. best: the days whose better outing
     beats some other day's; best_part: "morning" or "evening" when only that one does.
     """
-    today = date.today()
+    there = now_at(lat, lon)
+    today = there.date()
     if not 0 <= (target_date - today).days < FORECAST_DAYS:
         return None
     week = _lookups.lookup((round(lat, 3), round(lon, 3), today, "week"), _fetch_week, lat, lon)
@@ -503,7 +504,6 @@ def get_week(lat: float, lon: float, target_date: date) -> dict | None:
         day = date.fromisoformat(iso)
         sun = get_sun_times(lat, lon, day)
         mins, hours = sun.get("_mins", {}), _hours_of(week["hourly"], day)
-        there = datetime.now(timezone.utc) + timedelta(hours=sun.get("_offset_h", 0))
         now = there.hour * 60 + there.minute if there.date() == day else (-1 if there.date() < day else 24 * 60)
         row = {"day": day, "words": f"{day:%a}, {day:%b} {day.day}", "short": f"{day:%a} {day.day}",
                "name": {0: "Today", 1: "Tomorrow"}.get((day - today).days, f"{day:%A}"),

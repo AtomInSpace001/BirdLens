@@ -5,6 +5,7 @@ from unittest import mock
 from django.test import SimpleTestCase
 
 from birds import trip_plan, views
+from birds.services.solar import now_at
 from birds.tests.helpers import SUN_TIMES
 from sightings.services.time_of_day import PARTS
 
@@ -252,7 +253,7 @@ class ForecastTests(PlanMixin, SimpleTestCase):
     cards = [card(WILLET)]
 
     def test_says_when_the_forecast_starts_only_for_days_beyond_it(self):
-        today = date.today()
+        today = now_at(38.9, -74.9).date()
         near, far = trip_plan._days([today + timedelta(days=6), today + timedelta(days=7)], None, [], 38.9, -74.9)
         self.assertEqual(near["forecast_from"], "")
         self.assertEqual(far["forecast_from"], trip_plan.month_day(today + timedelta(days=1)))
