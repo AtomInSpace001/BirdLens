@@ -276,9 +276,16 @@ class BirdPageTests(LookAlikesPageTests):
         # A bird eBird hides has no share, and is no stray
         self.assertEqual(names, ["Red-tailed Hawk", "Great Gray Owl", "Sharp-shinned Hawk"])
 
-    def test_a_bird_with_none_known_has_no_section(self):
+    def test_a_bird_with_none_known_can_still_be_compared(self):
         self.alike = ()
-        self.assertNotContains(self.page(), "Look-alikes")
+        section = self.section(self.page())
+        self.assertIn("LeBird doesn't list a close look-alike for this bird.", section)
+        self.assertIn("Compare Cooper&#x27;s Hawk with another bird", section)
+        self.assertNotIn("Found by comparing", section)
+
+    def test_a_bird_off_the_us_list_has_no_section(self):
+        self.alike = ()
+        self.assertNotContains(self.page("Corvus corone"), "Look-alikes")   # Carrion Crow
 
 
 class ComparePageTests(LookAlikesPageTests):
@@ -335,6 +342,63 @@ class ComparePageTests(LookAlikesPageTests):
         self.mocks["get_sounds"].side_effect = sounds
         found = self.client.get(reverse("birds:compare_sounds", args=[COOPERS, SHARPIE])).json()
         self.assertEqual(found, {"sounds": {COOPERS: {"file": f"{COOPERS}-1"}, SHARPIE: None}})
+
+
+class CompareSearchTests(LookAlikesPageTests):
+    """Any bird can be looked up, to put beside the one a page is about."""
+
+    def find(self, first=COOPERS, **query):
+        return self.client.get(reverse("birds:compare_find", args=[first]), query)
+
+    def test_birds_that_match_link_to_compare_and_keep_the_place(self):
+        response = self.find(q="hawk", partial="1", junk="1", **PLACE)
+        birds = response.context["birds"]
+        self.assertEqual(len(birds), 6)
+        self.assertNotIn("Cooper's Hawk", [bird["name"] for bird in birds])   # nothing to compare itself with
+        self.assertTrue(birds[0]["url"].startswith(f"/species/compare/{quote(COOPERS)}/"))
+        self.assertIn("lat=47.742", birds[0]["url"])
+        self.assertIn("target_date=2027-01-09", birds[0]["url"])
+        self.assertNotIn("junk", birds[0]["url"])
+        self.assertContains(response, 'role="option" href=', count=6)
+        self.assertNotIn("?", self.find(q="hawk", partial="1").context["birds"][0]["url"])
+
+    def test_the_spelling_is_fixed_and_a_name_nobody_has_says_so(self):
+        response = self.find(q="carinal", partial="1")
+        self.assertContains(response, "No bird matches “carinal”. Birds that match “cardinal”:")
+        self.assertIn("Northern Cardinal", [bird["name"] for bird in response.context["birds"]])
+        response = self.find(q="<b>zzzz", partial="1")
+        self.assertContains(response, "No bird matches “&lt;b&gt;zzzz”.")
+        self.assertNotContains(response, "<a")
+
+    def test_enter_opens_the_best_match(self):
+        def to(bird):
+            return reverse("birds:compare", args=[COOPERS, bird])
+        response = self.find(q="bald eagle", **PLACE)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith(to("Haliaeetus leucocephalus") + "?lat=47.742"))
+        self.assertRedirects(self.find(q="bald eagle"), to("Haliaeetus leucocephalus"), fetch_redirect_response=False)
+        # No such name: the Birds page says so
+        self.assertRedirects(self.find(q="zzzz", **PLACE), reverse("birds:bird_index") + "?q=zzzz", fetch_redirect_response=False)
+        self.assertRedirects(self.find(), reverse("birds:bird_index"), fetch_redirect_response=False)
+
+    def test_only_a_us_bird_can_be_compared(self):
+        for first in ("Homo sapiens", "Corvus corone", "photo"):
+            self.assertEqual(self.find(first, q="hawk").status_code, 404)
+
+    def test_the_search_is_on_the_birds_page_and_on_compare_and_keeps_the_place(self):
+        pages = {"the bird's page": lambda **query: self.page(**query),
+                 "Compare": lambda **query: self.client.get(reverse("birds:compare", args=[COOPERS, SHARPIE]), query)}
+        for name, page in pages.items():
+            with self.subTest(name):
+                html = page(**PLACE).content.decode()
+                form = html.split('id="compare-search"')[1].split("</form>")[0]
+                self.assertIn(f'action="/species/compare/{quote(COOPERS)}/"', form)
+                self.assertIn('<input type="hidden" name="display_name" value="Duvall, Washington">', form)
+                self.assertIn('<input type="hidden" name="target_date" value="2027-01-09">', form)
+                self.assertIn("compare-search.js", html)
+                for query in ({}, {**PLACE, "area": "wide"}):
+                    form = page(**query).content.decode().split('id="compare-search"')[1].split("</form>")[0]
+                    self.assertNotIn('type="hidden"', form)
 
 
 class HowMuchLikelierTests(SimpleTestCase):

@@ -554,7 +554,7 @@ input[type=range] { accent-color: var(--accent); }
 }
 .suggestion {
     display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: none;
-    padding: 12px 18px; font-size: 15px; cursor: pointer; color: var(--ink);
+    padding: 12px 18px; font-size: 15px; cursor: pointer; color: var(--ink); text-decoration: none;
     border-top: 1px solid var(--line);
 }
 .suggestion:first-child { border-top: none; }
@@ -1268,8 +1268,19 @@ input[type=range] { accent-color: var(--accent); }
 .alike-name { font-family: var(--serif); font-size: 21px; font-weight: 400; line-height: 1.2; }
 .alike-share { margin-top: 4px; font-size: 15px; color: var(--ink-2); }
 .alike-words .btn { margin: 10px 0 6px; padding: 7px 16px; min-height: 0; font-size: 14px; }
+/* The search for any bird to compare with this one, here and at the top of Compare: one line on a phone too */
+.compare-search { max-width: 460px; }
+.data-section .compare-search { margin-top: 28px; }
+.compare-search .search-pill { flex-wrap: nowrap; padding: 6px; }
+.compare-search .search-pill .combo { position: static; flex-basis: 120px; }
+.compare-search .search-pill .suggestions { left: 0; right: 0; }
+.compare-search .btn { flex: none; min-height: 44px; padding: 0 20px; font-size: 15px; }
+.sugg-note, .sugg-note:hover { background: none; color: var(--ink-2); cursor: default; }
 
 /* Two birds side by side (compare.html): their photos stay so on a phone, their recordings and notes stack */
+.compare-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 22px 40px; }
+.compare-hero .learn-hero { flex: 1 1 560px; min-width: 0; }
+.compare-hero .compare-search { flex: 1 1 300px; }
 .compare-title { font-size: clamp(34px, 4.6vw, 60px); }
 .compare-birds, .compare-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
 .compare-birds { margin-top: 28px; }

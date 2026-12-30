@@ -327,10 +327,11 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
     </div>
 </section>
 
-{# ── Birds it's easily taken for: those likely here, or the nearest anywhere ── #}
-{% if look_alikes %}
+{# ── Birds it's easily taken for (those likely here, or the nearest anywhere), and a search for any other to compare ── #}
+{% if look_alikes or compare_search %}
 <section class="card data-section" id="look-alikes" aria-labelledby="look-alikes-h">
     <h2 class="heading" id="look-alikes-h">Look-alikes</h2>
+    {% if look_alikes %}
     {% with n=look_alikes.birds|length %}
     <p class="alike-lede">{% if look_alikes.here %}The bird{{ n|pluralize }} most like it that {{ n|pluralize:"is,are" }} {% if look_alikes.shares %}likely{% else %}recorded{% endif %} {% if look_alikes.miles %}in the {{ look_alikes.miles }} miles around{% else %}near{% endif %} {{ display_name|default:"this place" }}{% if look_alikes.shares %} at this time of year{% endif %}.{% elif lat is not None and not wide_miles %}{% if n == 1 %}The bird most like it isn't likely near {{ display_name|default:"this place" }} at this time of year.{% else %}None of the birds most like it is likely near {{ display_name|default:"this place" }} at this time of year. These are the nearest to it anywhere in the US.{% endif %}{% else %}The bird{{ n|pluralize }} most like it, anywhere in the US.{% endif %}</p>
     {% endwith %}
@@ -347,7 +348,11 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
         </li>
         {% endfor %}
     </ul>
-    <p class="muted small notes-credit">Found by comparing how each bird looks in its photos, with a few pairs birders often mix up added by hand. They're worth ruling out, but aren't a full list.{% if look_alikes.shares %} Checklists: eBird's, 2010 to 2025.{% endif %}</p>
+    {% else %}
+    <p class="alike-lede">LeBird doesn't list a close look-alike for this bird.</p>
+    {% endif %}
+    {% if compare_search %}{% include "partials/compare_search.html" %}{% endif %}
+    {% if look_alikes %}<p class="muted small notes-credit">Found by comparing how each bird looks in its photos, with a few pairs birders often mix up added by hand. They're worth ruling out, but aren't a full list.{% if look_alikes.shares %} Checklists: eBird's, 2010 to 2025.{% endif %}</p>{% endif %}
 </section>
 {% endif %}
 

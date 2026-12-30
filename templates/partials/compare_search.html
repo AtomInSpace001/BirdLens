@@ -1,0 +1,15 @@
+{% load static %}
+{# A search for any bird to compare with this one (birds.views._compare_search): on a bird's page and on Compare #}
+<form class="compare-search" id="compare-search" method="get" action="{{ compare_search.url }}" role="search">
+    <label class="field-label" for="compare-q">Compare {{ compare_search.bird }} with another bird</label>
+    <div class="search-row search-pill">
+        <div class="combo">
+            <input class="text-input" type="search" id="compare-q" name="q" placeholder="Search for a bird" autocomplete="off" spellcheck="false">
+            <div class="suggestions" id="compare-matches" role="listbox" aria-label="Birds that match"></div>
+        </div>
+        {% for name, value in compare_search.keep %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <button class="btn btn-quiet" type="submit">Compare</button>
+    </div>
+    <p class="sr-only" role="status"></p>
+</form>
+<script src="{% static 'js/compare-search.js' %}"></script>

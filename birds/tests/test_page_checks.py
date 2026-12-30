@@ -14,7 +14,8 @@ the pages in Chromium (through Playwright) and check what a person would see:
   card, a clicked map shape keeps no outline and opens its popup, the place
   map switches between trails and aerial, Back from a bird's migration
   map leads back the way you came, the sound quiz's Next goes back up to
-  the new question, and a bird's photos step through with their credits
+  the new question, a bird's photos step through with their credits, and a
+  bird can be looked up to compare it with another
 
 The pages get the same stand-in data as the other tests, and the browser may
 only ask the test server: map tiles and every other outside address are
@@ -387,7 +388,33 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
     def test_comparing_two_birds(self):
         self.stub_bird_photos()
         self.check_page("compare", reverse("birds:compare", args=[SWAN[0], MALLARD[0]]), CAPE_MAY,
-                        shows=["Mute Swan or Mallard?", "Listen", "Where to look"], extra=self.compare_problems)
+                        shows=["Mute Swan or Mallard?", "Listen", "Where to look", "Compare Mute Swan with another bird"],
+                        extra=self.compare_problems)
+
+    def test_looking_up_a_bird_to_compare(self):
+        self.stub_bird_photos()
+        self.check_page("bird-look-alikes", reverse("birds:species_detail", args=[SWAN[0]]), CAPE_MAY,
+                        shows=["Look-alikes", "Compare Mute Swan with another bird"], extra=self.compare_search_problems)
+
+    def compare_search_problems(self, page):
+        """The birds that match a name open in sight under the box, and the keyboard reaches them."""
+        page.locator("#compare-q").scroll_into_view_if_needed()   # at the foot of the window
+        page.locator("#compare-q").press_sequentially("mall")
+        page.locator("#compare-matches a").first.wait_for(state="visible", timeout=CLICK_MS)
+        page.wait_for_timeout(200)
+        problems, seen, view = [], page.locator("#compare-matches").bounding_box(), page.viewport_size
+        if seen["x"] < 0 or seen["x"] + seen["width"] > view["width"] or seen["y"] < 0 or seen["y"] + seen["height"] > view["height"]:
+            problems.append(f"The birds that match open out of sight: {seen}")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        try:
+            page.wait_for_url(lambda url: "/species/compare/" in url, timeout=CLICK_MS)
+        except PlaywrightError:
+            return problems + [f"Choosing a bird that matches stays on {page.url}"]
+        title = page.locator("h1").inner_text()
+        if title != "Mute Swan or Mallard?" or "lat=" not in page.url:
+            problems.append(f"Choosing Mallard opens '{title}' at {page.url}")
+        return problems
 
     def compare_problems(self, page):
         """The photos stay side by side and step apart from each other; playing one bird's

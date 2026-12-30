@@ -1,0 +1,5 @@
+{# What the Compare search finds: each bird a link to its Compare page (birds.views.compare_find_view) #}
+{% if corrected or not birds %}<p class="suggestion sugg-note" role="option" aria-disabled="true">No bird matches “{{ query }}”.{% if corrected %} Birds that match “{{ corrected }}”:{% endif %}</p>{% endif %}
+{% for bird in birds %}
+<a class="suggestion" role="option" href="{{ bird.url }}">{{ bird.name }}</a>
+{% endfor %}

@@ -144,7 +144,7 @@ class WhichPagesTests(SimpleTestCase):
     # most once for everyone, or have limits of their own
     CHEAP = {
         "birds:home", "birds:bird_index", "birds:migration", "birds:learn", "birds:ear_training", "birds:sight_quiz",
-        "birds:news_headlines",
+        "birds:news_headlines", "birds:compare_find",
         "birds:learn_article", "birds:map", "birds:species_ebird", "locations:suggest",
         "photo_id:identify", "photo_id:find", "photo_id:identify_photo", "photo_id:rank", "photo_id:sort", "photo_id:model_file",
         "birds:sound_file",

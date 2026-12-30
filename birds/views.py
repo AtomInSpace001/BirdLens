@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode
 
 from django.contrib.auth.views import redirect_to_login
 from django.core.cache import cache
@@ -945,14 +945,16 @@ def species_detail_view(request, scientific_name):
     if has_migration_data(_dataset_names(scientific_name, "")):
         context["migration_url"] = _migration_url(scientific_name, _search_from(request))
     here = lat is not None and not wide_miles
-    context["look_alikes"] = _look_alikes(scientific_name, data if here else None,
-                                          _search_query(_search_from(request)) if here else "")
+    query = _search_query(_search_from(request)) if here else ""
+    context["look_alikes"] = _look_alikes(scientific_name, data if here else None, query)
+    context["compare_search"] = _compare_search(scientific_name, query)
     return render(request, "species_detail.html", context)
 
 
 # ── Birds that look alike ────────────────────────────────────────────────────
 
 LOOK_ALIKES_SHOWN = 3
+COMPARE_MATCHES = 6   # how many birds the Compare search lists
 # On at least this share of a place's checklists: likely enough there to be taken for another
 LIKELY_RATE = 0.005
 
@@ -1057,6 +1059,32 @@ def _pair(first: str, second: str) -> None:
         raise Http404("No such pair of birds")
 
 
+def _compare_search(sci: str, query: str) -> dict | None:
+    """The search for any bird to compare with this one (partials/compare_search.html),
+    keeping the place in the query string. None for a bird off the US list, which has
+    no Compare page."""
+    bird = by_scientific_name().get(sci)
+    return {"bird": bird.common_name, "url": reverse("birds:compare_find", args=[sci]), "keep": parse_qsl(query)} if bird else None
+
+
+def compare_find_view(request, first):
+    """What that search finds. With partial=1, for the page to show as you type, the birds
+    matching ?q= as links to their Compare pages with first. Otherwise (Enter, or no
+    JavaScript) the best match's Compare page, or when nothing matches the Birds page,
+    which says so and offers every bird."""
+    if first not in by_scientific_name():
+        raise Http404("No such bird")
+    query = request.GET.get("q", "").strip()[:100]
+    found = search(query, get_national_shares(), keep=lambda bird: bird.scientific_name != first)
+    place = _search_from(request)
+    end = f"?{_search_query(place)}" if place else ""
+    matches = [{"name": bird.common_name, "url": reverse("birds:compare", args=[first, bird.scientific_name]) + end}
+               for bird in found.birds[:COMPARE_MATCHES]]
+    if request.GET.get("partial") == "1":
+        return render(request, "partials/compare_matches.html", {"query": query, "corrected": found.corrected, "birds": matches})
+    return redirect(matches[0]["url"] if matches else _birds_url(query, ""))
+
+
 @limited
 def compare_view(request, first, second):
     """Two birds side by side: photos, sounds and notes, and with a place in the query
@@ -1079,6 +1107,7 @@ def compare_view(request, first, second):
         "notes": [{"label": label, "a": a[key], "b": b[key], "same": a[key] == b[key]}
                   for label, key in (("Light", "light"), ("Where to look", "where"), ("What it does", "does"))],
         "sounds_url": reverse("birds:compare_sounds", args=[first, second]),
+        "compare_search": _compare_search(first, query),
     })
 
 

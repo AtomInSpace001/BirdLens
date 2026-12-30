@@ -8,6 +8,7 @@ urlpatterns = [
     path("results/", views.results_view, name="results"),
     path("results/birds/", views.birds_data_view, name="birds_data"),
     path("results/place/", views.place_profile_view, name="place_profile"),
+    path("species/compare/<str:first>/", views.compare_find_view, name="compare_find"),
     path("species/compare/<str:first>/<str:second>/", views.compare_view, name="compare"),
     path("species/compare/<str:first>/<str:second>/sounds/", views.compare_sounds_view, name="compare_sounds"),
     path("species/<str:scientific_name>/", views.species_detail_view, name="species_detail"),

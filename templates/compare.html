@@ -8,10 +8,13 @@
 <a class="back-link" id="back-link" href="{{ birds.0.url }}#look-alikes">Back to {{ birds.0.common_name }}</a>
 <script nonce="{{ csp_nonce }}">LeBird.backLink(document.getElementById("back-link"));</script>
 
-<div class="learn-hero">
-    <p class="kicker">Look-alikes</p>
-    <h1 class="display compare-title">{{ birds.0.common_name }} or {{ birds.1.common_name }}?</h1>
-    {% if likelier %}<p class="lede">{{ likelier }}</p>{% endif %}
+<div class="compare-hero">
+    <div class="learn-hero">
+        <p class="kicker">Compare</p>
+        <h1 class="display compare-title">{{ birds.0.common_name }} or {{ birds.1.common_name }}?</h1>
+        {% if likelier %}<p class="lede">{{ likelier }}</p>{% endif %}
+    </div>
+    {% include "partials/compare_search.html" %}
 </div>
 
 <section class="compare-birds" aria-label="The two birds">
