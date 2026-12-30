@@ -371,7 +371,8 @@
                 var ours = url.indexOf(location.origin) === 0;
                 return Promise.resolve(ours ? null : cache.match(url)).then(function(have) {
                     if (have) return;
-                    return fetch(url, { mode: ours ? "same-origin" : "cors" }).then(function(r) { if (r.ok) return cache.put(url, r); });
+                    // A photo's afresh: the copy its <img> loaded can't be read, let alone kept
+                    return fetch(url, ours ? { mode: "same-origin" } : { mode: "cors", cache: "reload" }).then(function(r) { if (r.ok) return cache.put(url, r); });
                 }).catch(function() { /* one photo short is still a copy */ });
             })));
         }).then(function() {
