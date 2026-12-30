@@ -32,6 +32,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import SkipTest, mock
 from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import urlopen
 
 import requests
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -458,8 +459,9 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
     def walk(self, steps, ends, labels, user):
         """Opens each page as if by a link from the one before (a click for ("click",
         selector), a fresh tab for ("new tab", path)), and presses each Back."""
+        self.finish_pages()
         context = self.browser.new_context(viewport=WIDTHS["desktop"], reduced_motion="reduce")
-        self.addCleanup(context.close)
+        self.addCleanup(self.finish_pages)
         if user:
             self.client.force_login(user)
             context.add_cookies([{"name": "sessionid", "value": self.client.cookies["sessionid"].value,
@@ -641,8 +643,9 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
                 self.assertFalse(problems, f"{name} at {viewport['width']}px:\n  " + "\n  ".join(problems))
 
     def look_at(self, name, width, url, viewport, user, shows, extra=None):
+        self.finish_pages()
         context = self.browser.new_context(viewport=viewport, reduced_motion="reduce")
-        self.addCleanup(context.close)
+        self.addCleanup(self.finish_pages)
         if user:
             self.client.force_login(user)
             context.add_cookies([{"name": "sessionid", "value": self.client.cookies["sessionid"].value,
@@ -671,6 +674,16 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         if extra:
             problems += extra(page)
         return problems
+
+    def finish_pages(self):
+        """Closes the pages opened so far and waits until the server has dealt with all they
+        asked for: the test's own next query uses the same connection (OneRequestAtATime)."""
+        if not self.browser.contexts:
+            return
+        for context in self.browser.contexts:
+            context.close()
+        # Answered in its turn, so after theirs. (Windows takes 2 s to turn "localhost" into this address.)
+        urlopen(f"http://127.0.0.1:{self.server_thread.port}/healthz/", timeout=30).close()
 
     def settle(self, page):
         """Waits for the page's own requests to finish."""

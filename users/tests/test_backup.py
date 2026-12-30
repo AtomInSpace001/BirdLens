@@ -36,10 +36,11 @@ Session.objects.create(session_key="secret-session", session_data="x", expire_da
 """
 
 
-class BackupTests(SimpleTestCase):
-    """On databases of its own, in files, as the live one is never the test one."""
+class ManageMixin:
+    """Runs manage.py as its owner does, in a process of its own, on databases in a folder of the test's."""
 
     def setUp(self):
+        super().setUp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
@@ -52,6 +53,8 @@ class BackupTests(SimpleTestCase):
         self.assertEqual(done.returncode == 0, works, done.stderr[-2000:])
         return done.stdout if works else done.stderr
 
+
+class BackupTests(ManageMixin, SimpleTestCase):
     def rows(self, database, query):
         connection = sqlite3.connect(self.folder / database)
         self.addCleanup(connection.close)
@@ -119,13 +122,12 @@ class BackupTests(SimpleTestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "CI's Production build job runs the account tests on Postgres")
-class PostgresBackupTests(TransactionTestCase):
-    def test_reads_everything_as_it_was_at_one_moment(self):
+class PostgresBackupTests(ManageMixin, TransactionTestCase):   # its rows are really saved, for the other process to see
+    def test_a_copy_of_a_postgres_database(self):
         user = make_user()
         db = connection.settings_dict
         live = f"postgres://{quote(db['USER'])}:{quote(db['PASSWORD'])}@{db['HOST']}:{db['PORT']}/{db['NAME']}?sslmode=disable"
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"LEBIRD_LIVE_DATABASE_URL": live}):
-            call_command("save_backup", folder, stdout=open(os.devnull, "w"))
-            copy, = Path(folder).iterdir()
-            rows = json.loads(gzip.decompress(copy.read_bytes()))
+        self.assertIn("Saved 1 accounts", self.manage("mine.sqlite3", "save_backup", str(self.copies), LEBIRD_LIVE_DATABASE_URL=live))
+        copy, = self.copies.iterdir()
+        rows = json.loads(gzip.decompress(copy.read_bytes()))
         self.assertIn(user.email, [row["fields"]["email"] for row in rows if row["model"] == "users.user"])
