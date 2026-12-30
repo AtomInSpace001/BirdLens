@@ -104,8 +104,8 @@ def main() -> int:
 
         status, _, page = site.request("GET", "/accounts/")
         check("account page", status == 200 and email in page, str(status))
-        # Said when the email service refused it (users/adapter.py)
-        check("the confirmation was emailed", "email you to confirm" not in page, "the site's log says why it wasn't")
+        if args.email:   # so the site should send one; its page says when it couldn't (users/adapter.py)
+            check("the confirmation was emailed", "email you to confirm" not in page, "the site's log says why it wasn't")
 
         status, where, _ = site.request("POST", "/accounts/birds/Strix%20varia/", {
             "csrfmiddlewaretoken": site.csrf(page), "action": "found", "next": "/accounts/",

@@ -134,7 +134,7 @@ Set these in the host's environment:
 | `DJANGO_ALLOWED_HOSTS` | Required. Your domain, e.g. `birdlens.example.com` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://` plus your domain |
 | `DATABASE_URL` | `postgres://user:password@host:5432/birdlens`. Without it, the image uses SQLite in `/var/lib/birdlens`, which is fine for one server with a persistent disk mounted there |
-| `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_DEFAULT_FROM_EMAIL` | An SMTP service, so confirmations and password resets reach people. Without one, `check --deploy` warns and emails only go to the log |
+| `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_DEFAULT_FROM_EMAIL` | An SMTP service, so confirmations and password resets reach people. Without one, `check --deploy` warns, and nobody gets any: signing up still works, but a forgotten password can't be reset |
 | `LEBIRD_CONTACT_EMAIL` | An address you read. The privacy, terms and credits pages show it for questions about someone's data. Without one, `check --deploy` warns and they point to the project's GitHub page |
 | `LEBIRD_ALERT_EMAIL` | An address you read, never shown on the site. LeBird emails it when a page breaks or a free service refuses it: the same problem once an hour, 30 emails a day at most, with nothing about who it happened to ([core/alerts.py](core/alerts.py)). Without one, `check --deploy` warns and errors only go to the log |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: sign in with Google. Google asks for a home page on a domain you've verified, with a link to its privacy page: LeBird's is `/privacy/` |
@@ -233,7 +233,7 @@ az webapp config storage-account add -g lebird -n $app --custom-id data --storag
 az webapp config appsettings set -g lebird -n $app --settings WEBSITES_PORT=8000 WEBSITES_CONTAINER_START_TIME_LIMIT=600 TRUSTED_PROXY_HOPS=1 BIRDLENS_DATA_DIR=/mounts/lebird LEBIRD_LOCAL_DATA_DIR=/var/lib/birdlens/data DJANGO_DB_SSL_REQUIRE=1 "DJANGO_ALLOWED_HOSTS=$app.azurewebsites.net" "DJANGO_CSRF_TRUSTED_ORIGINS=https://$app.azurewebsites.net" "DJANGO_SECRET_KEY=$secret" "DATABASE_URL=postgres://lebird:$password@$db.postgres.database.azure.com:5432/lebird"
 ```
 
-**5. Add the keys only you have** in the portal, which keeps them out of your terminal's history: your app > Settings > Environment variables. They are the email, contact, alert, Google, eBird and xeno-canto ones in [Settings](#settings). Most email services send nothing until you've shown them a domain of your own.
+**5. Add the keys only you have** in the portal, which keeps them out of your terminal's history: your app > Settings > Environment variables. They are the email, contact, alert, Google, eBird and xeno-canto ones in [Settings](#settings). Most email services send nothing until you've shown them a domain of your own. Until you have one, a Gmail account made for LeBird can send 500 emails a day: the host is `smtp.gmail.com`, the user its whole address, and the password an [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification.
 
 **6. Check it.** The first command shows LeBird's log as it starts, including any setting it's missing; Ctrl+C stops it. The second makes an account on the site, uses it and deletes it. Give it an address you read, and the account's confirmation email should reach you.
 

@@ -224,7 +224,8 @@ SOCIALACCOUNT_STORE_TOKENS = False
 
 
 # Email: sign-up confirmations and password resets. Production sets an SMTP
-# server; without one, emails are only written to the log (see `check --deploy`).
+# server; without one, a public site says it can't send any (users/adapter.py), and
+# locally they're written to the console.
 EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "")
 if EMAIL_HOST:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

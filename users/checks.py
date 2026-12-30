@@ -14,7 +14,7 @@ def email_is_sent(app_configs, **kwargs):
     if settings.EMAIL_BACKEND != CONSOLE_EMAIL:
         return []
     return [Warning(
-        "Emails are only written to the log, so nobody receives sign-up "
+        "No email service is set, so nobody receives sign-up "
         "confirmations or password resets.",
         hint="Set DJANGO_EMAIL_HOST (and its user, password and port) to an SMTP server.",
         id="users.W001",

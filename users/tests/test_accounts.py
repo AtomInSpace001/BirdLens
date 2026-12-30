@@ -1,4 +1,6 @@
 """Signing up, signing in and out, and the account itself."""
+import contextlib
+import io
 import re
 import time
 from smtplib import SMTPRecipientsRefused
@@ -14,6 +16,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from birds.tests.helpers import assert_inline_scripts_parse
+from users.checks import CONSOLE_EMAIL
 from users.models import PlaceSearch, Shoot, Trip, User, UserBird
 
 PASSWORD = "a-long-and-unusual-passphrase-42"
@@ -177,6 +180,14 @@ class EmailCantBeSentTests(TestCase):
         self.assertEqual(answers[0], (reverse("account_reset_password"), [
             ("error", "LeBird couldn't send the email just now. Try again later, or write to hello@example.com.")]))
         self.assertEqual(answers[1], answers[0])
+
+    @override_settings(EMAIL_BACKEND=CONSOLE_EMAIL)
+    def test_a_site_with_no_email_service_says_so_too(self):
+        with contextlib.redirect_stdout(io.StringIO()) as written:
+            page, told, log = self.post("account_reset_password", email="nobody@example.com")
+        self.assertEqual((page, told[0][0]), (reverse("account_reset_password"), "error"))
+        self.assertIn("DJANGO_EMAIL_HOST", log[0])
+        self.assertEqual(written.getvalue(), "")   # nor is the email, with its address, in the log
 
     def test_adding_an_address_says_so(self):
         make_user("ann@example.com")
