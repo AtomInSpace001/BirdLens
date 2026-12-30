@@ -7,6 +7,7 @@
     <p class="auth-lede">Keep the birds you've found, the ones you want to see, your trips and your places, on every device. It's free, and LeBird works the same without one.</p>
 
     {% if SOCIALACCOUNT_ENABLED %}
+        {% include "account/snippets/google_terms.html" %}
         {% include "socialaccount/snippets/provider_list.html" with process="login" %}
     {% endif %}
 
@@ -20,10 +21,10 @@
                 {{ redirect_field }}
             {% endslot %}
             {% slot actions %}
+                {% include "account/snippets/terms_note.html" %}
                 {% element button tags="prominent,signup" type="submit" %}Create account{% endelement %}
             {% endslot %}
         {% endelement %}
     {% endif %}
-    <p class="auth-terms">By creating an account, you agree to the <a href="{% url 'terms' %}">terms</a> and confirm you're 13 or older. <a href="{% url 'privacy' %}">Privacy</a> says what LeBird keeps.</p>
     <p class="auth-links"><span>Already have an account? <a href="{{ login_url }}">Sign in</a></span></p>
 {% endblock content %}

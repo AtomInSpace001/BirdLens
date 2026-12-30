@@ -9,6 +9,7 @@ the shoot it's near), looked_miles (how far LeBird had to look, or None), radius
     <h2 class="heading" id="trip-places-h{{ n }}">Suggested shoots</h2>
     {% if suggested %}
     <p class="trip-note">With the places already on your trip, these eBird hotspots give you the best chance of the birds {% if several %}on your shoots{% else %}above{% endif %}. The percentages are how many of each one's checklists reported the bird at this time of year, 2010 to 2025.{% if looked_miles %} Few other hotspots {% if several %}near some of your shoots{% else %}within {{ radius }} miles{% endif %} have enough checklists to compare, so LeBird looked up to {{ looked_miles }} miles out.{% endif %}</p>
+    {% include "partials/check_first.html" %}
     <ol class="trip-places">
         {% for p in suggested %}
         <li class="card trip-spot">

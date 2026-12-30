@@ -1,0 +1,2 @@
+{# What making an account agrees to, just above the button that does it. Needs: google, for Google's button #}
+<p class="auth-terms">{% if google %}Your first time here, continuing with Google makes an account. By making one{% else %}By creating an account{% endif %}, you agree to the <a href="{% url 'terms' %}">terms</a> and confirm you're 13 or older. <a href="{% url 'privacy' %}">Privacy</a> says what LeBird keeps.</p>

@@ -2,7 +2,7 @@
 {% block title %}Terms — LeBird{% endblock %}
 {% block heading %}Terms{% endblock %}
 {% block lede %}LeBird is a free, non-commercial site that helps people find, photograph and learn about birds. By using it, you agree to these terms.{% endblock %}
-{% block updated %}<p class="muted small">Last changed December 14, 2026</p>{% endblock %}
+{% block updated %}<p class="muted small">Last changed December 30, 2026</p>{% endblock %}
 {% block about %}
 <h2>Check before you go</h2>
 <ul>
@@ -21,10 +21,17 @@
 <p>Don't try to break in, overload it, copy its data in bulk, or use it to find birds in order to harm or collect them. Accounts that do can be closed.</p>
 
 <h2>Other people's work</h2>
-<p>The bird data, photos, sounds and maps belong to the people and organizations that made them, under their own licences. Please don't reuse them without checking those. They're listed under <a href="{% url 'credits' %}">Credits</a>. If something of yours is shown here and shouldn't be, get in touch and it will be taken down.</p>
+<p>The bird data, photos, sounds and maps belong to the people and organizations that made them, under their own licenses. Please don't reuse them without checking those. They're listed under <a href="{% url 'credits' %}">Credits</a>. If something of yours is shown here and shouldn't be, get in touch and it will be taken down.</p>
 
-<h2>The legal part</h2>
-<p>LeBird is provided as it is, without warranties of any kind. As far as the law allows, the people who make it aren't liable for any loss or harm that comes from using it or from it being unavailable. LeBird may change or close at any time. Nothing here limits rights the law doesn't let you give up.</p>
+<section class="terms-risk" aria-labelledby="risk-h">
+    <h2 id="risk-h">Using LeBird is at your own risk</h2>
+    <p><strong>LeBird is provided "as is", without warranties of any kind. As far as the law allows, the person who runs LeBird isn't liable for any injury, loss or damage that comes from using it, from a mistake in it, or from it being unavailable, including from their own negligence.</strong></p>
+    <p>Nothing here limits rights the law doesn't let you give up.</p>
+</section>
+
+<h2>Changes and law</h2>
+<p>LeBird may change or close at any time. If these terms change in a way that matters, LeBird will email everyone with an account at least 14 days before, and the date at the top will change.</p>
+<p>The law of Washington State, in the United States, applies to these terms. If one part of them can't be enforced, the rest still stands.</p>
 
 <h2>Questions</h2>
 <p>Use {% include "about/_contact.html" %}. <a href="{% url 'privacy' %}">Privacy</a> says what LeBird keeps about you.</p>

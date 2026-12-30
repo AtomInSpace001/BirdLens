@@ -25,6 +25,23 @@ class AboutPagesTests(TestCase):
         self.assertContains(page, f'href="{reverse("terms")}"')
         self.assertContains(page, f'href="{reverse("privacy")}"')
         self.assertContains(page, "13 or older")
+        # Above the button, so it's on a phone's screen when they press it
+        html = page.content.decode()
+        self.assertLess(html.index("By creating an account"), html.rindex("Create account"))
+
+    def test_googles_button_makes_an_account_too(self):
+        google = {"google": {"APPS": [{"client_id": "test", "secret": "test", "key": ""}]}}
+        for name in ("account_signup", "account_login"):
+            with self.subTest(name), self.settings(SOCIALACCOUNT_PROVIDERS=google):
+                html = self.client.get(reverse(name)).content.decode()
+                self.assertLess(html.index("continuing with Google"), html.index("provider-btn"))
+            with self.subTest(name), self.settings(SOCIALACCOUNT_PROVIDERS={"google": {"APPS": []}}):
+                self.assertNotContains(self.client.get(reverse(name)), "continuing with Google")
+
+    def test_the_disclaimer_stands_out(self):
+        page = self.client.get(reverse("terms"))
+        self.assertContains(page, 'class="terms-risk"')
+        self.assertContains(page, "<strong>LeBird is provided")
 
     def test_questions_go_to_the_address_the_site_was_given(self):
         with self.settings(CONTACT_EMAIL="hello@example.com"):
@@ -32,7 +49,7 @@ class AboutPagesTests(TestCase):
         with self.settings(CONTACT_EMAIL=""):
             page = self.client.get(reverse("privacy"))
             self.assertNotContains(page, "mailto:")
-            self.assertContains(page, "Messages there are public")
+            self.assertContains(page, "leave out anything private.")
 
 
 class RobotsTests(TestCase):

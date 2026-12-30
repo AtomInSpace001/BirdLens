@@ -7,6 +7,7 @@
     <p class="auth-lede">An account keeps the birds you've found, the ones you want to see, your trips and your places, on every device. LeBird works the same without one.</p>
 
     {% if SOCIALACCOUNT_ENABLED %}
+        {% include "account/snippets/google_terms.html" %}
         {% include "socialaccount/snippets/provider_list.html" with process="login" %}
     {% endif %}
 

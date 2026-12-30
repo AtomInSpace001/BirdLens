@@ -1,0 +1,2 @@
+{% load socialaccount %}{% get_providers as providers %}
+{% if providers %}{% include "account/snippets/terms_note.html" with google=True %}{% endif %}

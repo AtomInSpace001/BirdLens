@@ -14,7 +14,7 @@
 
 <h2>With an account</h2>
 <p>LeBird keeps your email address, your password in scrambled form (nobody can read it), the birds you've found, photographed and want to see, your trips and their recaps, and up to 30 places you've searched. Signing in with Google also gives LeBird your name, the address of your profile picture, and your Google account's ID, and never your Google password.</p>
-<p>Emails from LeBird are only about your account, such as confirming your address or resetting your password.</p>
+<p>Emails from LeBird are only about your account, such as confirming your address or resetting your password, or about an important change to this page or the <a href="{% url 'terms' %}">terms</a>.</p>
 <p>You can clear your place history or <strong>delete your account</strong> on your <a href="{% url 'users:account' %}">account page</a>. Deleting it removes everything above from LeBird straight away. Backups that hold a copy are overwritten within a month.</p>
 
 <h2>Your photos</h2>
@@ -34,11 +34,14 @@
     <li>Maps from <a href="https://stadiamaps.com/privacy-policy/">Stadia Maps</a>, and aerial views of a place from the US Geological Survey's <a href="https://www.usgs.gov/policies-and-notices">The National Map</a></li>
     <li>Bird summaries from <a href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy">Wikipedia</a></li>
 </ul>
-<p>LeBird's server also asks eBird, iNaturalist, Open-Meteo and US government map services about the place you searched. It sends them the place, and nothing about you. The companies that run LeBird's server and send its emails handle your data only to do that.</p>
+<p>LeBird's server also asks eBird, iNaturalist, Open-Meteo and US government map services about the place you searched. It sends them the place, and nothing about you. </p>
+<p>LeBird's server, and the database with everyone's accounts, are in the United States, run by <a href="https://privacy.microsoft.com/privacystatement">Microsoft Azure</a>. Its emails are sent through <a href="https://policies.google.com/privacy">Google's Gmail</a>. LeBird gives them your data only to do that.</p>
+<p>LeBird doesn't follow you to other sites, so it works the same if your browser sends a "Do Not Track" signal. The other sites above can tell that your browser loaded something from them, and their own privacy pages say what they do with that.</p>
 
 <h2>Children</h2>
 <p>Anyone can use LeBird without an account. You need to be 13 or older to make one. If you think a younger child has, get in touch and it will be deleted.</p>
 
 <h2>Questions</h2>
-<p>To ask what LeBird holds about you, or to have it corrected or deleted, use {% include "about/_contact.html" %}. If this page changes in a way that matters, the date at the top changes too.</p>
+<p>To ask what LeBird holds about you, or to have it corrected or deleted, use {% include "about/_contact.html" %}. </p>
+<p>If this page changes in a way that matters, LeBird will email everyone with an account before it does, and the date at the top will change.</p>
 {% endblock %}
