@@ -3,7 +3,6 @@ someone is signed in: their birds, trips and place history."""
 import json
 import math
 import re
-import secrets
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -21,9 +20,8 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
-from django.utils.text import slugify
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST, require_safe
+from django.views.decorators.http import require_GET, require_POST
 
 from birds.directory import SENSITIVE, by_scientific_name
 from birds.trip_plan import MAX_PLACES, build_plan
@@ -33,7 +31,7 @@ from core.lookups import run_all
 from core.limits import limited
 from photo_id.services.model import available as photo_id_available
 
-from . import calendar, places
+from . import places
 from .lists import bird_state
 from .models import Shoot, Trip, TripPhoto, UserBird, results_url
 from .recap import recap, shoot_places
@@ -429,11 +427,7 @@ def trip_view(request, trip_id):
     if photo_id:
         config |= {"findUrl": reverse("photo_id:find"), "identifyUrl": reverse("photo_id:identify_photo")}
     last = shoots[-1] if shoots else None
-    calendar_url = trip.calendar_token and request.build_absolute_uri(
-        reverse("trip_calendar_feed", args=[trip.calendar_token]))
     return render(request, "users/trip.html", {
-        "calendar_url": calendar_url,
-        "webcal_url": calendar_url and "webcal:" + calendar_url.partition(":")[2],
         "trip": trip,
         "shoots": shoots,
         "over": trip.last_day < timezone.localdate(),
@@ -449,59 +443,6 @@ def trip_view(request, trip_id):
             "lat": last.lat, "lon": last.lon, "place": last.place_name, "trip": trip.pk,
             "date": _after_trip(trip).isoformat()}),
     })
-
-
-# ---------------------------------------------------------------------------
-# A trip in a calendar app: a file, and a private link to the same
-# ---------------------------------------------------------------------------
-
-FEED_SECONDS = 15 * 60
-
-
-def _calendar(request, trip) -> HttpResponse:
-    now = timezone.now()
-    body = calendar.ics(f"Trip to {trip.short_name}",
-                        calendar.trip_events(trip, request.build_absolute_uri(trip.url)),
-                        made=now, version=max(0, int((now - trip.created_at).total_seconds() // 60)))
-    response = HttpResponse(body, content_type="text/calendar; charset=utf-8")
-    # Not an attachment: an iPhone then offers to add the events instead of saving a file
-    name = f"lebird-{slugify(trip.place_name.split(',')[0]) or 'trip'}-{trip.date}.ics"
-    response["Content-Disposition"] = f'inline; filename="{name}"'
-    return response
-
-
-@login_required
-@never_cache
-@require_safe
-def trip_calendar_view(request, trip_id):
-    return _calendar(request, get_object_or_404(request.user.trips, pk=trip_id))
-
-
-@require_POST
-@login_required
-def trip_calendar_link_view(request, trip_id):
-    """Make the trip's calendar link, or a new one in its place, or stop it."""
-    trip = get_object_or_404(request.user.trips, pk=trip_id)
-    had, make = trip.calendar_token, request.POST.get("do") == "make"
-    trip.calendar_token = secrets.token_urlsafe(24) if make else None
-    trip.save(update_fields=["calendar_token"])
-    if make:
-        messages.success(request, "Made a new calendar link. The old one no longer works." if had else
-                                  "Made a calendar link for this trip.")
-    elif had:
-        messages.success(request, "Stopped the calendar link. Calendars that follow it will no longer be updated.")
-    return redirect(trip.url + "#trip-calendar")
-
-
-@require_safe
-@limited
-def calendar_feed_view(request, token):
-    """The trip for whoever has its link: calendar apps can't sign in. Kept out of
-    search engines by a header, and not in robots.txt, which Google Calendar obeys."""
-    response = _calendar(request, get_object_or_404(Trip, calendar_token=token))
-    response["Cache-Control"] = f"private, max-age={FEED_SECONDS}"
-    response["X-Robots-Tag"] = "noindex, nofollow"
-    return response
 
 
 # ---------------------------------------------------------------------------

@@ -124,9 +124,6 @@ class Trip(_Days, models.Model):
     end_date = models.DateField(null=True, blank=True)   # its last day, when there's more than one
     created_at = models.DateTimeField(auto_now_add=True)
 
-    # The private link a calendar app can follow the trip by, once it's asked for
-    calendar_token = models.CharField(max_length=43, unique=True, null=True, blank=True, editable=False)
-
     objects = TripManager()
 
     class Meta:

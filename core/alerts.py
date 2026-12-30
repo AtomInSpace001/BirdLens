@@ -63,7 +63,7 @@ class EmailAlerts(logging.Handler):
         if request is not None:
             match = getattr(request, "resolver_match", None)
             route = "/" + match.route if match else "(no such page)"
-            # Its address can hold a bird, or the secret part of a calendar's
+            # Its address can hold a bird, or the secret part of an emailed link
             said = said.replace(getattr(request, "path", "") or "\0", route)
         problem = private(said).strip().splitlines()[0][:150] if said.strip() else record.name
         lines = [private(said)]

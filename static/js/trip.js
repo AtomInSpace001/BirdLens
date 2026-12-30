@@ -429,27 +429,6 @@ function fillRows(root) {
     });
 }
 
-// Add to calendar: open after making or stopping its link, which comes back to it
-(function() {
-    var fold = document.getElementById && document.getElementById("trip-calendar");
-    if (!fold) return;
-    if (location.hash === "#trip-calendar") fold.open = true;
-    var button = fold.querySelector("[data-copy]"), link = fold.querySelector("[data-copy-from]");
-    if (!button || !navigator.clipboard) return;
-    var words = button.textContent, timer;
-    button.hidden = false;
-    link.addEventListener("focus", function() { link.select(); });
-    button.addEventListener("click", function() {
-        navigator.clipboard.writeText(link.value).then(function() {
-            button.textContent = "Copied";
-            var said = document.getElementById("trip-said");
-            if (said) said.textContent = "Copied the calendar link";
-            clearTimeout(timer);
-            timer = setTimeout(function() { button.textContent = words; }, 2000);
-        }, function() { link.focus(); });   // not allowed: the link is selected, to copy by hand
-    });
-}());
-
 // Changing the days: the last day never comes before the first, so moving the
 // first past it moves the last day along with it
 (function() {

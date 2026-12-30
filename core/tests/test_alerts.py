@@ -50,7 +50,7 @@ class AlertTests(SimpleTestCase):
     def test_nothing_says_who_or_what_they_looked_for(self):
         self.break_page("/species/Dryobates%20pubescens/?lat=47.742",
                         "ann.lee@example.com asked https://api.example.org/find?q=12+Oak+Street&key=abc failed")
-        self.break_page("/calendar/a-secret-token.ics")
+        self.break_page("/accounts/confirm-email/a-secret-token/")
         text = "".join(m.subject + m.body for m in mail.outbox)
         self.assertEqual(len(mail.outbox), 2)
         for private in ("pubescens", "47.742", "ann.lee", "Oak", "abc", "a-secret-token"):
