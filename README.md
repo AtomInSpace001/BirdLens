@@ -183,7 +183,7 @@ gunicorn config.wsgi --config gunicorn.conf.py
 ### On Azure
 Azure App Service runs the image, beside a PostgreSQL database and a file share with the data. The steps are for PowerShell, in this folder. They need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) (`winget install --exact --id Microsoft.AzureCLI`), and not Docker. In December 2026 each command was checked against version 2.94.1's options, but they haven't been run on a real account yet.
 
-**Cost:** about $41 a month at December 2026's prices in West US 2. The B2 server is $25, the database $12, its disk $4, and the rest cents ([today's prices](https://azure.microsoft.com/pricing/calculator/)). On free credit, the site stops when the credit runs out, so watch what's left under Cost Management in the [portal](https://portal.azure.com).
+**Cost:** about $41 a month at December 2026's prices in West US 2. The B2 server is $25, the database $12, its disk $4, and the rest cents ([today's prices](https://azure.microsoft.com/pricing/calculator/)). On a free account, the site stops when the credit runs out or after 30 days, unless you upgrade to pay-as-you-go, which keeps the credit for those 30 days. Watch what's left under Cost Management in the [portal](https://portal.azure.com).
 
 **1. Build the image.** On GitHub, choose Actions > Image > Run workflow, once CI has passed. The run's summary names the image. The first time, open the package from the repository's page and check that it's public (Package settings > Change visibility), because Azure downloads it without signing in. Azure can build images too, but not on free credit.
 
@@ -211,6 +211,10 @@ $secret = venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsaf
 az login
 az group create -n lebird -l $where
 
+# The server, before anything else: new accounts are often allowed none ("Current Limit (Basic VMs): 0").
+# Then try another region, ask for one in the portal (Quotas > App Service), or upgrade to pay-as-you-go
+az appservice plan create -g lebird -n lebird -l $where --is-linux --sku B2
+
 # The database. Azure can bring back any moment of its last 30 days
 az postgres flexible-server create -g lebird -n $db -l $where --version 17 --tier Burstable --sku-name Standard_B1ms --storage-size 32 --backup-retention 30 --admin-user lebird --admin-password $password --public-access 0.0.0.0
 az postgres flexible-server db create -g lebird -s $db -n lebird
@@ -221,7 +225,6 @@ az storage share-rm create -g lebird --storage-account $storage -n lebird-data -
 az storage copy -s "$HOME\BirdLensData\*" --account-name $storage --destination-share lebird-data --recursive --exclude-path "rates20.parquet;rates_hs.parquet;look_alikes"
 
 # The app. Without --client-affinity-enabled false, Azure sets a cookie the privacy page doesn't mention
-az appservice plan create -g lebird -n lebird -l $where --is-linux --sku B2
 az webapp create -g lebird -p lebird -n $app --container-image-name $image --https-only true
 az webapp update -g lebird -n $app --client-affinity-enabled false
 az webapp config set -g lebird -n $app --always-on true --http20-enabled true --ftps-state Disabled --generic-configurations "healthCheckPath=/healthz/"
@@ -230,7 +233,7 @@ az webapp config storage-account add -g lebird -n $app --custom-id data --storag
 az webapp config appsettings set -g lebird -n $app --settings WEBSITES_PORT=8000 WEBSITES_CONTAINER_START_TIME_LIMIT=600 TRUSTED_PROXY_HOPS=1 BIRDLENS_DATA_DIR=/mounts/lebird LEBIRD_LOCAL_DATA_DIR=/var/lib/birdlens/data DJANGO_DB_SSL_REQUIRE=1 "DJANGO_ALLOWED_HOSTS=$app.azurewebsites.net" "DJANGO_CSRF_TRUSTED_ORIGINS=https://$app.azurewebsites.net" "DJANGO_SECRET_KEY=$secret" "DATABASE_URL=postgres://lebird:$password@$db.postgres.database.azure.com:5432/lebird"
 ```
 
-**5. Add the keys only you have** in the portal, which keeps them out of your terminal's history: your app > Settings > Environment variables. They are the email, contact, alert, Google, eBird and xeno-canto ones in [Settings](#settings).
+**5. Add the keys only you have** in the portal, which keeps them out of your terminal's history: your app > Settings > Environment variables. They are the email, contact, alert, Google, eBird and xeno-canto ones in [Settings](#settings). Most email services send nothing until you've shown them a domain of your own.
 
 **6. Check it.** The first command shows LeBird's log as it starts, including any setting it's missing; Ctrl+C stops it. The second makes an account on the site, uses it and deletes it. Give it an address you read, and the account's confirmation email should reach you.
 
@@ -239,7 +242,7 @@ az webapp log tail -g lebird -n $app
 venv\Scripts\python.exe scripts\smoke_test.py "https://$app.azurewebsites.net" --email "<an address you read>"
 ```
 
-Then search for a place, open a bird from the results, play its recording and name a photo in Photo ID. Maps stay blank until the site's address is registered with [Stadia Maps](#outside-services).
+Then search for a place, open a bird from the results, play its recording and name a photo in Photo ID. Maps show a "401 Error" picture until the site's address is registered with [Stadia Maps](#outside-services).
 
 **7. Hear when it's down**, which LeBird's own alerts can't say:
 
