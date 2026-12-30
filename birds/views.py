@@ -989,7 +989,8 @@ def _look_alikes(scientific_name: str, data: _ScoredSpecies | None, query: str) 
     if not here and (shares := get_national_shares()):
         names.sort(key=lambda sci: not is_regular(known[sci], national_share(known[sci], shares)))
     shown = (here or names)[:LOOK_ALIKES_SHOWN]
-    photos = _first_photos(shown)
+    # The bird's own are asked for with them, for the arrows on its photo (species_photos_view)
+    photos = _first_photos([scientific_name, *shown])
     end = f"?{query}" if query else ""
     birds = []
     for sci in shown:
@@ -1131,17 +1132,24 @@ def species_photo_view(request, scientific_name):
     return response
 
 
+def _photos_for_scripts(photos: list[dict]) -> list[dict]:
+    """iNaturalist's photos of a bird as the pages' scripts take them: "url" and "large"
+    (500 and 1024 pixels), "credit", and "page", the photo's own on iNaturalist."""
+    return [{"url": p["photo_url"], "large": photo_size(p["photo_url"], "large"),
+             "credit": p["photo_credit"], "page": photo_page(p["photo_url"])} for p in photos]
+
+
 @limited
 def species_photos_view(request, scientific_name):
-    """JSON for the photos a bird's card steps through (static/js/card-photos.js):
-    {"photos": [{"url", "credit"}]}, up to PHOTOS_PER_BIRD that LeBird may show,
+    """JSON for the photos a bird's card and page step through (static/js/card-photos.js):
+    {"photos": [see _photos_for_scripts]}, up to PHOTOS_PER_BIRD that LeBird may show,
     iNaturalist's curators' best first. Only birds eBird or the US list knows
     are looked up, as for species_photo_view."""
     if scientific_name not in by_scientific_name() and scientific_name not in get_taxonomy().values():
         raise Http404("No such bird")
     taxon_id = inat_taxa().get(scientific_name) or (get_taxon_profile(scientific_name) or {}).get("taxon_id")
     photos = get_bird_photos(taxon_id) if taxon_id else []
-    response = JsonResponse({"photos": [{"url": p["photo_url"], "credit": p["photo_credit"]} for p in photos or []]})
+    response = JsonResponse({"photos": _photos_for_scripts(photos or [])})
     if photos is None:
         patch_cache_control(response, no_store=True)   # iNaturalist may only be out of reach for now
     else:
@@ -1855,9 +1863,7 @@ def _quiz_photos(names: list[str]) -> dict[str, dict]:
     """What the photo quiz needs of each bird with photos LeBird may show."""
     taxa = inat_taxa()
     found = get_photo_lists([taxa[sci] for sci in names if sci in taxa])
-    return {sci: {"photos": [{"url": p["photo_url"], "large": photo_size(p["photo_url"], "large"),
-                              "credit": p["photo_credit"], "page": photo_page(p["photo_url"])} for p in photos]}
-            for sci in names if (photos := found.get(taxa.get(sci)))}
+    return {sci: {"photos": _photos_for_scripts(photos)} for sci in names if (photos := found.get(taxa.get(sci)))}
 
 
 def _quiz_mix_ups(kind: str, cards: list[dict], names: list[str]) -> dict[str, list[dict]]:

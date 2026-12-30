@@ -476,8 +476,8 @@ input[type=range] { accent-color: var(--accent); }
    a wire, drawn by one box: the dots and the wire are its backgrounds.
    - .waiting: a line saying what's loading ("Reading past years…"), until its words
      change (LeBird.wait)
-   - .busy-zone[aria-busy="true"]: a list being replaced, dimmed, with an amber line
-     running along its top
+   - .busy-zone[aria-busy="true"]: a list or a photo being replaced, dimmed, with an
+     amber line running along its top
    - a button or a picker's label with aria-busy="true" (LeBird.busy): saving, its
      words making way for the birds
    - .bl-spinner-sm: the birds beside words that already say what's happening */
@@ -878,9 +878,10 @@ input[type=range] { accent-color: var(--accent); }
 .tile-lists-note { flex-basis: 100%; font-size: 13px; text-align: center; color: var(--ink-2); }
 .tile-lists-note.is-error { text-align: left; color: var(--ink); }
 
-/* More photos of a card's bird (js/card-photos.js): arrows over its photo and
-   how many there are, under a pointer, for a bird with more than one. A phone
-   has no pointer to rest: a tap opens the bird. The Compare page's are always there. */
+/* More photos of a bird (js/card-photos.js): arrows over its photo and how many
+   there are, for a bird with more than one. On a card they show under a pointer,
+   so not on a phone, where a tap opens the bird. On the bird's own page and on
+   Compare they're always there. */
 .card-photo-nav { position: absolute; z-index: 2; display: none; visibility: hidden; pointer-events: none; }
 .has-photos > .card-photo-nav { visibility: visible; }
 .card-photo-btn {
@@ -895,7 +896,12 @@ input[type=range] { accent-color: var(--accent); }
     position: absolute; right: 10px; top: 10px; padding: 4px 10px; border-radius: var(--r-pill);
     background: rgba(28, 48, 45, .9); font-size: 12px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums;
 }
-.compare-bird > .card-photo-nav { display: block; }
+:is(.compare-bird, .species-figure) > .card-photo-nav { display: block; }
+.species-figure .card-photo-btn { width: 44px; height: 44px; }
+.species-figure .card-photo-btn svg { width: 20px; height: 20px; }
+.species-figure .card-photo-prev { left: 14px; }
+.species-figure .card-photo-next { right: 14px; }
+.species-figure .card-photo-count { right: 16px; top: 16px; font-size: 13px; }
 @media (hover: hover) and (pointer: fine) {
     .card-photo-nav { display: block; }
     :is(.species-card, .trip-bird) :is(.card-photo-btn, .card-photo-count) { opacity: 0; transition: opacity .15s; }
@@ -948,7 +954,7 @@ input[type=range] { accent-color: var(--accent); }
 .species-photo { position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-card); overflow: hidden; background: var(--surface-2) 50% / cover no-repeat; }
 .species-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .species-photo .no-photo { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
-.species-figure { min-width: 0; }
+.species-figure { position: relative; min-width: 0; }   /* the photo's arrows are placed in it */
 .photo-credit { margin-top: 10px; padding: 0 6px; font-size: 13px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
 .photo-credit a { color: inherit; }
 .photo-credit a:hover { color: var(--ink); }

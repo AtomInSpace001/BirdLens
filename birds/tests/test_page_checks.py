@@ -13,8 +13,8 @@ the pages in Chromium (through Playwright) and check what a person would see:
 - on some pages, their own parts: a card's list strip is as wide as the
   card, a clicked map shape keeps no outline and opens its popup, the place
   map switches between trails and aerial, Back from a bird's migration
-  map leads back the way you came, and the sound quiz's Next goes back up
-  to the new question
+  map leads back the way you came, the sound quiz's Next goes back up to
+  the new question, and a bird's photos step through with their credits
 
 The pages get the same stand-in data as the other tests, and the browser may
 only ask the test server: map tiles and every other outside address are
@@ -352,18 +352,40 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         user = make_user()
         for sci, common in (("Tringa semipalmata", "Willet"), ("Calidris alba", "Sanderling")):
             UserBird.objects.create(user=user, scientific_name=sci, common_name=common, saved=True)
+        self.stub_bird_photos()
         self.check_page("bird", reverse("birds:species_detail", args=[HAWK[0]]),
                         {**CAPE_MAY, "common_name": HAWK[1], "target_date": "2026-09-14"}, user=user,
                         shows=["Also on your Want to see list: Willet 50%, Sanderling 35%", "Show all 5", "In the field"],
-                        extra=self.map_click_problems)
+                        extra=lambda page: self.photo_problems(page) + self.map_click_problems(page))
 
-    def test_comparing_two_birds(self):
-        taxa = {sci: self.photo_taxa[common] for sci, common in (SWAN, MALLARD)}
+    def stub_bird_photos(self):
+        """The photos a bird's arrows step through: the two of photo_lists."""
+        taxa = {sci: self.photo_taxa[common] for sci, common in (SWAN, MALLARD, HAWK)}
         for target, kwargs in (("inat_taxa", {"return_value": taxa}),
                                ("get_bird_photos", {"side_effect": self.photo_lists.get})):
             patcher = mock.patch(f"birds.views.{target}", **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def show_photos(self, page):
+        """From here on iNaturalist's photos load, each a gray picture."""
+        page.route("https://static.inaturalist.org/**", lambda route: route.fulfill(content_type="image/svg+xml", body=PICTURE))
+
+    def photo_problems(self, page):
+        """The bird's photo has its arrows without a pointer resting on it, and each photo its own credit."""
+        self.show_photos(page)
+        figure = page.locator(".species-figure")
+        figure.scroll_into_view_if_needed()
+        figure.locator(".card-photo-next").click(timeout=CLICK_MS)
+        figure.locator("img[src*='/1400/']").wait_for(timeout=CLICK_MS)
+        shown = {"count": figure.locator(".card-photo-count").inner_text(), "photos in it": figure.locator("img").count(),
+                 "credit's link": figure.locator(".photo-credit a").get_attribute("href")}
+        # The page's own photo, number 14, and then its two others
+        wanted = {"count": "2 of 3", "photos in it": 1, "credit's link": "https://www.inaturalist.org/photos/1400"}
+        return [] if shown == wanted else [f"After a press on its arrow the bird's photo has {shown}"]
+
+    def test_comparing_two_birds(self):
+        self.stub_bird_photos()
         self.check_page("compare", reverse("birds:compare", args=[SWAN[0], MALLARD[0]]), CAPE_MAY,
                         shows=["Mute Swan or Mallard?", "Listen", "Where to look"], extra=self.compare_problems)
 
@@ -377,6 +399,7 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         a, b = (side.bounding_box() for side in sides)
         if abs(a["y"] - b["y"]) > 1 or b["x"] < a["x"] + a["width"]:
             problems.append(f"The two birds aren't side by side: {a}, {b}")
+        self.show_photos(page)
         sides[1].locator(".card-photo-next").click(timeout=CLICK_MS)
         page.wait_for_timeout(300)
         counts = [side.locator(".card-photo-count").inner_text() for side in sides]

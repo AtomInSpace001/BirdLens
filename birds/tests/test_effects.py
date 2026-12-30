@@ -1,6 +1,6 @@
 """The effects every page shares (static/js/effects.js): lists that fold, and a bird's photo
 while the pointer rests on its link, with the small photo it asks for; and the arrows that
-step through a card's photos (static/js/card-photos.js)."""
+step through a bird's photos (static/js/card-photos.js)."""
 from pathlib import Path
 from unittest import mock
 
@@ -113,6 +113,31 @@ class EffectsScriptTests(SimpleTestCase):
             [true, true, false, false].forEach((open) => { LeBirdFx.unfold(box, open); out.push(box.hidden); });
             return out;
         """), [False, False, True, True])
+
+    # A box of photos that can move: each run is [the photo, where it starts, where it ends]
+    PHOTOS = """
+        const box = el("span"), runs = [];
+        box.querySelector = () => box.children[0];
+        const photo = (n) => Object.assign(el("img"), {n, after(next) { box.appendChild(next); },
+            animate(frames) { runs.push([n, frames[0].translate, frames[1].translate]); return this.run = {cancel() {}}; }});
+        const one = photo(1), two = photo(2), three = photo(3), inBox = () => box.children.map((img) => img.n);
+        box.appendChild(one);
+    """
+
+    def test_another_photo_slides_in_from_the_side_pressed(self):
+        out = self.run_js(self.PHOTOS + """
+            doc.documentElement.animate = () => {}; globalThis.matchMedia = () => ({matches: false});
+            const out = [];
+            LeBirdFx.turn(box, two, 1); out.push(inBox());
+            LeBirdFx.turn(box, three, -1); out.push(inBox());   // pressed again on its way: photo 2 lands first
+            three.run.onfinish(); out.push(inBox());
+            return [out, runs];
+        """)
+        self.assertEqual(out, [[[1, 2], [2, 3], [3]],
+                               [[1, "0", "-30%"], [2, "100%", "0"], [2, "0", "30%"], [3, "-100%", "0"]]])
+
+    def test_another_photo_takes_the_old_ones_place_at_once_without_motion(self):
+        self.assertEqual(self.run_js(self.PHOTOS + "LeBirdFx.turn(box, two, 1); return [inBox(), runs];"), [[2], []])
 
     def test_the_photo_shows_after_half_a_second_on_a_birds_link(self):
         out = self.run_js(f"""
@@ -245,7 +270,7 @@ class SpeciesPhotoTests(StubbedSourcesMixin, TestCase):
 
 
 class SpeciesPhotosTests(TestCase):
-    """/species/<name>/photos/: the photos a bird's card steps through (js/card-photos.js)."""
+    """/species/<name>/photos/: the photos a bird's card and page step through (js/card-photos.js)."""
     PHOTOS = [{"photo_url": f"https://inaturalist-open-data.s3.amazonaws.com/photos/{n}/medium.jpg",
                "photo_credit": f"\u00a9 Photographer {n} (CC BY-NC)"} for n in (1, 2)]
 
@@ -259,8 +284,9 @@ class SpeciesPhotosTests(TestCase):
     def test_gives_the_bird_s_photos_by_its_inaturalist_number(self):
         response = self.get()
         self.assertEqual(response.json(), {"photos": [
-            {"url": "https://inaturalist-open-data.s3.amazonaws.com/photos/1/medium.jpg", "credit": "\u00a9 Photographer 1 (CC BY-NC)"},
-            {"url": "https://inaturalist-open-data.s3.amazonaws.com/photos/2/medium.jpg", "credit": "\u00a9 Photographer 2 (CC BY-NC)"}]})
+            {"url": f"https://inaturalist-open-data.s3.amazonaws.com/photos/{n}/medium.jpg",
+             "large": f"https://inaturalist-open-data.s3.amazonaws.com/photos/{n}/large.jpg",
+             "credit": f"\u00a9 Photographer {n} (CC BY-NC)", "page": f"https://www.inaturalist.org/photos/{n}"} for n in (1, 2)]})
         self.ask.assert_called_once_with(inat_taxa()["Zenaida macroura"])
         self.assertIn("max-age=86400", response["Cache-Control"])
 
@@ -273,37 +299,59 @@ class SpeciesPhotosTests(TestCase):
         self.assertEqual(self.get("Felis catus").status_code, 404)
         self.ask.assert_not_called()
 
-    def test_both_pages_with_bird_cards_load_the_arrows(self):
+    def test_every_page_with_a_birds_photos_loads_the_arrows(self):
         script = '<script src="/static/js/card-photos.js" data-url="/species/SCI/photos/"></script>'
-        for template in ("results.html", "users/trip.html"):
+        for template in ("results.html", "users/trip.html", "compare.html", "species_detail.html"):
             self.assertIn(script.replace("/static/js/card-photos.js", "{% static 'js/card-photos.js' %}")
                           .replace("/species/SCI/photos/", "{% url 'birds:species_photos' 'SCI' %}"),
                           (Path(settings.BASE_DIR) / "templates" / template).read_text(encoding="utf-8"))
 
 
 CARD_PHOTOS = r"""
-const listeners = {}, asked = [];
+const listeners = {}, asked = [], turns = [], gone = new Set(), slow = {};
 function el(tag) {
     const e = {tagName: tag.toUpperCase(), children: [], attrs: {}, style: {}, dataset: {}, className: "", textContent: "", classes: new Set(),
         append(...kids) { kids.forEach((k) => { k.parent = e; e.children.push(k); }); },
         after(k) { e.parent.append(k); },
-        setAttribute(k, v) { e.attrs[k] = v; }, getAttribute(k) { return k === "src" ? e.src : e.attrs[k]; },
+        replaceChildren(...kids) { e.children = kids; }, get childNodes() { return e.children; },
+        setAttribute(k, v) { e.attrs[k] = v; }, getAttribute(k) { return k in e.attrs ? e.attrs[k] : e[k]; },
+        removeAttribute(k) { delete e.attrs[k]; },
         has(sel) { return sel.split(", ").some((one) => { const m = /^\.([\w-]+)(?:\[data-(\w+)\])?$/.exec(one);
             return m ? (` ${e.className} `.includes(` ${m[1]} `) || e.classes.has(m[1])) && (!m[2] || m[2] in e.dataset)
                      : one.toUpperCase() === e.tagName; }); },
-        querySelector(sel) { for (const k of e.children) { if (k.has(sel)) return k; const f = k.querySelector(sel); if (f) return f; } return null; },
+        querySelector(sel) { for (const k of e.children) { if (!k.has) continue;   // plain text
+            if (k.has(sel)) return k; const f = k.querySelector(sel); if (f) return f; } return null; },
         closest(sel) { for (let n = e; n; n = n.parent) if (n.has(sel)) return n; return null; },
         matches() { return true; },
-        classList: {toggle(c, on) { on ? e.classes.add(c) : e.classes.delete(c); },
+        classList: {add(c) { e.classes.add(c); }, remove(c) { e.classes.delete(c); },
+                    toggle(c, on) { on ? e.classes.add(c) : e.classes.delete(c); },
                     contains(c) { return e.classes.has(c) || e.className.split(" ").includes(c); }},
         set innerHTML(v) {}, offsetLeft: 10, offsetTop: 10, offsetWidth: 240, offsetHeight: 180};
     return e;
 }
-globalThis.Image = class { set src(url) { this.url = url; setTimeout(() => this.onload && this.onload(), 1); } };
+// Photos load after 1 ms, or as many as slow says for their number, or never if they're gone
+const numberOf = (url) => url.split("/")[4];
+globalThis.Image = function() {
+    const e = el("img");
+    let src;
+    Object.defineProperty(e, "src", {get: () => src, set(url) {
+        src = url;
+        setTimeout(() => { const then = gone.has(numberOf(url)) ? e.onerror : e.onload; if (then) then(); }, slow[numberOf(url)] || 1);
+    }});
+    return e;
+};
+globalThis.LeBirdFx = {turn(box, img, by) {   // effects.js slides it in
+    turns.push([numberOf(img.src), by]);
+    box.children[box.children.findIndex((c) => c.tagName === "IMG")] = img;
+    img.parent = box;
+}};
+globalThis.ResizeObserver = class { constructor(then) { this.then = then; } observe() { this.then(); } };
 globalThis.fetch = (url) => { asked.push(url); return Promise.resolve({ok: true, json: () => Promise.resolve({photos: [
     {url: "https://x.test/photos/1/large.jpg", credit: "same photo, another size"},
-    ...[2, 3, 4, 5].map((n) => ({url: `https://x.test/photos/${n}/medium.jpg`, credit: `© P${n}`}))]})}); };
-globalThis.document = {currentScript: {dataset: {url: "/species/SCI/photos/"}}, createElement: el, querySelectorAll: () => [],
+    ...[2, 3, 4, 5].map((n) => ({url: `https://x.test/photos/${n}/medium.jpg`, large: `https://x.test/photos/${n}/large.jpg`,
+                                 credit: `© P${n}`, page: `https://inat.test/photos/${n}`}))]})}); };
+const always = [];   // what's on the page with its arrows always there
+globalThis.document = {currentScript: {dataset: {url: "/species/SCI/photos/"}}, createElement: el, querySelectorAll: () => always,
                        addEventListener(type, f) { (listeners[type] = listeners[type] || []).push(f); }};
 const fire = (type, ev) => (listeners[type] || []).forEach((f) => f(ev));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -312,34 +360,102 @@ card.className = "tile species-card"; card.dataset = {sci: "Zenaida macroura", c
 box.className = "tile-photo"; credit.className = "tile-credit"; credit.textContent = "© P1";
 img.src = "https://x.test/photos/1/medium.jpg";
 box.append(img, credit); card.append(box);
-const other = el("p");
+const other = el("p"), words = (e) => e.children.map((c) => c.textContent === undefined ? c : c.textContent).join("");
+// What a card shows: its photo's number, whose it is, and the count
+const seen = () => [numberOf(box.querySelector("img").src), credit.textContent, card.querySelector(".card-photo-count").textContent];
+const press = (which, on) => fire("click", {target: (on || card).querySelector(".card-photo-" + which)});
+%(page)s
 %(script)s
 (async () => { %(scenario)s })().then((out) => process.stdout.write(JSON.stringify(out)),
                                       (err) => { console.error(err); process.exit(1); });
 """
 
 
+# A bird's own page: its large photo, with its credit below
+FIGURE = """
+const figure = el("figure"), frame = el("div"), large = el("img"), below = el("figcaption"), who = el("a");
+figure.className = "species-figure"; figure.dataset = {sci: "Zenaida macroura", common: "Mourning Dove"};
+frame.className = "species-photo"; below.className = "photo-credit"; who.textContent = "© P1";
+Object.assign(large, {src: "https://x.test/photos/1/large.jpg", sizes: "55vw", complete: true, naturalWidth: 1024});
+frame.append(large); below.append("Photo: ", who, ", iNaturalist"); figure.append(frame, below);
+always.push(figure);
+"""
+
+
 class CardPhotosScriptTests(SimpleTestCase):
-    def run_js(self, scenario):
+    def run_js(self, scenario, page=""):
         script = Path(finders.find("js/card-photos.js")).read_text(encoding="utf-8")
-        return run_node(self, CARD_PHOTOS.replace("%(script)s", script).replace("%(scenario)s", scenario))
+        return run_node(self, CARD_PHOTOS.replace("%(page)s", page).replace("%(script)s", script).replace("%(scenario)s", scenario))
 
     def test_resting_on_a_card_asks_once_and_the_arrows_step_through_four(self):
         out = self.run_js("""
             fire("pointerover", {pointerType: "mouse", target: img}); await wait(450);
-            const next = card.querySelector(".card-photo-next"), prev = card.querySelector(".card-photo-prev");
-            const seen = () => [img.src.split("/")[4], credit.textContent, card.querySelector(".card-photo-count").textContent];
-            const out = [asked.slice(), card.classes.has("has-photos"), next.attrs["aria-label"], seen()];
-            for (let i = 0; i < 4; i++) { fire("click", {target: next}); await wait(80); out.push(seen()); }
-            fire("click", {target: prev}); await wait(80); out.push(seen());
-            out.push(asked.length);
+            const out = [asked.slice(), card.classes.has("has-photos"), card.querySelector(".card-photo-next").attrs["aria-label"], seen()];
+            for (let i = 0; i < 4; i++) { press("next"); await wait(40); out.push(seen()); }
+            press("prev"); await wait(40); out.push(seen());
+            out.push(asked.length, turns);
             return out;
         """)
         self.assertEqual(out, [
             ["/species/Zenaida%20macroura/photos/"], True, "Next photo of Mourning Dove", ["1", "\u00a9 P1", "1 of 4"],
             # The card's own photo isn't shown twice, and there are four at most
             ["2", "\u00a9 P2", "2 of 4"], ["3", "\u00a9 P3", "3 of 4"], ["4", "\u00a9 P4", "4 of 4"], ["1", "\u00a9 P1", "1 of 4"],
-            ["4", "\u00a9 P4", "4 of 4"], 1])
+            ["4", "\u00a9 P4", "4 of 4"], 1,
+            # Each from the side pressed, round the ends too
+            [["2", 1], ["3", 1], ["4", 1], ["1", 1], ["4", -1]]])
+
+    def test_pressing_quickly_shows_only_the_last_photo_asked_for(self):
+        self.assertEqual(self.run_js("""
+            fire("pointerover", {pointerType: "mouse", target: img}); await wait(450);
+            slow[2] = 60;
+            press("next"); await wait(5); press("next"); await wait(100);
+            return [seen(), turns];
+        """), [["3", "\u00a9 P3", "3 of 4"], [["3", 1]]])
+
+    def test_a_photo_on_its_way_marks_the_old_one_busy(self):
+        # .busy-zone in birdlens.css shows it, after 2.5 s
+        self.assertEqual(self.run_js("""
+            fire("pointerover", {pointerType: "mouse", target: img}); await wait(450);
+            slow[2] = slow[3] = 60; gone.add("3");
+            const busy = () => [box.classes.has("busy-zone"), box.attrs["aria-busy"] || "", seen()[0]], out = [busy()];
+            press("next"); await wait(20); out.push(busy()); await wait(80); out.push(busy());
+            press("next"); await wait(20); out.push(busy()); await wait(80); out.push(busy());
+            return out;
+        """), [[True, "", "1"], [True, "true", "1"], [True, "", "2"], [True, "true", "2"], [True, "", "2"]])
+
+    def test_a_photo_thats_gone_is_left_out(self):
+        self.assertEqual(self.run_js("""
+            fire("pointerover", {pointerType: "mouse", target: img}); await wait(450);
+            gone.add("2");
+            press("next"); await wait(40); const out = [seen()];
+            press("next"); await wait(40); out.push(seen());
+            return out;
+        """), [["1", "\u00a9 P1", "1 of 3"], ["3", "\u00a9 P3", "2 of 3"]])
+
+    def test_a_credit_goes_over_the_photo_where_the_first_had_none(self):
+        self.assertEqual(self.run_js("""
+            box.children = [img];
+            fire("pointerover", {pointerType: "mouse", target: img}); await wait(450);
+            press("next"); await wait(40);
+            return box.children.map((c) => c.className || c.tagName);
+        """), ["IMG", "tile-credit"])
+
+    def test_a_birds_own_page_has_them_from_the_start_larger_and_with_links(self):
+        out = self.run_js("""
+            await wait(20);
+            const showing = () => frame.querySelector("img"), out = [asked.length, figure.classes.has("has-photos"), words(below)];
+            press("next", figure); await wait(40);
+            const link = below.children[1];
+            out.push([showing().src, showing().srcset, showing().sizes], words(below), [link.href, link.target, link.rel], frame.style.backgroundImage);
+            press("prev", figure); await wait(40);
+            out.push(showing().src, words(below), below.children[1] === who);
+            return out;
+        """, FIGURE)
+        self.assertEqual(out, [
+            1, True, "Photo: \u00a9 P1, iNaturalist",
+            ["https://x.test/photos/2/large.jpg", "https://x.test/photos/2/medium.jpg 500w, https://x.test/photos/2/large.jpg 1024w", "55vw"],
+            "Photo: \u00a9 P2, iNaturalist", ["https://inat.test/photos/2", "_blank", "noopener"], "none",
+            "https://x.test/photos/1/large.jpg", "Photo: \u00a9 P1, iNaturalist", True])
 
     def test_a_pointer_only_passing_over_asks_for_nothing(self):
         self.assertEqual(self.run_js("""

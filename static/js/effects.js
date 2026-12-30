@@ -9,7 +9,8 @@
      fold(list, button, keep, words)  a list that starts short, with its button
      unfold(box, open)                opens or closes one part of a page
      swap(box, change, done)          changes what's in a box, easing its height
-     appear(el)                       fades in something new */
+     appear(el)                       fades in something new
+     turn(box, img, by)               slides another photo in over the one in a box */
 (function() {
     "use strict";
     var root = document.documentElement;
@@ -62,6 +63,29 @@
         if (!el || still()) return;
         el.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
                    { duration: 380, easing: EASE });
+    }
+
+    // Put another photo in a box: next, an <img> that has loaded, slides in from
+    // the right (by: 1) or the left (-1), over the old one, which gives way more
+    // slowly behind it. translate, not transform, as a card's photo is also scaled
+    // while the pointer is on it.
+    function turn(box, next, by) {
+        if (box.fxTurn) box.fxTurn();   // pressed again on its way: land the last one now
+        var was = box.querySelector("img"), run = null;
+        function settle() {
+            if (run) { run.onfinish = null; run.cancel(); }
+            was.remove();
+            box.fxTurn = null;
+        }
+        next.classList.add("fx-shown");   // it has loaded already, so it needn't fade in
+        was.after(next);
+        if (still()) { settle(); return; }
+        var timing = { duration: 560, easing: EASE_FOLD };
+        // From as bright as it is: one kept waiting has been dimmed (.busy-zone)
+        was.animate([{ translate: "0", opacity: getComputedStyle(was).opacity }, { translate: by * -30 + "%", opacity: .45 }], timing);
+        run = next.animate([{ translate: by * 100 + "%" }, { translate: "0" }], timing);
+        run.onfinish = settle;
+        box.fxTurn = settle;
     }
 
     // Open or close one part of a page. It's hidden only once it has closed, so
@@ -400,5 +424,5 @@
     }
     document.addEventListener("focusout", function() { focused = null; leave(); });
 
-    window.LeBirdFx = { fold: fold, unfold: unfold, swap: swap, appear: appear };
+    window.LeBirdFx = { fold: fold, unfold: unfold, swap: swap, appear: appear, turn: turn };
 }());

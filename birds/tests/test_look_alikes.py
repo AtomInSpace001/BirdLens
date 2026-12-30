@@ -257,6 +257,11 @@ class BirdPageTests(LookAlikesPageTests):
                 self.assertIn("The birds most like it, anywhere in the US.", self.section(response))
                 self.assertNotIn("lat=", response.context["look_alikes"]["birds"][0]["compare_url"])
 
+    def test_the_birds_own_photos_are_asked_for_in_the_same_request(self):
+        self.page()
+        asked = self.mocks["get_photo_lists"].call_args_list
+        self.assertEqual([set(call.args[0]) for call in asked], [{inat_taxa()[sci] for sci in (COOPERS, SHARPIE, GOSHAWK, REDTAIL)}])
+
     def test_one_bird_reads_as_one(self):
         self.alike = (SHARPIE,)
         self.assertIn("The bird most like it, anywhere in the US.", self.section(self.page()))

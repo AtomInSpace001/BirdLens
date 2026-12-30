@@ -23,7 +23,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 </script>
 
 <article class="species-hero">
-    <figure class="species-figure">
+    <figure class="species-figure" data-sci="{{ scientific_name }}" data-common="{{ common_name|default:scientific_name }}">
     {# The smaller photo, often already loaded by the page before, shows until the big one is ready #}
     <div class="species-photo"{% if photo_large %} style="background-image: url('{{ photo_url|urlencode:":/?&=%" }}')"{% endif %}>
         {% if photo_url %}
@@ -31,7 +31,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
             <img src="{{ photo_large }}" srcset="{{ photo_url }} 500w, {{ photo_large }} 1024w"
                  sizes="(max-width: 900px) 100vw, 55vw" alt="{{ common_name|default:scientific_name }}">
             {% else %}
-            <img src="{{ photo_url }}" alt="{{ common_name|default:scientific_name }}">
+            <img src="{{ photo_url }}" sizes="(max-width: 900px) 100vw, 55vw" alt="{{ common_name|default:scientific_name }}">
             {% endif %}
         {% else %}
             <div class="no-photo">No photo of this species yet</div>
@@ -388,6 +388,7 @@ LeBird.backLink(document.getElementById("back-link"), function(path) { return pa
 </section>
 {% endif %}
 
+<script src="{% static 'js/card-photos.js' %}" data-url="{% url 'birds:species_photos' 'SCI' %}"></script>
 <script nonce="{{ csp_nonce }}">
 (function() {
     var commonName = "{{ common_name|escapejs }}";
