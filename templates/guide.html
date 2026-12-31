@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load static %}
+{# How to use LeBird, by what someone wants to do. Its words are in birds/guide.py, with those of the tours it starts. #}
+{% block title %}How to use LeBird{% endblock %}
+{% block description %}Plan an outing, find one bird, keep a trip that opens without a signal, and more: LeBird step by step.{% endblock %}
+
+{% block head %}<link rel="stylesheet" href="{% static 'css/guide.css' %}">{% endblock %}
+
+{% block content %}
+<header class="how-hero">
+    <div>
+        <p class="kicker">The guide</p>
+        <h1 class="display">How to use LeBird</h1>
+        <p class="lede">Let LeBird show you around on a real outing, from a place to a bird. Or go straight to what you want to do.</p>
+        <a class="btn btn-primary how-start" href="{{ outing_url }}">Show me around</a>
+    </div>
+</header>
+
+<nav class="section-nav" data-sections="#main > section[id]" aria-label="Sections of this page" hidden></nav>
+<script src="{% static 'js/section-nav.js' %}" defer></script>
+
+{% include "partials/guide_art.html" with art="bird-itself" %}
+{% for task, show_url in tasks %}
+<section class="card how-task" id="how-{{ task.key }}" aria-labelledby="how-{{ task.key }}-h" data-nav="{{ task.short }}">
+    <div class="how-art" aria-hidden="true">{% include "partials/guide_art.html" with art=task.key %}</div>
+    <div class="how-body">
+        <h2 class="heading" id="how-{{ task.key }}-h">{{ task.title }}</h2>
+        <ol class="how-steps">
+            {% for step in task.steps %}<li>{{ step|safe }}</li>{% endfor %}
+        </ol>
+        <p class="how-go">
+            <a class="btn btn-quiet" href="{{ show_url }}">Show me<span class="sr-only">: {{ task.title }}</span></a>
+            {% for words, name in task.opens %}<a class="how-also" href="{% url name %}">{{ words }}</a>{% endfor %}
+        </p>
+    </div>
+</section>
+{% endfor %}
+
+<p class="how-more">Wondering what a score means, or where the numbers come from? Read <a href="{% url 'birds:learn_article' 'reading-lebird' %}">Reading LeBird</a>.</p>
+{% endblock %}

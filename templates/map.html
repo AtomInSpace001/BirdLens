@@ -753,6 +753,9 @@ function getZoomForRadius(r) {
     return 9;
 }
 
+// For the tour (js/tour.js): puts its example place in the box
+document.addEventListener("lebird:example", function(e) { placeSearch.fill(e.detail); });
+
 // ── Hotspots ──────────────────────────────────────────────────────────────────
 // What the map shows, as the server answered: hotspots, each with its species by group
 // in one month, or null where it has too few checklists then to say

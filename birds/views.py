@@ -24,7 +24,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 import requests
 
-from birds import ethics, learn, quiz_scores
+from birds import ethics, guide, learn, quiz_scores
 from birds.directory import (
     GROUP_NOUNS,
     GROUPS,
@@ -1758,6 +1758,22 @@ def learn_article_view(request, slug):
     return render(request, f"learn/{slug}.html", {
         "article": article, "previous": previous, "next": following,
     })
+
+
+# ── How to use LeBird ────────────────────────────────────────────────────────
+
+def guide_view(request):
+    """The guide page: what someone might want to do, each with a tour to show them."""
+    return render(request, "guide.html", {
+        "outing_url": guide.tour_url("outing", date.today()),
+        "tasks": [(task, guide.tour_url(task.tour, date.today())) for task in guide.TASKS],
+    })
+
+
+@cache_control(public=True, max_age=365 * 24 * 3600, immutable=True)
+def guide_tours_view(request):
+    """The tours, for static/js/tour.js. Browsers keep them, as their address changes when they do."""
+    return HttpResponse(guide.tours_json(), content_type="application/json")
 
 
 # The quiz page's own place picker: its radii in miles, out to a region's, and its months

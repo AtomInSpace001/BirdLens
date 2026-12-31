@@ -16,6 +16,9 @@ the pages in Chromium (through Playwright) and check what a person would see:
   map leads back the way you came, the sound quiz's Next goes back up to
   the new question, a bird's photos step through with their credits, and a
   bird can be looked up to compare it with another
+- LeBird's tours light the part they're about at every stop, with their card
+  in sight beside it, and end, close and go on from page to page as they
+  should
 
 The pages get the same stand-in data as the other tests, and the browser may
 only ask the test server: map tiles and every other outside address are
@@ -28,6 +31,8 @@ Without them the tests are skipped, unless PAGE_CHECKS_REQUIRED is set, as it
 is in CI's page check job.
 """
 import os
+import re
+import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -38,10 +43,13 @@ from urllib.request import urlopen
 import requests
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.core.servers.basehttp import WSGIServer
+from django.test import override_settings
 from django.test.testcases import LiveServerThread, QuietWSGIRequestHandler
 from django.urls import reverse
 
+from birds import guide
 from birds.models import QuizClue, QuizMixUp
+from photo_id.tests.helpers import write_folder
 from users.models import Trip, UserBird
 from users.tests.test_accounts import make_user
 from users.tests.test_trip_page import plan
@@ -217,6 +225,24 @@ STRIP_JS = """(card) => {
             backLeft: -parseFloat(back.left), backRight: -parseFloat(back.right),
             open: getComputedStyle(strip).visibility === "visible" && s.height > 20,
             mark: visible(mark) ? parseFloat(getComputedStyle(mark).opacity) : null};
+}"""
+
+# In the page: what LeBird's tour is showing, and where; nothing while its card is away or sliding in,
+# LeBird is on the way, or the part is still loading
+TOUR_JS = """() => {
+    const card = document.querySelector(".tour:not(.is-over) .tour-card:not(.is-away)");
+    if (!card || card.getAnimations().length ||
+        document.querySelector(".tour-bird.is-flying, .tour-note.waiting, .tour [aria-busy='true']")) return null;
+    const box = (el) => { const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; };
+    const text = (name) => card.querySelector(".tour-" + name).textContent, lit = document.querySelector(".tour-lit");
+    const next = card.querySelector(".tour-next");
+    // What would still answer to a press, though the rest of the page is dimmed
+    const loose = [...document.querySelectorAll("a[href], button, input, select, summary")].filter((el) =>
+        !el.closest(".tour-lit, .tour-card") && el.checkVisibility() && getComputedStyle(el).pointerEvents !== "none");
+    return {title: text("title"), count: text("count"), note: text("note"), next: next.hidden ? "" : next.textContent,
+            focused: card.contains(document.activeElement), loose: loose.map((el) => el.innerText || el.id || el.className).slice(0, 5),
+            works: !!lit && getComputedStyle(lit).pointerEvents !== "none",
+            card: box(card), bird: box(document.querySelector(".tour-bird")), lit: lit && box(lit), w: innerWidth, h: innerHeight};
 }"""
 
 # The focused element, if it shows an outline: what it is
@@ -680,6 +706,243 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         self.check_page("trip", trip.url, user=user,
                         extra=lambda page: self.strip_problems(page, ".trip-bird", shows="Mark as found"))
 
+    # ── LeBird's tours (birds/guide.py) ──────────────────────────────────────
+
+    def test_the_guide_page(self):
+        self.check_page("guide", reverse("birds:guide"), shows=[task.title for task in guide.TASKS], extra=self.show_me_problems)
+
+    def show_me_problems(self, page):
+        """The guide's Show me goes to the part it's about, wherever that is."""
+        page.click("#how-trip .how-go a", timeout=CLICK_MS)
+        problems, seen = self.tour_walk(page)
+        titles = [stop["title"] for stop in seen]
+        return problems if titles == ["Keep it as a trip"] else problems + [f"Keep a trip shows {titles}"]
+
+    def test_the_whole_tour(self):
+        self.check_tour(self.outing_problems)
+
+    def outing_problems(self, page):
+        """From the invitation to the last card, with everything moving as it does for most people; then
+        Back to a page before, and closed."""
+        page.emulate_media(reduced_motion="no-preference")
+        page.goto(self.live_server_url)
+        page.click("#tour-invite a", timeout=CLICK_MS)
+        problems, seen = self.tour_walk(page)
+        titles, wanted = [stop["title"] for stop in seen], [stop.title for stop in guide.TOURS["outing"]] + [guide.END["title"]]
+        if titles != wanted:
+            return problems + [f"The tour goes {titles}"]
+        if seen[2]["count"] != f"3 of {len(guide.TOURS['outing'])}":
+            problems.append(f"The third card says '{seen[2]['count']}'")
+        # Along the bottom of a phone the card keeps its height, so its buttons stay under the thumb
+        heights = {round(stop["card"]["h"]) for stop in seen[:-1]}
+        if page.viewport_size["width"] < 700 and len(heights) > 1:
+            problems.append(f"On a phone the card is {sorted(heights)}px tall by turns")
+        for title in wanted[7], wanted[6], wanted[5]:   # the last of them on the results page again
+            page.click(".tour-back", timeout=CLICK_MS)
+            stop = self.tour_card(page, title)
+            if not stop:
+                return problems + [f"Back doesn't lead to '{title}'"]
+        if "/results/" not in page.url:
+            problems.append(f"Back from the bird's page stays on {page.url}")
+        page.click(".tour-close", timeout=CLICK_MS)
+        problems += self.closed_problems(page)
+        page.goto(self.live_server_url)
+        if page.locator("#tour-invite").is_visible():
+            problems.append("The home page still offers the tour to someone who has taken it")
+        return problems
+
+    def test_a_tour_of_someones_own_place(self):
+        self.check_tour(self.own_place_problems)
+
+    def own_place_problems(self, page):
+        """A place that can't be looked up, then one from the list: the tour goes on about that one. Escape ends it."""
+        page.route(re.compile(r"/locations/geocode/\?"), lambda route: route.abort())
+        page.goto(self.live_server_url)
+        page.click("#nav-help > summary", timeout=CLICK_MS)
+        page.click("#nav-help a[data-tour='outing']", timeout=CLICK_MS)
+        where, how_far, light = (guide.TOURS["outing"][n].title for n in (0, 1, 2))
+        if not self.tour_card(page, where):
+            return ["The ? menu doesn't start the tour"]
+        problems, box = [], page.locator("#plan-form .search-row input")
+        box.fill("zzyzx nowhere at all")
+        if page.inner_text(".tour-next") != "Next":
+            problems.append(f"With a place typed, the button says '{page.inner_text('.tour-next')}'")
+        page.click(".tour-next", timeout=CLICK_MS)
+        self.tour_card(page, how_far)
+        page.click(".tour-next", timeout=CLICK_MS)
+        stop = self.tour_card(page, where)
+        if not stop or not stop["note"]:
+            return problems + [f"With a place that can't be looked up, the tour says {stop and stop['note']!r}"]
+        box.fill("")
+        box.press_sequentially("Duvall, W")
+        page.locator("#suggestions [role='option']").first.click(timeout=CLICK_MS)
+        page.click(".tour-next", timeout=CLICK_MS)
+        self.tour_card(page, how_far)
+        page.click(".tour-next", timeout=CLICK_MS)
+        if not self.tour_card(page, light) or "Duvall" not in page.url:
+            problems.append(f"The tour of Duvall goes on to {page.url}")
+        page.keyboard.press("Escape")
+        problems += self.closed_problems(page)
+        page.reload()
+        self.settle(page)
+        if page.locator(".tour").count():
+            problems.append("A tour that was closed is back when the page is loaded again")
+        return problems
+
+    def test_a_tour_when_the_birds_dont_load(self):
+        self.check_tour(self.no_birds_problems)
+
+    def no_birds_problems(self, page):
+        """It goes on with what's there, and says why it stops before a bird."""
+        page.route("**/results/birds/**", lambda route: route.abort())
+        page.goto(self.live_server_url + "/?tour=outing")
+        self.tour_card(page)
+        kept = "tour=" in page.url   # which would start it again on the way back
+        problems, seen = self.tour_walk(page)
+        titles, birds = [stop["title"] for stop in seen], guide.BIRDS.title
+        if birds in titles or guide.LIGHT.title not in titles or titles[-1] != "That's all for now":
+            problems.append(f"Without birds the tour goes {titles}")
+        return problems + (["The home page's address still starts a tour"] if kept else [])
+
+    def test_the_invitation_to_the_tour(self):
+        self.check_tour(self.invitation_problems)
+
+    def invitation_problems(self, page):
+        """There on a first visit; closed, it stays away, as it does from someone with a few searches behind them."""
+        problems = []
+        def expect(when, wanted):
+            page.goto(self.live_server_url)
+            if page.locator("#tour-invite").is_visible() != wanted:
+                problems.append(f"The invitation is {'missing' if wanted else 'there'} {when}")
+        expect("on a first visit", True)
+        page.click("#tour-invite-close", timeout=CLICK_MS)
+        expect("once closed", False)
+        page.evaluate("""() => {
+            localStorage.clear();
+            localStorage.setItem("birdlens_places", JSON.stringify([1, 2, 3].map((n) => (
+                {name: "Place " + n, lat: 38 + n, lon: -74.906, count: 1, last: n}))));
+        }""")
+        expect("after three searches", False)
+        return problems
+
+    def test_the_tours_of_pages_for_planning(self):
+        here = "?" + urlencode({**CAPE_MAY, "target_date": "2027-05-14"})
+        user = make_user()
+        trip = Trip.objects.plan(user, "Cape May, New Jersey", 38.935, -74.906, 10, date(2027, 5, 14), date(2027, 5, 16))
+        for name, path in (("home", reverse("birds:home")), ("results", reverse("birds:results") + here),
+                           ("species_detail", reverse("birds:species_detail", args=[SWAN[0]]) + here), ("map", reverse("birds:map")),
+                           ("trip", trip.url), ("account", reverse("users:account"))):
+            with self.subTest(tour=name):
+                self.check_tour(self.tour_of(name, path), user)
+
+    def test_the_tours_of_the_other_pages(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write_folder(Path(folder.name))
+        with override_settings(PHOTO_ID_DIR=folder.name):
+            for name, path, only in (("bird_index", reverse("birds:bird_index"), None), ("learn", reverse("birds:learn"), None),
+                                     ("migration", reverse("birds:migration") + "?week=17", None),
+                                     # Until there's a photo, its results and their place aren't on the page
+                                     ("identify", reverse("photo_id:identify"), ["Start with a photo", "Got a whole folder?"])):
+                with self.subTest(tour=name):
+                    self.check_tour(self.tour_of(name, path, only))
+            with self.subTest(tour="sort"):
+                self.check_tour(self.sort_problems)
+
+    def sort_problems(self, page):
+        """Only Chrome and Edge on a computer can open a folder: anywhere else, that's all its tour says."""
+        phone = page.viewport_size["width"] < 700
+        page.add_init_script(f"window.showDirectoryPicker = {'undefined' if phone else '() => {}'};")
+        return self.tour_of("sort", reverse("photo_id:sort"), ["This one needs a computer" if phone else "Choose a folder"])(page)
+
+    def tour_of(self, name, path, only=None):
+        """For check_tour: a page's own tour, begun from its ?, stops at every one of its parts, or only at those named."""
+        def problems_in(page):
+            page.goto(self.live_server_url + path)
+            self.settle(page)
+            page.click("#nav-help > summary", timeout=CLICK_MS)
+            page.click("#nav-help button[data-tour]", timeout=CLICK_MS)
+            problems, seen = self.tour_walk(page)
+            titles, wanted = [stop["title"] for stop in seen], only or [stop.title for stop in guide.TOURS[name]]
+            return problems if titles == wanted else problems + [f"It goes {titles}, not {wanted}"]
+        return problems_in
+
+    def check_tour(self, problems_in, user=None):
+        for width, viewport in WIDTHS.items():
+            with self.subTest(width=width):
+                problems = []
+                page = self.open_tab(viewport, user, problems)
+                problems += problems_in(page)
+                self.assertFalse(problems, f"At {viewport['width']}px:\n  " + "\n  ".join(problems))
+
+    def tour_card(self, page, title=None, after=None):
+        """What the tour shows once it has come to rest: at the stop called title, or at any but the one
+        called after. None if it doesn't get there."""
+        deadline, was = time.monotonic() + 15, None
+        while time.monotonic() < deadline:
+            try:
+                now = page.evaluate(TOUR_JS)
+            except PlaywrightError:   # between two pages
+                now = None
+            if now and now == was and (title is None or now["title"] == title) and now["title"] != after:
+                return now
+            was = now
+            page.wait_for_timeout(60)
+        return None
+
+    def tour_walk(self, page):
+        """Takes the tour from its first card to its last by its Next button. Returns (problems, what
+        it showed at each stop)."""
+        problems, seen = [], []
+        while len(seen) < 12:
+            stop = self.tour_card(page, after=seen[-1]["title"] if seen else None)
+            if not stop:
+                problems.append(f"After '{seen[-1]['title']}' no other card came" if seen else "The tour didn't start")
+                break
+            seen.append(stop)
+            problems += self.stop_problems(page, stop)
+            if not stop["next"]:   # the outing's end, with links in place of Next
+                break
+            page.click(".tour-next", timeout=CLICK_MS)
+            if stop["next"] == "Done":
+                problems += self.closed_problems(page)
+                break
+        return problems, seen
+
+    def stop_problems(self, page, stop):
+        """The card and LeBird are inside the window, what the card's about is in sight, and only that can be pressed."""
+        at, problems, width, height = f"at '{stop['title']}'", [], stop["w"], stop["h"]
+        for name in ("card", "bird"):
+            box = stop[name]
+            if box["x"] < 0 or box["y"] < 0 or box["x"] + box["w"] > width + .5 or box["y"] + box["h"] > height + .5:
+                problems.append(f"The tour's {name} is out of the window {at}: {box}")
+        lit, card = stop["lit"], stop["card"]
+        if not lit:
+            return problems + [f"Nothing is lit {at}"]
+        # The first of it, clear of the card
+        beside = lit["x"] >= card["x"] + card["w"] or lit["x"] + lit["w"] <= card["x"] or card["y"] + card["h"] <= lit["y"]
+        most = height if beside or card["w"] < lit["w"] / 2 else card["y"]
+        if lit["y"] < 0 or lit["y"] + min(lit["h"], 60) > most:
+            problems.append(f"What the card is about isn't in sight {at}: {lit}, with the card at {card}")
+        if stop["loose"] or not stop["works"]:
+            problems.append(f"{stop['loose'] or 'Nothing'} can be pressed {at}")
+        if not stop["focused"]:
+            problems.append(f"The keyboard isn't on the card {at}")
+        return problems + self.overflow_problems(page, at)
+
+    def closed_problems(self, page):
+        """Once closed the tour is gone, the page is itself again, and the keyboard is on the ?."""
+        try:
+            page.locator(".tour").wait_for(state="detached", timeout=CLICK_MS)
+        except PlaywrightError:
+            return ["The tour doesn't close"]
+        left = page.evaluate("""() => ({touring: document.documentElement.classList.contains("is-touring"),
+                                        lit: document.querySelectorAll(".tour-lit").length,
+                                        kept: sessionStorage.getItem("lebird-tour"),
+                                        focused: document.activeElement.className})""")
+        clean = {"touring": False, "lit": 0, "kept": None, "focused": "nav-help-btn"}
+        return [] if left == clean else [f"After closing the tour the page has {left}"]
+
     # ── The checks ───────────────────────────────────────────────────────────
 
     def check_page(self, name, path, query=None, user=None, shows=(), extra=None):
@@ -692,7 +955,9 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
                 problems = self.look_at(name, width, url, viewport, user, shows, extra)
                 self.assertFalse(problems, f"{name} at {viewport['width']}px:\n  " + "\n  ".join(problems))
 
-    def look_at(self, name, width, url, viewport, user, shows, extra=None):
+    def open_tab(self, viewport, user, problems):
+        """A tab in a browser of its own, signed in as user if there is one. Script errors, and anything
+        of ours that's blocked or doesn't load, are added to problems."""
         self.finish_pages()
         context = self.browser.new_context(viewport=viewport, reduced_motion="reduce")
         self.addCleanup(self.finish_pages)
@@ -703,12 +968,16 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         own = self.live_server_url
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(own) else route.abort())
         page = context.new_page()
-        problems = []
         page.on("pageerror", lambda error: problems.append(f"Script error: {error}"))
         # What the page's own policy (core/content_policy.py) stopped it loading or running
         page.on("console", lambda said: "Content Security Policy" in said.text and problems.append(f"Blocked: {said.text}"))
         page.on("response", lambda r: r.url.startswith(own) and r.status >= 400 and
                 problems.append(f"{r.status} from {r.url[len(own):]}"))
+        return page
+
+    def look_at(self, name, width, url, viewport, user, shows, extra=None):
+        problems = []
+        page = self.open_tab(viewport, user, problems)
         page.goto(url)
         self.settle(page)
 

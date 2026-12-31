@@ -89,7 +89,7 @@
 {# ── Conditions: light ribbon + weather ──────────────────────────────────── #}
 {% if sun_times or weather.photo_quality or weather_note %}
 <section class="conditions card" id="light" data-nav="Light and weather">
-    <div>
+    <div{% if sun_times %} id="light-day"{% endif %}>
         {% if sun_times %}
         <h2 class="heading">Light on {{ target_date_display }}</h2>
         <div class="ribbon-wrap" id="ribbon-wrap">

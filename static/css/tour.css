@@ -1,0 +1,111 @@
+/* LeBird's tours (js/tour.js): the light on one part of a page, the card that says what it's
+   for, and LeBird itself. Loaded only once a tour starts; the ? it starts from, and the home
+   page's invitation, are in birdlens.css. */
+
+/* The page is there to be looked at: only the lit part can be pressed */
+.is-touring body > :not(.tour, #page-loader), .is-touring body > :not(.tour, #page-loader) *:not(.tour-lit, .tour-lit *) {
+    pointer-events: none !important;
+}
+.is-touring .tour-lit { pointer-events: auto; }
+.is-touring .section-nav { opacity: 0; }   /* it would come over the lit part */
+/* A lit card doesn't grow its list buttons, which would hang out of the light */
+.is-touring .tour-lit .tile-more { display: none; }
+
+/* Over the header and maps, under the page loader. Nothing in it can make the page any wider. */
+.tour { position: absolute; left: 0; top: 0; z-index: 1300; width: 100%; overflow-x: clip; }
+
+.tour-ring {
+    position: absolute; left: 0; top: 0; pointer-events: none;
+    box-shadow: 0 0 0 3px var(--accent), 0 0 0 200vmax rgba(8, 18, 16, .76);
+    animation: fx-fade .3s ease backwards;
+}
+.tour-ring.is-shut { box-shadow: 0 0 0 200vmax rgba(8, 18, 16, .76); }
+/* As it arrives, the ring sends one ripple out */
+.tour-ring::after {
+    content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 2px solid var(--accent); opacity: 0;
+}
+.tour-ring.is-new::after { animation: tour-ripple .7s var(--ease-out); }
+@keyframes tour-ripple { from { opacity: .8; } to { opacity: 0; transform: scale(var(--grow, 1.04), var(--grow-y, 1.12)); } }
+
+/* LeBird, from the page loader's drawing. The outer box puts it in place, the next turns it,
+   and the drawing itself lands, hops and blinks. */
+.tour-bird { position: absolute; left: 0; top: 0; width: 54px; height: 47px; pointer-events: none; will-change: transform; z-index: 2; }
+.tour-bird svg { display: block; width: 54px; height: 47px; overflow: visible; transform-origin: 50% 100%; filter: drop-shadow(0 5px 5px rgba(8, 18, 16, .4)); }
+.tour-legs { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+.tour-bird .loader-wing { animation: none; transform: rotate(-2deg) scale(.92); }
+.tour-bird.is-flying .loader-wing { animation: tour-flap .3s infinite; }
+.tour-bird.is-flying .tour-legs { opacity: 0; }
+.tour-bird.is-landing svg { animation: tour-land .5s var(--ease-out); }
+.tour-bird circle:first-of-type { transform-box: fill-box; transform-origin: center; animation: tour-blink 5.3s infinite; }
+@keyframes tour-flap {
+    0%, 100% { transform: rotate(-18deg); }
+    50% { transform: rotate(56deg) scale(1.15); }
+}
+@keyframes tour-land {
+    0% { transform: scale(1.12, .8); }
+    45% { transform: translateY(-5px) scale(.96, 1.05); }
+    75% { transform: scale(1.04, .95); }
+    100% { transform: none; }
+}
+@keyframes tour-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.1); } }
+
+.tour-card {
+    position: absolute; left: 0; top: 0; width: min(344px, calc(100vw - 24px));
+    background: var(--surface); border: 1px solid rgba(255, 255, 255, .14); border-radius: 24px;
+    box-shadow: 0 26px 60px -18px rgba(4, 10, 9, .85), inset 0 1px rgba(255, 255, 255, .08);
+    transition: opacity .22s ease;
+}
+.tour-card:focus { outline: none; }
+.tour-in { padding: 18px 20px 18px 22px; }
+.tour-card.is-away { opacity: 0; transition-duration: .1s; }
+/* Along the bottom on a phone: the card stays, as tall as four lines of words need, and only they change */
+.tour-card.is-sheet { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; animation: tour-up .45s var(--ease-out); }
+@keyframes tour-up { from { translate: 0 calc(100% + 12px); } }
+.tour-card.is-sheet.is-away { opacity: 1; }
+.tour-card.is-sheet .tour-in { display: flex; flex-direction: column; min-height: 258px; transition: opacity .22s ease; }
+.tour-card.is-sheet .tour-buttons { margin-top: auto; padding-top: 16px; }
+.tour-card.is-sheet.is-away .tour-in { opacity: 0; transition-duration: .1s; }
+.tour-card.is-here { animation: tour-here .34s ease; }
+@keyframes tour-here { 25% { translate: -5px 0; } 60% { translate: 4px 0; } }
+
+.tour-count { font-family: var(--mono); font-size: 12px; line-height: 1.4; letter-spacing: .06em; color: var(--ink-2); min-height: 17px; }
+.tour-title { margin-top: 4px; padding-right: 14px; font-family: var(--serif); font-weight: 400; font-size: 29px; line-height: 1.12; }
+.tour-words { margin-top: 8px; font-size: 16px; line-height: 1.5; text-wrap: pretty; }
+.tour-note { margin-top: 8px; font-size: 14px; line-height: 1.45; color: var(--accent); }
+.tour-note.waiting { color: var(--ink-2); }
+.tour-note.waiting::before { animation: lb-perch 1.2s infinite; }   /* with its words, not after them */
+.tour-note:empty, .tour-links:empty { display: none; }
+.tour-links { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.tour-buttons { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.tour-buttons .btn { min-height: 44px; }
+.tour-buttons .btn-primary { margin-left: auto; padding: 0 26px; }
+.tour-close {
+    position: absolute; right: 8px; top: 8px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; cursor: pointer;
+    color: var(--ink-2);
+}
+.tour-close:hover { background: var(--surface-2); color: var(--ink); }
+.tour-close::before, .tour-close::after {
+    content: ""; position: absolute; left: 13px; right: 13px; top: 19px; height: 2px; border-radius: 2px; background: currentColor; transform: rotate(45deg);
+}
+.tour-close::after { transform: rotate(-45deg); }
+
+/* Over: the light and the card go at once, while LeBird flies home */
+.tour.is-over { pointer-events: none; }
+.tour.is-over :is(.tour-ring, .tour-card) { opacity: 0; transition: opacity .22s ease; }
+
+/* A phone has no room for the header as well, until the last card points at its ? */
+@media (max-width: 699px), (max-height: 520px) {
+    .is-touring .site-nav-inner { opacity: 0; transition: opacity .3s; }
+    .is-tour-end .site-nav-inner { opacity: 1; }
+}
+/* Nor, on its side, for a card this tall */
+@media (max-height: 520px) {
+    .tour-in { padding: 14px 18px; }
+    .tour-title { font-size: 25px; }
+    .tour-words { font-size: 15px; }
+    .tour-buttons { margin-top: 12px; }
+}
+@media (forced-colors: active) {
+    .tour-ring { outline: 3px solid Highlight; outline-offset: 0; }
+    .tour-card { border: 2px solid CanvasText; }
+}

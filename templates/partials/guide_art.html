@@ -1,0 +1,68 @@
+{% comment %}
+The guide page's small drawings, each LeBird with one thing. Needs art, the task's key
+(birds/guide.py); with art="bird-itself" it's the drawing of LeBird the others use, once a page.
+{% endcomment %}
+{% if art == "bird-itself" %}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="how-lebird" viewBox="6 24 100 86">
+        <polygon points="30,64 10,56 14,72 32,78" fill="var(--ink)"/><ellipse cx="58" cy="70" rx="32" ry="28" fill="var(--ink)"/>
+        <polygon points="88,61 101,65 88,69" fill="var(--accent)"/>
+        <path d="M34,66 C44,58 64,62 74,74 C62,86 44,84 34,66 Z" fill="var(--ink-2)"/>
+        <circle cx="76" cy="58" r="3.6" fill="var(--night)"/>
+        <ellipse cx="60" cy="42" rx="22" ry="7.5" transform="rotate(-12 60 42)" fill="var(--accent)"/><circle cx="61" cy="33" r="3.2" fill="var(--accent)"/>
+        <path d="M52 95 50 107M64 95V107" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+    {# On the wing: no legs, and its wing up #}
+    <symbol id="how-lebird-flying" viewBox="0 6 104 96">
+        <polygon points="30,64 8,60 12,75 32,78" fill="var(--ink)"/><ellipse cx="58" cy="70" rx="32" ry="26" fill="var(--ink)"/>
+        <polygon points="88,61 101,65 88,69" fill="var(--accent)"/>
+        <circle cx="76" cy="58" r="3.6" fill="var(--night)"/>
+        <ellipse cx="62" cy="43" rx="21" ry="7" transform="rotate(-12 62 43)" fill="var(--accent)"/><circle cx="63" cy="34.5" r="3.2" fill="var(--accent)"/>
+        <path d="M66,72 C50,66 34,44 28,14 C52,24 70,46 74,68 C72,73 69,74 66,72 Z" fill="var(--ink-2)"/>
+    </symbol>
+</svg>
+{% else %}
+<svg viewBox="0 0 240 170" focusable="false">
+{% if art == "outing" %}
+    {# The sun coming up behind the hill it stands on. The hills go on past the picture, for a wider box. #}
+    <circle cx="164" cy="104" r="34" fill="var(--accent)"/>
+    <path d="M-120 128 C-70 134 -36 144 0 122 C40 96 84 92 128 106 S206 122 240 104 S320 84 360 96 V180 H-120Z" fill="var(--surface-2)"/>
+    <path d="M-120 140 C-80 148 -40 162 0 146 C56 122 118 134 160 142 S220 146 240 138 S320 126 360 136 V180 H-120Z" fill="var(--line)"/>
+    <use href="#how-lebird" x="50" y="46" width="66" height="57"/>
+{% elif art == "bird" %}
+    {# Through a magnifying glass, where it's twice the size #}
+    <clipPath id="how-lens"><circle cx="138" cy="80" r="36"/></clipPath>
+    <use href="#how-lebird" x="30" y="38" width="122" height="105"/>
+    <path d="M164 108 196 144" stroke="var(--moss)" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="138" cy="80" r="36" fill="var(--night)"/>
+    <g clip-path="url(#how-lens)"><use href="#how-lebird" x="-42" y="-1" width="244" height="210"/></g>
+    <circle cx="138" cy="80" r="36" fill="none" stroke="var(--moss)" stroke-width="7"/>
+{% elif art == "trip" %}
+    {# A folded map with the way marked on it #}
+    <path d="M42 84 90 70V142L42 156Z" fill="var(--surface-2)"/><path d="M90 70 148 84V156L90 142Z" fill="var(--line)"/><path d="M148 84 198 70V142L148 156Z" fill="var(--surface-2)"/>
+    <path d="M62 132 C78 104 104 134 122 112 S152 96 172 104" fill="none" stroke="var(--ink-2)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>
+    <circle cx="62" cy="133" r="5" fill="var(--moss)"/>
+    <path d="M174 108s10-9.4 10-17.4a10 10 0 0 0-20 0c0 8 10 17.4 10 17.4z" fill="var(--accent)"/><circle cx="174" cy="90.5" r="3.6" fill="var(--night)"/>
+    <use href="#how-lebird" x="66" y="22" width="60" height="52"/>
+{% elif art == "map" %}
+    {# On the biggest of the hotspots #}
+    <circle cx="112" cy="112" r="34" fill="var(--moss)"/><circle cx="182" cy="82" r="20" fill="var(--moss)" opacity=".75"/>
+    <circle cx="52" cy="66" r="14" fill="var(--moss)" opacity=".6"/><circle cx="170" cy="138" r="11" fill="var(--moss)" opacity=".5"/><circle cx="42" cy="126" r="9" fill="var(--moss)" opacity=".45"/>
+    <use href="#how-lebird" x="79" y="24" width="66" height="57"/>
+{% elif art == "photo" %}
+    {# Inside a camera's frame #}
+    <use href="#how-lebird" x="72" y="43" width="94" height="81"/>
+    <path d="M48 52V36a8 8 0 0 1 8-8h16M168 28h16a8 8 0 0 1 8 8v16M192 118v16a8 8 0 0 1-8 8h-16M72 142H56a8 8 0 0 1-8-8v-16" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/>
+{% elif art == "migration" %}
+    {# A few of them, on the way north #}
+    <path d="M18 150 C70 138 130 112 178 58" fill="none" stroke="var(--line)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 11"/>
+    <use href="#how-lebird-flying" x="132" y="16" width="72" height="67" transform="rotate(-24 168 50)"/>
+    <use href="#how-lebird-flying" x="66" y="50" width="50" height="46" transform="rotate(-24 91 73)"/>
+    <use href="#how-lebird-flying" x="128" y="98" width="50" height="46" transform="rotate(-24 153 121)"/>
+{% elif art == "learn" %}
+    {# Singing, with its song drawn beside it #}
+    <use href="#how-lebird" x="30" y="50" width="86" height="74"/>
+    <path d="M134 80V92M147 66V106M160 74V98M173 50V122M186 62V110M199 76V96M212 83V89" stroke="var(--accent)" stroke-width="6" stroke-linecap="round"/>
+{% endif %}
+</svg>
+{% endif %}

@@ -1,0 +1,37 @@
+/* How to use LeBird (guide.html): one card for each thing to do, with a drawing beside its steps */
+.how-hero { max-width: 760px; padding-top: 16px; }
+.how-hero .lede { margin-top: 18px; }
+.how-start { margin-top: 26px; }
+
+.how-task {
+    display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 8px 44px; align-items: center;
+    margin-top: 20px; padding: 22px var(--card-pad) 22px 22px;
+}
+.how-art { border-radius: 16px; background: var(--night); overflow: hidden; }
+.how-art svg { display: block; width: 100%; height: auto; overflow: visible; }
+.how-body { max-width: 68ch; padding: 6px 0; }
+.how-steps { list-style: none; counter-reset: step; margin-top: 14px; }
+.how-steps li { position: relative; counter-increment: step; padding: 5px 0 5px 30px; line-height: 1.5; text-wrap: pretty; }
+.how-steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 4px; font-family: var(--serif); font-size: 21px; line-height: 1.3; color: var(--accent);
+}
+.how-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 16px; }
+.how-also { font-weight: 600; }
+.how-more { margin-top: 32px; color: var(--ink-2); }
+
+@media (max-width: 760px) {
+    .how-task { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 14px 14px 20px; }
+    .how-body { padding: 0 6px; }
+    .how-art svg { width: 72%; max-width: 260px; margin: 0 auto; }
+}
+
+/* On paper: dark words on white, and only the guide */
+@media print {
+    :root { --ink: #111; --ink-2: #333; --accent: #7a5200; --surface: #fff; --line: #bbb; }
+    html, body { background: #fff; color: #111; }
+    .site-nav, .nav-menu, .section-nav, .site-foot, .how-art, .how-go, .how-start, .skip-link { display: none !important; }
+    .page { padding: 0; }
+    .page > * { animation: none; }
+    .how-hero .display { font-size: 40px; }
+    .how-task { display: block; margin-top: 14px; padding: 0 0 12px; border-radius: 0; border-bottom: 1px solid var(--line); break-inside: avoid; box-shadow: none; }
+}

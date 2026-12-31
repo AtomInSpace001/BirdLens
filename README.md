@@ -12,6 +12,8 @@ A bird's page also shows the birds it's easily taken for, those likely at your p
 
 Make a search into a trip with **Add to trip** on its results, which adds it to a trip coming up or starts a new one (**Create trip** before you have one), and LeBird plans it: the birds on your Want to see list that are likely there, the best ones you haven't found yet, up to three hotspots to see them at, and each day's light, weather, and places for the morning and evening. A trip can have more than one shoot, each a place with its own days, up to 14 days in all: **Add a shoot** on the trip opens the hotspot map around it, and the Add to trip menu says what each trip's days would become. Each shoot gets its own plan, for its mornings, its evenings or both. Both a search and a trip say how to photograph the birds: which way to face for the sun and the wind, what ISO to expect, and settings and approach for the kinds of birds likely there. The browser keeps a copy, so the plan opens without a signal, and birds you mark as found there are saved when the signal's back. LeBird can also find the birds in the trip's photos. The plan needs the hotspot files below to choose places, and the copy needs the site to be on https (or localhost).
 
+The **?** at the top of every page shows people around: LeBird flies through one real outing with them, from a place to a bird's page, or through the page they're on. `/guide/` is the same help to read or print.
+
 Signing in is optional. An account keeps the birds you've found and want to see, your saved trips, and your searched places on every device. Mark a bird from its page, or from its card in the results: rest the pointer on the card and it opens to show the buttons.
 
 ## Running it locally
@@ -39,6 +41,12 @@ Optional keys and data (see [.env.example](.env.example) for every setting):
   - `sounds/` (optional, about 600 MB) holds LeBird's own recordings, three a bird with two spectrograms each. Build it with `scripts/build_sounds.py`, as [Bird sounds](#bird-sounds) explains. Without it, or for a bird it doesn't have, sounds come from xeno-canto or iNaturalist as they're asked for.
   - `python manage.py sort_data` writes sorted copies of `rates20.parquet` and `rates_hs.parquet` beside them, about 300 MB in all. With them a bird's page reads about 20 MB instead of 800, which a small server needs. Run it again when either file changes; until then, LeBird reads the file itself.
 
+## The guide and the tours
+Every word of the help is in [birds/guide.py](birds/guide.py): the guide page's tasks, and each tour's stops. A stop has the page it's on, the part of it to light (a CSS selector), a title and a sentence or two.
+
+- **When a page changes:** a stop whose part isn't on the page is passed over, so nobody using LeBird would notice one that had gone for good. [birds/tests/test_guide.py](birds/tests/test_guide.py) opens every page and fails when one has, and the page checks take every tour in a browser.
+- **In the browser:** [static/js/help.js](static/js/help.js) runs the ? menu, and remembers in that tab how far a tour has got, so it can go on from page to page. [static/js/tour.js](static/js/tour.js) and [static/css/tour.css](static/css/tour.css) load only once a tour starts. Adding `?tour=` and a tour's name to the address of the page it begins on starts it there: `/?tour=outing`.
+
 ## Tests
 ```sh
 python manage.py test        # never touches the network: every outside service is mocked
@@ -46,7 +54,7 @@ ruff check .
 python -m playwright install chromium   # once, for the page checks
 ```
 
-The page checks ([birds/tests/test_page_checks.py](birds/tests/test_page_checks.py)) open every main page in Chromium at phone and desktop widths. They check for script errors, a missing stylesheet or font, pages wider than the screen, folds that don't open and close cleanly, and section links that land under the header. Set `PAGE_CHECK_SHOTS` to a folder to keep each page's screenshot. Without Playwright's Chromium they use Google Chrome, and without either they're skipped.
+The page checks ([birds/tests/test_page_checks.py](birds/tests/test_page_checks.py)) open every main page in Chromium at phone and desktop widths. They check for script errors, a missing stylesheet or font, pages wider than the screen, folds that don't open and close cleanly, section links that land under the header, and tours whose card or part is out of sight. Set `PAGE_CHECK_SHOTS` to a folder to keep each page's screenshot. Without Playwright's Chromium they use Google Chrome, and without either they're skipped.
 
 CI runs each feature's tests as its own job (see [.github/workflows/ci.yml](.github/workflows/ci.yml)). It also builds the production setup and the Docker image, and runs [scripts/smoke_test.py](scripts/smoke_test.py) against each: sign up, mark a bird found, delete the account.
 

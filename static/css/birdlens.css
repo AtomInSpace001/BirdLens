@@ -270,20 +270,20 @@ body:has(.site-nav.is-away) .section-nav { top: 10px; }
    the bar's right end. The box isn't positioned, so the pill (js/header.js)
    still measures Account against the bar; the menu's clear top edge overlaps the
    bar's padding, so the pointer can move down to it. */
-.nav-account-list { list-style: none; }
-.nav-account-list :is(a, button) {
+:is(.nav-account-list, .nav-help-list) { list-style: none; }
+:is(.nav-account-list, .nav-help-list) :is(a, button) {
     display: block; width: 100%; padding: 9px 14px; border: 0; border-radius: 12px; background: none;
     color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; line-height: 1.3; text-align: left;
     text-decoration: none; white-space: nowrap; cursor: pointer;
 }
-.nav-account-list :is(a, button):hover { background: var(--surface-2); color: var(--ink); }
+:is(.nav-account-list, .nav-help-list) :is(a, button):hover { background: var(--surface-2); color: var(--ink); }
 .nav-account-out { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .site-nav .nav-account-menu {
     position: absolute; right: 8px; top: calc(100% - 8px); padding-top: 14px; min-width: 200px;
     opacity: 0; visibility: hidden; transform: translateY(-4px);
     transition: opacity .18s, transform .18s var(--ease-out), visibility 0s .18s;
 }
-.site-nav .nav-account-list {
+.site-nav :is(.nav-account-list, .nav-help-list) {
     padding: 6px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
     box-shadow: 0 16px 34px -18px rgba(8, 18, 16, .75);
 }
@@ -291,6 +291,26 @@ body:has(.site-nav.is-away) .section-nav { top: 10px; }
     opacity: 1; visibility: visible; transform: none; transition-delay: 0s;
 }
 @media (prefers-reduced-motion: reduce) { .site-nav .nav-account-menu { transform: none; } }
+
+/* Help: a ? at the end of the bar at every width, and its menu, under the bar's right end
+   like Account's (js/help.js). LeBird's tours start from it, and it's where LeBird goes back to. */
+.nav-help { flex: none; }
+.nav-help-btn {
+    display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line);
+    color: var(--ink); font-size: 17px; font-weight: 600; line-height: 1; list-style: none; cursor: pointer;
+    transition: background-color .2s, border-color .2s;
+}
+.nav-help-btn::-webkit-details-marker { display: none; }
+.nav-help-btn:hover, .nav-help[open] .nav-help-btn { border-color: var(--ink-2); background: var(--surface-2); }
+.nav-help-btn:focus-visible { border-radius: 50%; }
+.nav-help-list { position: absolute; right: 8px; top: calc(100% + 6px); min-width: 220px; }
+.nav-help-list [aria-current="page"] { color: var(--accent); }
+/* It floats, so it drops in and fades out like Add to trip's menu */
+.nav-help[open] .nav-help-list { animation: fx-drop .22s var(--ease-out); }
+.nav-help::details-content { transition-duration: .15s; }
+.nav-help:not([open]) .nav-help-list { opacity: 0; transition: opacity .15s ease; }
+.nav-help.is-home .nav-help-btn { animation: help-home .7s var(--ease-out); }
+@keyframes help-home { 25% { transform: scale(1.16); border-color: var(--accent); background: var(--surface-2); color: var(--accent); } }
 :is(.site-links a, .nav-account):hover { background: var(--surface-2); color: var(--ink); }
 :is(.site-links a, .nav-account)[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
@@ -325,6 +345,8 @@ body:has(.site-nav.is-away) .section-nav { top: 10px; }
     .site-nav-inner, .nav-menu-head { padding: 7px 8px 7px var(--pill-out); margin: 0 -8px 0 calc(-1 * var(--pill-out)); border-radius: 30px; }
     .site-links { order: 2; flex-wrap: nowrap; overflow-x: auto; width: 100%; margin-left: 0; }
     .is-live :is(.site-links, .nav-account, .nav-account-box, .nav-pill) { display: none; }
+    .nav-help { margin-left: auto; }
+    .nav-help-btn { width: 46px; height: 46px; }
     :is(.is-live, .nav-menu-head) .nav-menu-btn { display: block; }
 }
 /* In the phone menu, Account's menu is a row of small pills under it */
@@ -579,6 +601,18 @@ input[type=range] { accent-color: var(--accent); }
 .form-status { min-height: 1.5em; margin-top: 12px; color: var(--coral); font-size: 15px; text-align: center; }
 #map-status { text-align: left; }
 #map-status:empty { display: none; }
+
+/* One line for a first visit, until the tour is taken or this is closed */
+.tour-invite { display: flex; align-items: center; justify-content: center; gap: 2px; margin: 22px auto 0; font-size: 15px; color: var(--ink-2); }
+.tour-invite a { font-weight: 600; }
+.tour-invite-close {
+    position: relative; flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; cursor: pointer; color: var(--ink-2);
+}
+.tour-invite-close:hover { background: var(--surface); color: var(--ink); }
+.tour-invite-close::before, .tour-invite-close::after {
+    content: ""; position: absolute; left: 14px; right: 14px; top: 19px; height: 1.5px; border-radius: 2px; background: currentColor; transform: rotate(45deg);
+}
+.tour-invite-close::after { transform: rotate(-45deg); }
 
 .recent { margin: 56px auto 0; max-width: 760px; }
 .recent .subheading { text-align: center; }
@@ -1335,6 +1369,7 @@ input[type=range] { accent-color: var(--accent); }
 .learn-hero { max-width: 820px; padding-top: 16px; }
 .learn-hero .lede { margin-top: 18px; }
 .back-link + .learn-hero { padding-top: 24px; }
+.learn-new { margin-top: 14px; color: var(--ink-2); }
 
 .learn-feature {
     margin-top: 40px; background: var(--surface); border-radius: var(--r-card); padding: var(--card-pad);

@@ -27,6 +27,7 @@ class HeaderMarkupTests(TestCase):
         """The links in the header, and in the phone menu."""
         html = self.client.get(url).content.decode()
         bar = re.search(r'<header class="site-nav">.*?</header>', html, re.S).group(0)
+        bar = re.sub(r'<details class="nav-help".*?</details>', "", bar, flags=re.S)   # the ?, there at every width (test_guide.py)
         menu = re.search(r'<dialog class="nav-menu".*?</dialog>', html, re.S).group(0)
         return links(bar), links(menu)
 

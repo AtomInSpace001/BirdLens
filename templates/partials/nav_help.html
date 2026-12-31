@@ -1,0 +1,13 @@
+{% load static %}
+{# Help, at the end of the header on every page: a look round this page, the outing, and the guide page (birds/guide.py). #}
+{# js/help.js closes the menu and starts the tours, whose files load only then. Without scripts the links still work. #}
+{% page_tour as tour %}
+<details class="nav-help" id="nav-help" data-page="{{ url_name }}" data-tours="{% tours_url %}"
+         data-script="{% static 'js/tour.js' %}" data-style="{% static 'css/tour.css' %}">
+    <summary class="nav-help-btn" aria-label="Help" title="Help"><span aria-hidden="true">?</span></summary>
+    <ul class="nav-help-list">
+        {% if tour %}<li hidden><button type="button" data-tour="{{ tour }}">Show me this page</button></li>{% endif %}
+        <li><a href="{% url 'birds:home' %}?tour=outing" data-tour="outing">Show me around LeBird</a></li>
+        <li><a href="{% url 'birds:guide' %}"{% if url_name == 'guide' %} aria-current="page"{% endif %}>How to use LeBird</a></li>
+    </ul>
+</details>

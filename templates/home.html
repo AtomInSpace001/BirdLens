@@ -49,6 +49,12 @@
     <p id="location-status" class="form-status" role="status"></p>
 </form>
 
+{# For a first visit or two (js/help.js forgets it once the tour is taken or this is closed) #}
+<p class="tour-invite" id="tour-invite" hidden>
+    <span>New here? <a href="{% url 'birds:home' %}?tour=outing" data-tour="outing">Take a quick look around</a></span>
+    <button type="button" class="tour-invite-close" id="tour-invite-close" aria-label="Close this"></button>
+</p>
+
 <section class="recent" id="recent-searches" hidden>
     <h2 class="subheading">Recent places</h2>
     <ul class="recent-list" id="search-chips"></ul>
@@ -160,6 +166,25 @@
     }
 
     renderHistory();
+
+    // The tour's invitation, until it's been taken or closed, or someone has clearly found their way
+    var invite = document.getElementById("tour-invite"), FOUND_THEIR_WAY = 3;
+    function toured(now) {
+        try {
+            if (now) localStorage.setItem("lebird-toured", "1");
+            return !!localStorage.getItem("lebird-toured");
+        } catch (e) { return false; }   // storage blocked
+    }
+    invite.hidden = toured() || Places.recent(FOUND_THEIR_WAY).length >= FOUND_THEIR_WAY;
+    document.getElementById("tour-invite-close").addEventListener("click", function () {
+        toured(true);
+        invite.hidden = true;
+        input.focus({preventScroll: true});
+    });
+
+    // For the tour (js/tour.js): puts its example place in the box
+    document.addEventListener("lebird:example", function (e) { placeSearch.fill(e.detail); });
+
     // Signed in: places searched on other devices arrive once the account answers
     Places.onChange(renderHistory);
 
