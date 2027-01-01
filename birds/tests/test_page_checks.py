@@ -32,6 +32,7 @@ is in CI's page check job.
 """
 import os
 import re
+import select
 import tempfile
 import time
 from datetime import date, timedelta
@@ -231,7 +232,8 @@ STRIP_JS = """(card) => {
 # LeBird is on the way, or the part is still loading
 TOUR_JS = """() => {
     const card = document.querySelector(".tour:not(.is-over) .tour-card:not(.is-away)");
-    if (!card || card.getAnimations().length ||
+    // (with less motion, a moved part is still seen where it was until the next frame is drawn)
+    if (!card || card.getAnimations().length || document.querySelector(".tour-bird").getAnimations().length ||
         document.querySelector(".tour-bird.is-flying, .tour-note.waiting, .tour [aria-busy='true']")) return null;
     const box = (el) => { const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; };
     const text = (name) => card.querySelector(".tour-" + name).textContent, lit = document.querySelector(".tour-lit");
@@ -267,13 +269,21 @@ def outside_service(url, *args, **kwargs):
     raise requests.ConnectionError("Page checks don't reach outside services")
 
 
+class NoIdleConnections(QuietWSGIRequestHandler):
+    """Chrome now and then opens a spare connection and says nothing on it. With one request at a time
+    the page itself then waited behind it, for half a minute, so a silent one is let go."""
+    def handle(self):
+        if select.select([self.connection], [], [], 2)[0]:
+            super().handle()
+
+
 class OneRequestAtATime(LiveServerThread):
     """Answers the browser one request at a time. Every request uses the
     test's one SQLite connection, and two at once (a signed-in page asks for
     its parts together, each reading the session) can trip over each other."""
 
     def _create_server(self, connections_override=None):
-        return WSGIServer((self.host, self.port), QuietWSGIRequestHandler, allow_reuse_address=False)
+        return WSGIServer((self.host, self.port), NoIdleConnections, allow_reuse_address=False)
 
 
 def why(error):
@@ -1057,7 +1067,11 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         problems = []
         if not self.turn(page, fold, "open", label, problems):
             return problems
-        problems += [f"'{label}' opens a menu that {m}" for m in page.evaluate(MENU_JS, i)]
+        wrong, deadline = page.evaluate(MENU_JS, i), time.monotonic() + 2
+        while wrong and time.monotonic() < deadline:   # it may still be on its way open
+            page.wait_for_timeout(100)
+            wrong = page.evaluate(MENU_JS, i)
+        problems += [f"'{label}' opens a menu that {m}" for m in wrong]
         problems += self.overflow_problems(page, f"with '{label}' open")
         if depth < 3:   # the folds inside it
             for j, inner in self.folds(page).items():
@@ -1123,7 +1137,8 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
             lit = landed["lit"]
             later = lit in landed["links"][n:]
             if lit != href and not (landed["atEnd"] and later):
-                problems.append(f"{href} lands with {lit} lit in the section bar")
+                problems.append(f"{href} lands with {lit} lit in the section bar "
+                                f"(its heading at {landed['top']}px, covered to {landed['covers']}px)")
         # Scrolling back up brings the header back: the bar must move below it
         page.mouse.wheel(0, -300)
         page.wait_for_timeout(400)
@@ -1183,8 +1198,10 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
             ring = page.evaluate(OUTLINE_JS)
             if ring:
                 problems.append(f"Clicking {what} on the Where nearby map outlines the {ring}")
-        popup = page.locator("#nearby-map .leaflet-popup")
-        if not popup.count() or "Plan a shoot here" not in popup.inner_text():
+        popup = page.locator("#nearby-map .leaflet-popup", has_text="Plan a shoot here")
+        try:
+            popup.wait_for(timeout=CLICK_MS)
+        except PlaywrightError:
             problems.append("A hotspot's popup doesn't open with Plan a shoot here")
         else:
             problems += self.popup_style_problems(page, popup, "A hotspot's popup")
@@ -1228,8 +1245,10 @@ class PageChecks(StubbedSourcesMixin, StaticLiveServerTestCase):
         elif pins.count():
             pins.first.click(timeout=CLICK_MS)
             page.wait_for_timeout(200)
-            popup = page.locator("#place-map .leaflet-popup")
-            if not popup.count() or "Park" not in popup.inner_text():
+            popup = page.locator("#place-map .leaflet-popup", has_text="Park")
+            try:
+                popup.wait_for(timeout=CLICK_MS)
+            except PlaywrightError:
                 problems.append("A park's pin on the place map doesn't open its popup")
             else:
                 problems += self.popup_style_problems(page, popup, "A park's popup")
